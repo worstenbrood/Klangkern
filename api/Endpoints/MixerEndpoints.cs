@@ -127,6 +127,7 @@ internal static class MixerEndpoints
                 "jack_connection_failed" => "JACK could not change the connection.",
                 "invalid_rack" => "Check plugin parameters, use existing jacks and avoid feedback loops.",
                 "stale_rack" => "The rack changed. Try again with the latest settings.",
+                "vst3_unavailable" => "The VST3 worker is unavailable.",
                 _ => null
             };
             if (message is not null)

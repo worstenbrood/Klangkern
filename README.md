@@ -1,6 +1,6 @@
 # KLANGKERN — 0.1.0
 
-First hardware bring-up milestone: native JACK 8×8 direct monitoring, per-channel gain/mute/peak, Unix socket control, ASP.NET Core 8 REST API, React mixer. Not yet a VST host. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
+Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, ASP.NET Core 8 REST API, React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
 
 ## Target
 
@@ -10,7 +10,7 @@ In launcher-managed sessions, changing a virtual mixer cable saves the mixer pat
 
 In **Effects**, add up to eight mono Saturation or Trim instances and set their parameters and bypass. Use the patch icon to open the effects patchbay. The input jacks are at the top, effect rows are in the middle, and the output jacks and mute controls are at the bottom. Drag from a source to a destination, or click the two jacks in sequence. Several cables can feed an effect IN. The engine sums the signals before processing, for example IN 1 + IN 3 → Saturation → Trim → OUT 1. A source may feed several destinations, and each mixer output takes one source. Double-click a cable to unplug it individually, or use the unplug icon to clear an effect IN. The engine rejects feedback cycles. Mute affected outputs before changing a cable. Choose **Mixer** on an output to restore its mixer route or **Off** to unplug it.
 
-The launcher saves the rack, parameters and cables per audio device under `patchbays.<device>.effectRack` in `audio-config.json`. Saved racks start with outputs muted. Existing per-output Saturation settings still apply to outputs using their mixer route. The VST category requires a native Linux ARM64 plugin host and is currently disabled.
+The launcher saves the rack, parameters and cables per audio device under `patchbays.<device>.effectRack` in `audio-config.json`. Saved racks start with outputs muted. Existing per-output Saturation settings still apply to outputs using their mixer route. The rack can load one effect at a time from the configured VST3 catalog.
 
 The engine publishes its built-in plugin catalog in `effectPlugins` through `GET /api/status` and the status WebSocket. Each definition has a stable ID, display name and ordered parameter list with IDs, names, types, limits, defaults, steps and units. The rack renders numeric parameters as rotary knobs and boolean parameters as toggles. The engine validates parameter counts and values against the same definitions it uses for DSP. The launcher converts older single-value records, including the old Trim scale, on load.
 
@@ -107,6 +107,46 @@ All checks passed with zero XRUNs reported during the short run. JACK reported a
 2. Add Carla native backend (GPL-2.0-or-later; review licensing for distribution), JACK multi-client routing and ARM64 LV2/VST3 discovery. See https://github.com/falkTX/Carla. Scan plugins out of process; do not allow arbitrary binary uploads without authentication and isolation.
 3. Add MIDI routing/learn, parameter metadata, preset persistence and graph editor.
 4. Add systemd, authentication, safe recovery, installer and flashable image.
+
+## VST3 ARM64 host probe
+
+The optional probe loads a native Linux ARM64 VST3 in a separate Bubblewrap process and prints its parameter metadata as JSON. The sandbox has no JACK devices, host home directory or network. ADelay is an open-source delay example from Steinberg's MIT-licensed VST3 SDK. On the Pi 5, SDK tag `v3.8.0_build_66` built the ADelay bundle and the probe verified stereo impulses at two delay settings.
+
+On the Pi, use CMake 3.25+, a C++17 compiler, Git, Binutils and Bubblewrap with user namespaces enabled:
+
+```sh
+git clone --branch v3.8.0_build_66 --recurse-submodules \
+  https://github.com/steinbergmedia/vst3sdk.git /tmp/kk-vst3-sdk
+cmake -S /tmp/kk-vst3-sdk -B /tmp/kk-vst3-examples -DCMAKE_BUILD_TYPE=Release \
+  -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF \
+  -DSMTG_CREATE_PLUGIN_LINK=OFF -DSMTG_RUN_VST_VALIDATOR=OFF
+cmake --build /tmp/kk-vst3-examples --target adelay -j2
+cmake -S engine/vst3 -B /tmp/kk-vst3-probe -DCMAKE_BUILD_TYPE=Release \
+  -DKLANGKERN_VST3_SDK=/tmp/kk-vst3-sdk
+cmake --build /tmp/kk-vst3-probe -j2
+bash scripts/probe-vst3.sh /tmp/kk-vst3-probe/klangkern-vst3-probe \
+  /tmp/kk-vst3-examples/VST3/Release/adelay.vst3 ADelay --verify-adelay
+```
+
+The command reports `ADELAY_OK` for 240 and 480 samples of delay at 48 kHz. The JSON includes the VST3 class ID, Delay (0–1 sec) and Bypass. No plugin binaries are needed in the repository.
+
+The same executable has a development `--jack` mode for a private JACK server. It registers one disconnected stereo client named `klangkern_vst3` and prints the plugin catalog followed by a ready record. Send one line with a parameter ID and a normalized value (0–1), then read its JSON acknowledgement before sending the next command. For ADelay, `100 0.0050052083` requests approximately 5 ms. EOF or `quit` ends the worker. Use an isolated JACK environment for plugin tests. The offline wrapper deliberately has no access to the live JACK server.
+
+Put operator-installed `.vst3` bundles in a dedicated directory and supply that directory to the launcher. Discovery runs each time the launcher starts an audio session. A launcher restart refreshes the list after files change.
+
+```sh
+python3 scripts/audio-launcher.py --engine engine/build/klangkern \
+  --vst3-worker /tmp/kk-vst3-probe/klangkern-vst3-probe \
+  --vst3-dir "$HOME/.klangkern/vst3"
+```
+
+Choose an available plugin under **Effects → Add effect → VST3**. The scanner reads class and parameter IDs, labels, defaults and steps inside Bubblewrap. The rack stores normalized parameter values and uses a stable class-derived ID for patch persistence. It accepts native ARM64 VST3 effects with one symmetric mono or stereo input/output bus and up to 32 editable parameters. The catalog is bounded to eight worker processes, and the rack supports one active VST3 slot at a time. Incompatible plugins can be inspected in `~/.klangkern/vst3.log`.
+
+The engine duplicates its mono send for stereo plugins and uses the left return. Wet audio adds two JACK periods. Pipes are handled on a separate thread. The audio callback uses bounded queues and outputs silence for a missing wet block. Bypass retains a dry path if the worker fails. A saved slot whose plugin is missing keeps its parameters and cables.
+
+The ARM64 integration test used JACK dummy at 48 kHz with 128-frame periods and patched IN 3 → ADelay → Trim → OUT 1. An impulse arrived after 496 samples at the 240-sample setting and after 736 samples at the 480-sample setting when changed through the API. After terminating the worker, enabling Bypass passed the impulse directly. The effect cables and parameters were restored with all outputs muted after restarting the launcher.
+
+The same test discovered ADelay and AGain Sample Accurate from one folder and switched between them via the rack API. With AGain at 50%, the output impulse was half the input amplitude and arrived after the two 128-frame transport periods. The live Pi uses `~/.klangkern/vst3`.
 
 ## Codex handover
 Start with [CODEX_START.md](CODEX_START.md) and [AGENTS.md](AGENTS.md). Additional architecture, milestones, measurements, original photos and both concept renders are under `docs/`. The software in this handover is the existing 0.1.0 prototype, not a new feature release.

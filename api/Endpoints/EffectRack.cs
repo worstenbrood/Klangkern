@@ -9,7 +9,7 @@ internal sealed record EffectRack(uint Revision, EffectRackSlot[]? Slots, int[]?
     private const int SlotsPerRack = 8;
     private const int Disconnected = SlotsPerRack * 2 + 1;
     private const int AllSources = (1 << (SlotsPerRack * 2)) - 1;
-    private const int MaximumParameters = 4;
+    private const int MaximumParameters = 32;
 
     public bool IsValid() =>
         Slots is { Length: SlotsPerRack } && Routes is { Length: SlotsPerRack }

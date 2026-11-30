@@ -12,12 +12,14 @@ export function PluginParameter({ accessibleLabel, parameter, value, disabled, u
       {name}
     </button>
   );
-  const decimals = String(step).split('.')[1]?.length ?? 0;
+  const scale = unit.trim() === '%' && min === 0 && max === 1 ? 100 : 1;
+  const displayStep = Number((step * scale).toFixed(3));
+  const decimals = String(displayStep).split('.')[1]?.length ?? 0;
   const range = max - min;
   return <RotaryKnob value={draft} disabled={disabled} onChange={setDraft}
     onCommit={next => { if (next !== value) update(next); }}
     label={name} accessibleLabel={label} min={min} max={max} step={step} reset={parameter.default}
     dragSensitivity={{ normal: range / 250, fine: range / 1250 }}
-    displayValue={`${draft.toFixed(decimals)}${unit}`}
+    displayValue={`${(draft * scale).toFixed(decimals)}${unit}`}
     resetHint={`Drag up or down. Hold Shift for finer adjustment. Double-click to reset ${name}.`} />;
 }

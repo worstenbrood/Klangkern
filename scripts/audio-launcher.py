@@ -11,6 +11,7 @@ import signal
 import socket
 import subprocess
 import time
+from vst3_catalog import MAXIMUM_PARAMETERS as RACK_PARAMETER_CAPACITY, start_workers
 
 
 START_TIMEOUT = 5
@@ -25,7 +26,6 @@ BIT_DEPTHS = (0, 16, 32)
 CHANNEL_CAPACITY = 8
 MIXER_CHANNEL_IDS = frozenset(str(channel) for channel in range(1, CHANNEL_CAPACITY + 1))
 RACK_SOURCE_CAPACITY = CHANNEL_CAPACITY * 2
-RACK_PARAMETER_CAPACITY = 4
 RACK_DISCONNECTED = RACK_SOURCE_CAPACITY + 1
 LEGACY_MAX_DRIVE = 10
 LEGACY_TRIM_SCALE = 5
@@ -212,6 +212,7 @@ def start(device, args, environment):
     if device["bitDepth"] == 16:
         command.append("-S")
     jack = engine = None
+    workers = []
     try:
         with (SETTINGS / "jack.log").open("a") as log:
             jack = subprocess.Popen(command, env=environment, stdout=log, stderr=log)
@@ -220,17 +221,40 @@ def start(device, args, environment):
         requested = device["bitDepth"]
         if requested and any(depths.get(direction) != requested for direction in ("capture", "playback") if device[direction]):
             raise RuntimeError(f"The selected device did not open at {requested}-bit PCM.")
+        worker_env = {}
+        worker_fds = ()
+        if args.vst3_worker:
+            try:
+                sample_rate = int(subprocess.check_output(["jack_samplerate"], env=environment, timeout=1,
+                                                         stderr=subprocess.DEVNULL))
+                with (SETTINGS / "vst3.log").open("a") as log:
+                    worker_fds, worker_env = start_workers(args, environment, log, sample_rate, workers)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"VST3 worker unavailable: {error}", flush=True)
         with (SETTINGS / "engine.log").open("a") as log:
             engine = subprocess.Popen([args.engine, args.socket], stdout=log, stderr=log,
+                                      pass_fds=worker_fds,
                                       env=dict(environment, KLANGKERN_DEVICE_PROFILE=device["id"],
                                                KLANGKERN_CAPTURE_BITS=str(depths.get("capture", 0)),
-                                               KLANGKERN_PLAYBACK_BITS=str(depths.get("playback", 0)), **port_profile(device)))
+                                               KLANGKERN_PLAYBACK_BITS=str(depths.get("playback", 0)),
+                                               **port_profile(device), **worker_env))
+        for worker in workers:
+            worker.stdin.close()
+            worker.stdout.close()
         wait_ready(engine, lambda: engine_ready(args.socket))
-        return jack, engine
+        return jack, engine, workers
     except (OSError, RuntimeError):
         stop(engine)
+        stop_workers(workers)
         stop(jack)
         raise
+
+
+def stop_workers(workers):
+    for worker in workers:
+        worker.stdin.close()
+        worker.stdout.close()
+        stop(worker)
 
 
 def run(args):
@@ -247,6 +271,7 @@ def run(args):
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     jack = engine = attempted = active = None
+    workers = []
     runtime = read_json("audio-runtime.json") or {}
     last_good = validate_device(runtime.get("lastGood")) or validate_device(read_json("audio-last-good.json"))
     write_runtime(last_good=last_good)
@@ -260,11 +285,13 @@ def run(args):
                     continue
                 previous = active or last_good
                 stop(engine)
+                stop_workers(workers)
                 stop(jack)
                 jack = engine = active = None
+                workers = []
                 write_runtime(last_good=last_good)
                 try:
-                    jack, engine = start(requested, args, environment)
+                    jack, engine, workers = start(requested, args, environment)
                     active = requested
                     last_good = active
                     write_runtime(active["id"], last_good=last_good)
@@ -272,19 +299,22 @@ def run(args):
                     error = str(failure) if isinstance(failure, RuntimeError) else "Could not start audio. See ~/.klangkern/jack.log."
                     if previous is not None and audio_key(previous) != audio_key(requested):
                         try:
-                            jack, engine = start(previous, args, environment)
+                            jack, engine, workers = start(previous, args, environment)
                             active = previous
                         except (OSError, RuntimeError):
                             pass
                     write_runtime(active["id"] if active else None, error, last_good)
             if active and (jack.poll() is not None or engine.poll() is not None):
                 stop(engine)
+                stop_workers(workers)
                 stop(jack)
                 active = jack = engine = None
+                workers = []
                 write_runtime(error="The audio process stopped. Select a device to start it again.", last_good=last_good)
             time.sleep(POLL_INTERVAL)
     finally:
         stop(engine)
+        stop_workers(workers)
         stop(jack)
         write_runtime(last_good=last_good)
 
@@ -294,7 +324,13 @@ def main():
     parser.add_argument("--engine", type=lambda path: str(Path(path).resolve()), required=True)
     parser.add_argument("--socket", default=str(SETTINGS / "engine.sock"))
     parser.add_argument("--server", default="klangkern-live")
+    parser.add_argument("--vst3-worker", type=lambda path: str(Path(path).resolve()))
+    vst3_source = parser.add_mutually_exclusive_group()
+    vst3_source.add_argument("--vst3-dir", type=lambda path: str(Path(path).resolve()))
+    vst3_source.add_argument("--vst3-bundle", type=lambda path: str(Path(path).resolve()))
     args = parser.parse_args()
+    if bool(args.vst3_worker) != bool(args.vst3_dir or args.vst3_bundle):
+        parser.error("--vst3-worker requires --vst3-dir or --vst3-bundle")
     SETTINGS.mkdir(mode=0o700, exist_ok=True)
     with (SETTINGS / "audio-launcher.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -15,7 +15,7 @@ function RackIconButton({ label, path, ...props }) {
   </button>;
 }
 
-export function EffectRackPanel({ rack, plugins, patch, inputs, outputs, save, busy, change }) {
+export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, patch, inputs, outputs, save, busy, change }) {
   const [selected, setSelected] = useState(null);
   const [selectedCable, setSelectedCable] = useState(null);
   const panel = useRef(null);
@@ -27,6 +27,8 @@ export function EffectRackPanel({ rack, plugins, patch, inputs, outputs, save, b
   const definitions = new Map(plugins.map(plugin => [plugin.kind, plugin]));
   const populated = rack.slots.flatMap((slot, index) => slot.kind
     ? [{ slot, index, plugin: definitions.get(slot.kind) }] : []);
+  const installedVst = populated.some(({ plugin }) => plugin?.format !== 'internal');
+  const vstPlugins = plugins.filter(plugin => plugin.format === 'vst3');
 
   function setSlot(index, value) {
     save({ ...rack, slots: rack.slots.map((slot, i) => i === index ? value : slot) });
@@ -77,16 +79,24 @@ export function EffectRackPanel({ rack, plugins, patch, inputs, outputs, save, b
         }}>
           <option value="" disabled>{firstFree < 0 ? 'Rack full' : 'Choose effect'}</option>
           <optgroup label="Internal">
-            {plugins.map(plugin => <option key={plugin.id} value={plugin.kind}>{plugin.name}</option>)}
+            {plugins.filter(plugin => plugin.format === 'internal').map(plugin =>
+              <option key={plugin.id} value={plugin.kind}>{plugin.name}</option>)}
           </optgroup>
-          <optgroup label="VST">
-            <option disabled>ARM64 plugin host unavailable</option>
+          <optgroup label="VST3">
+            {vstPlugins.length > 0 && !installedVst
+              ? vstPlugins.map(plugin => <option key={plugin.id} value={plugin.kind}
+                  disabled={!vst3AvailableKinds.includes(plugin.kind)}>{plugin.name}</option>)
+              : <option disabled>{installedVst ? 'VST3 slot in use' : 'ARM64 plugin host unavailable'}</option>}
           </optgroup>
         </select>
       </label>
       {populated.map(({ slot, index, plugin }) => (
         <article className="effect-unit" key={`${index}:${slot.kind}`}>
-          <h2>{plugin?.name ?? 'Unknown effect'} {index + 1}</h2>
+          <div>
+            <h2>{plugin?.name ?? 'Unknown effect'} {index + 1}</h2>
+            {plugin?.format !== 'internal' && !vst3AvailableKinds.includes(slot.kind)
+              && <small>Plugin unavailable · wet signal muted</small>}
+          </div>
           <div className="rack-parameters">
             {plugin?.parameters.map((parameter, parameterIndex) => (
               <PluginParameter key={parameter.id} accessibleLabel={`${parameter.name} effect ${index + 1}`}

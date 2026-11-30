@@ -17,7 +17,7 @@ constexpr unsigned source_bit(unsigned source) noexcept {
 constexpr unsigned empty = 0;
 
 struct Slot {
-    unsigned kind{}, sources{}, bypass{};
+    unsigned kind{}, sources{}, bypass{}, parameter_count{};
     internal_plugins::Values parameters{};
 };
 
@@ -30,6 +30,12 @@ struct Plan {
 struct Rack {
     std::array<Slot, count> slots{};
     std::array<unsigned, count> routes{};
+
+    unsigned vst_slot() const noexcept {
+        for (unsigned i = 0; i < count; ++i)
+            if (internal_plugins::is_external(slots[i].kind)) return i;
+        return count;
+    }
 
     bool valid_source(unsigned source) const noexcept {
         return source <= count || (source < disconnected && slots[source - count - 1].kind != empty);
@@ -57,17 +63,20 @@ struct Rack {
     }
 
     bool read(std::istream& stream) {
+        unsigned vst_instances = 0;
         for (auto& slot : slots) {
-            unsigned parameter_count;
-            if (!(stream >> slot.kind >> slot.sources >> slot.bypass >> parameter_count)
-                || slot.kind >= internal_plugins::plugins.size() || slot.bypass > 1
+            if (!(stream >> slot.kind >> slot.sources >> slot.bypass >> slot.parameter_count)
+                || slot.parameter_count > internal_plugins::max_parameters || slot.bypass > 1
                 || slot.sources > source_mask || (slot.kind == empty && slot.sources != 0))
                 return false;
-            const auto& plugin = internal_plugins::plugins[slot.kind];
-            if (parameter_count != plugin.parameter_count)
+            if (internal_plugins::is_external(slot.kind) && ++vst_instances > 1)
                 return false;
-            for (unsigned i = 0; i < parameter_count; ++i)
-                if (!(stream >> slot.parameters[i]) || !plugin.parameters[i].accepts(slot.parameters[i]))
+            const auto* plugin = internal_plugins::find(slot.kind);
+            if (plugin && slot.parameter_count != plugin->parameter_count)
+                return false;
+            for (unsigned i = 0; i < slot.parameter_count; ++i)
+                if (!(stream >> slot.parameters[i]) || (plugin ? !plugin->parameters[i].accepts(slot.parameters[i])
+                    : !std::isfinite(slot.parameters[i]) || slot.parameters[i] < 0.f || slot.parameters[i] > 1.f))
                     return false;
         }
         Plan plan;
@@ -105,7 +114,7 @@ struct Rack {
             json << "{\"kind\":" << slot.kind << ",\"sources\":" << slot.sources
                  << ",\"bypass\":" << (slot.bypass ? "true" : "false")
                  << ",\"parameters\":[";
-            for (unsigned parameter = 0; parameter < internal_plugins::plugins[slot.kind].parameter_count; ++parameter) {
+            for (unsigned parameter = 0; parameter < slot.parameter_count; ++parameter) {
                 if (parameter) json << ',';
                 json << slot.parameters[parameter];
             }
@@ -144,7 +153,7 @@ float render(const Rack& rack, const Plan& plan, unsigned route,
 // snapshot if a write overlaps the read, without spinning or waiting.
 class Exchange {
     struct AtomicSlot {
-        std::atomic<unsigned> kind{}, sources{}, bypass{};
+        std::atomic<unsigned> kind{}, sources{}, bypass{}, parameter_count{};
         std::array<std::atomic<float>, internal_plugins::max_parameters> parameters{};
     };
     std::array<AtomicSlot, count> slots{};
@@ -157,6 +166,7 @@ public:
             slots[i].kind = rack.slots[i].kind;
             slots[i].sources = rack.slots[i].sources;
             slots[i].bypass = rack.slots[i].bypass;
+            slots[i].parameter_count = rack.slots[i].parameter_count;
             for (unsigned parameter = 0; parameter < internal_plugins::max_parameters; ++parameter)
                 slots[i].parameters[parameter] = rack.slots[i].parameters[parameter];
             routes[i] = rack.routes[i];
@@ -171,7 +181,7 @@ public:
         Rack snapshot;
         for (unsigned i = 0; i < count; ++i) {
             snapshot.slots[i] = {slots[i].kind.load(), slots[i].sources.load(),
-                slots[i].bypass.load(), {}};
+                slots[i].bypass.load(), slots[i].parameter_count.load(), {}};
             for (unsigned parameter = 0; parameter < internal_plugins::max_parameters; ++parameter)
                 snapshot.slots[i].parameters[parameter] = slots[i].parameters[parameter].load();
             snapshot.routes[i] = routes[i].load();

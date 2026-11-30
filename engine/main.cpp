@@ -5,6 +5,7 @@
 #include "equalizer.hpp"
 #include "hardware_ports.hpp"
 #include "hardware_port_settings.hpp"
+#include "vst3/rack_bridge.hpp"
 
 #include <jack/jack.h>
 #include <sys/un.h>
@@ -16,6 +17,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
+#include <memory>
+#include <vector>
 #include <sstream>
 #include <string>
 
@@ -55,6 +59,18 @@ HardwarePortSettings<channel_count> hardware_settings; // Control thread only.
 effect_rack::Rack rack;
 effect_rack::Exchange rack_exchange;
 unsigned rack_revision{};
+struct VstWorker {
+    unsigned kind;
+    std::unique_ptr<vst3::RackBridge> bridge;
+};
+std::vector<VstWorker> vst_workers;
+
+vst3::RackBridge* find_worker(unsigned kind) noexcept
+{
+    for (const auto& worker : vst_workers)
+        if (worker.kind == kind) return worker.bridge.get();
+    return nullptr;
+}
 std::array<std::atomic<unsigned>, channel_count> topology_versions{};
 
 // Only the audio callback uses these values to carry the ramp between blocks.
@@ -65,6 +81,11 @@ std::array<unsigned, channel_count> previous_sources{};
 std::array<ThreeBandEqualizer, channel_count> equalizers{};
 effect_rack::Rack audio_rack;
 std::array<effect_rack::Plan, channel_count> rack_plans{};
+effect_rack::Plan vst_plan;
+unsigned vst_slot = effect_rack::count;
+unsigned vst_sequence{};
+vst3::RackBridge* vst_bridge{};
+std::array<const internal_plugins::Plugin*, effect_rack::count> audio_plugins{};
 unsigned audio_rack_version{};
 std::array<float, effect_rack::count> rack_mix{};
 std::array<internal_plugins::Values, effect_rack::count> rack_parameters{};
@@ -101,17 +122,35 @@ int process(jack_nframes_t frame_count, void*)
             if (route && route != effect_rack::disconnected)
                 audio_rack.resolve(route, plan);
         }
+        vst_slot = audio_rack.vst_slot();
+        vst_plan = {};
+        if (vst_bridge) vst_bridge->set_active(false);
+        vst_bridge = nullptr;
+        if (vst_slot < effect_rack::count)
+        {
+            audio_rack.resolve(channel_count + 1 + vst_slot, vst_plan);
+            vst_bridge = find_worker(audio_rack.slots[vst_slot].kind);
+        }
+        if (vst_bridge)
+            vst_bridge->set_active(vst_plan.inputs != 0);
+        for (unsigned i = 0; i < effect_rack::count; ++i)
+            audio_plugins[i] = internal_plugins::find(audio_rack.slots[i].kind);
     }
     std::array<float, effect_rack::count> mix_step{}, mix_target{};
     std::array<internal_plugins::Values, effect_rack::count> parameter_step{};
     for (unsigned i = 0; i < effect_rack::count; ++i) {
         const auto& slot = audio_rack.slots[i];
-        mix_target[i] = slot.kind && !slot.bypass ? 1.f : 0.f;
+        const auto* plugin = audio_plugins[i];
+        bool plugin_bypassed = false;
+        if (plugin)
+            for (unsigned parameter = 0; parameter < plugin->parameter_count; ++parameter)
+                plugin_bypassed |= plugin->parameters[parameter].host_bypass && slot.parameters[parameter] != 0.f;
+        mix_target[i] = slot.kind && !slot.bypass && !plugin_bypassed ? 1.f : 0.f;
         if (frame_count) {
             mix_step[i] = (mix_target[i] - rack_mix[i]) / frame_count;
-            const auto& plugin = internal_plugins::plugins[slot.kind];
-            for (unsigned parameter = 0; parameter < plugin.parameter_count; ++parameter) {
-                if (plugin.parameters[parameter].type == internal_plugins::Type::Float)
+            if (!plugin || !plugin->process) continue;
+            for (unsigned parameter = 0; parameter < plugin->parameter_count; ++parameter) {
+                if (plugin->parameters[parameter].type == internal_plugins::Type::Float)
                     parameter_step[i][parameter] = (slot.parameters[parameter] - rack_parameters[i][parameter]) / frame_count;
                 else
                     rack_parameters[i][parameter] = slot.parameters[parameter];
@@ -132,6 +171,51 @@ int process(jack_nframes_t frame_count, void*)
         }
 
         input_peaks[channel].store(peak, std::memory_order_relaxed);
+    }
+
+    auto read_input = [&](unsigned index, jack_nframes_t frame) {
+        return process_sample(input_buffers[index][frame], input_gains[index], false);
+    };
+    auto process_effect = [&](unsigned slot, float sum, jack_nframes_t frame, float wet) {
+        const auto* plugin = audio_plugins[slot];
+        const float mix = rack_mix[slot] + mix_step[slot] * (frame + 1);
+        if (!plugin || !plugin->process)
+            return sum * (1.f - mix) + wet * mix;
+        internal_plugins::Values values{};
+        for (unsigned i = 0; i < plugin->parameter_count; ++i)
+            values[i] = rack_parameters[slot][i] + parameter_step[slot][i] * (frame + 1);
+        return plugin->process(sum, mix, values);
+    };
+
+    const vst3::AudioBlock* wet_block = nullptr;
+    const auto sequence = vst_sequence++;
+    // Transport is owned by a non-realtime thread. The callback only touches bounded queues.
+    if (vst_bridge && vst_bridge->available()) {
+        const auto wanted = sequence - vst3::latency_blocks;
+        while (const auto* response = vst_bridge->responses.readable()) {
+            const auto delta = static_cast<int>(response->sequence - wanted);
+            if (delta > 0) break;
+            if (delta == 0 && response->request.frames == frame_count && vst_slot < effect_rack::count) {
+                wet_block = response;
+                break;
+            }
+            vst_bridge->responses.release();
+        }
+        if (vst_plan.inputs && frame_count && frame_count <= vst3::maximum_frames) {
+            if (auto* block = vst_bridge->requests.writable()) {
+                const auto route = channel_count + 1 + vst_slot;
+                block->sequence = sequence;
+                block->request = {frame_count, audio_rack.slots[vst_slot].parameters};
+                for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
+                    block->samples[frame] = effect_rack::render(audio_rack, vst_plan, route,
+                        [&](unsigned index) { return read_input(index, frame); },
+                        [&](unsigned slot, float sum) {
+                            return slot == vst_slot ? sum : process_effect(slot, sum, frame, 0.f);
+                        });
+                }
+                vst_bridge->requests.publish();
+            }
+        }
     }
 
     for (unsigned channel = 0; channel < channel_count; ++channel) {
@@ -172,14 +256,11 @@ int process(jack_nframes_t frame_count, void*)
             drive += drive_step;
             float sample = 0.f;
             if (plan.inputs) {
+                const float wet = wet_block ? process_sample(wet_block->samples[frame], 1.f, false) : 0.f;
                 sample = effect_rack::render(audio_rack, plan, route,
-                    [&](unsigned index) { return process_sample(input_buffers[index][frame], input_gains[index], false); },
+                    [&](unsigned index) { return read_input(index, frame); },
                     [&](unsigned slot, float sum) {
-                        const auto& plugin = internal_plugins::plugins[audio_rack.slots[slot].kind];
-                        internal_plugins::Values values{};
-                        for (unsigned i = 0; i < plugin.parameter_count; ++i)
-                            values[i] = rack_parameters[slot][i] + parameter_step[slot][i] * (frame + 1);
-                        return plugin.process(sum, rack_mix[slot] + mix_step[slot] * (frame + 1), values);
+                        return process_effect(slot, sum, frame, wet);
                     });
                 sample = equalizer.process(sample);
             } else if (input) {
@@ -201,6 +282,7 @@ int process(jack_nframes_t frame_count, void*)
             settled_mute_generations[channel].store(mute_generation, std::memory_order_release);
     }
 
+    if (wet_block) vst_bridge->responses.release();
     rack_mix = mix_target;
     for (unsigned i = 0; i < effect_rack::count; ++i)
         rack_parameters[i] = audio_rack.slots[i].parameters;
@@ -357,6 +439,15 @@ std::string status_json(jack_client_t* client)
         return catalog.str();
     }();
     json << plugin_catalog;
+    json << ",\"vst3AvailableKinds\":[";
+    bool first_worker = true;
+    for (const auto& worker : vst_workers) {
+        if (!worker.bridge->available()) continue;
+        if (!first_worker) json << ',';
+        first_worker = false;
+        json << worker.kind;
+    }
+    json << ']';
     json << '}';
     return json.str();
 }
@@ -387,6 +478,13 @@ std::string handle_command(const std::string& line, jack_client_t* client)
             return "{\"ok\":false,\"reason\":\"invalid_rack\"}";
         if (revision != rack_revision)
             return "{\"ok\":false,\"reason\":\"stale_rack\"}";
+        const auto external = next.vst_slot();
+        if (external < effect_rack::count
+            && (external != rack.vst_slot() || next.slots[external].kind != rack.slots[external].kind)) {
+            const auto* worker = find_worker(next.slots[external].kind);
+            if (!worker || !worker->available())
+                return "{\"ok\":false,\"reason\":\"vst3_unavailable\"}";
+        }
         std::array<bool, channel_count> changed{};
         for (unsigned output = 0; output < channel_count; ++output) {
             changed[output] = !rack.same_path(next, output);
@@ -587,12 +685,28 @@ int main(int argc, char** argv)
             applied_drive[channel] = drive;
         }
     });
+    if (const auto* catalog = std::getenv("KLANGKERN_VST3_CATALOG")) {
+        std::istringstream input(catalog);
+        internal_plugins::load_external(input);
+    }
     if (const auto* saved_rack = std::getenv("KLANGKERN_EFFECT_RACK_PLUGINS")) {
         std::istringstream settings(saved_rack);
         effect_rack::Rack restored;
         if (restored.read(settings)) {
             rack = restored;
             rack_exchange.publish(rack);
+        }
+    }
+    for (const auto& plugin : internal_plugins::external_plugins) {
+        const int to_worker = plugin.input_fd, from_worker = plugin.output_fd;
+        if (to_worker > STDERR_FILENO && from_worker > STDERR_FILENO && to_worker != from_worker) {
+            try {
+                vst_workers.push_back({plugin.kind, std::make_unique<vst3::RackBridge>(to_worker, from_worker)});
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "VST3 worker disabled: %s\n", error.what());
+                close(to_worker);
+                close(from_worker);
+            }
         }
     }
     if (jack_activate(client) != 0) {
@@ -603,5 +717,6 @@ int main(int argc, char** argv)
     restore_hardware_ports(client);
     const int result = run_control_socket(argv[1], running, [client](const std::string& line) { return handle_command(line, client); });
     jack_client_close(client);
+    vst_workers.clear();
     return result;
 }

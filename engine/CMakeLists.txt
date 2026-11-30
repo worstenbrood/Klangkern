@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(klangkern LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(JACK REQUIRED IMPORTED_TARGET jack)
+add_executable(klangkern main.cpp)
+target_link_libraries(klangkern PRIVATE PkgConfig::JACK)

@@ -1,0 +1,37 @@
+*{box-sizing:border-box}body{margin:0;background:#111317;color:#e5e7eb;font:15px system-ui}main{max-width:1100px;margin:auto;padding:28px}h1{letter-spacing:.13em;color:#ff8844}h1 span{font-size:12px;color:#8b929c}header p,footer{color:#8b929c;letter-spacing:.1em}aside{padding:16px;background:#20242a;margin:24px 0}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}article{background:#20242a;padding:14px;display:grid;gap:14px;border:1px solid #383e48}h2{font-size:14px}meter,input{width:100%;accent-color:#ff8844}button{background:#373e48;border:1px solid #68717e;color:white;padding:10px;cursor:pointer}footer{margin-top:24px}
+
+.channel { justify-items: center; text-align: center; }
+.channel h2 { margin: 0; }
+.channel button { width: 100%; }
+.channel button[aria-pressed="false"] { color: #111317; background: #ff8844; }
+.gain-control, .volume-control { display: grid; justify-items: center; gap: 8px; color: #c5cad2; }
+.channel output { font-variant-numeric: tabular-nums; font-size: .85rem; }
+.knob {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 2px solid #68717e;
+  background: linear-gradient(145deg,#505761,#252930);
+  box-shadow: 0 3px 5px #111317;
+}
+.knob::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 1px);
+  top: 4px;
+  width: 2px;
+  height: 10px;
+  background: #ff8844;
+  transform: rotate(var(--angle));
+  transform-origin: 1px 17px;
+  pointer-events: none;
+}
+.knob input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ns-resize; }
+.knob:focus-within, .fader input:focus-visible { outline: 2px solid #ff8844; outline-offset: 3px; }
+.knob input, .fader input { writing-mode: vertical-lr; direction: rtl; }
+.fader { display: flex; align-items: center; gap: 8px; height: 136px; }
+.fader input { appearance: none; width: 28px; height: 100%; margin: 0; background: linear-gradient(#111317,#111317) center/4px 100% no-repeat; cursor: ns-resize; }
+.fader input::-webkit-slider-thumb { appearance: none; width: 28px; height: 13px; border: 1px solid #89919d; border-radius: 2px; background: linear-gradient(#626b78 45%,#ff8844 45% 58%,#373e48 58%); }
+.fader input::-moz-range-thumb { width: 26px; height: 11px; border: 1px solid #89919d; border-radius: 2px; background: linear-gradient(#626b78 45%,#ff8844 45% 58%,#373e48 58%); }
+.fader meter { width: 7px; height: 100%; writing-mode: vertical-lr; direction: rtl; }

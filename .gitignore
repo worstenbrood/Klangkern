@@ -1,0 +1,6 @@
+engine/build/
+api/bin/
+api/obj/
+api/wwwroot/
+web/node_modules/
+web/dist/

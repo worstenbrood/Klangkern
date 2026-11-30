@@ -1,0 +1,29 @@
+# Architecture and product brief
+KLANGKERN — ENGINEERED FOR NOISE. Working name selected by owner; trademark/domain availability not checked. Standalone headless studio effects processor, MIDI router, mixer and virtual instrument host; intended for hardware techno/Schranz setups, including TD-3 and TR-8S.
+
+Target: Raspberry Pi 5, Raspberry Pi OS Lite 64-bit, PiMIDI 2 in/2 out, Raspiaudio 8xIN8xOUT. No desktop required for normal operation. Browser UI on LAN eventually, offline operation and last-known-safe preset restoration. Initial access via SSH tunnel only.
+
+```mermaid
+flowchart TD
+ UI[React web UI] <--> API[ASP.NET Core API / future SignalR]
+ API <--> IPC[Unix socket control protocol]
+ IPC <--> ENG[Native C++ realtime engine / future plugin graph]
+ ENG <--> JACK[JACK / ALSA audio]
+ JACK <--> HAT[8x8 analog audio HAT]
+ ENG <--> MIDI[ALSA Sequencer / MIDI bridge]
+ MIDI <--> PM[PiMIDI 2x2]
+ API <--> DB[Future SQLite presets and mappings]
+```
+
+Existing: eight mono input-to-output paths, gain 0–2, mute, block peaks, XRUN counter, serial Unix socket, REST control, React polling mixer. No automatic JACK connection. Inspect source for exact behavior. Proposed: Carla integration (evaluate external process vs library, licensing and crash isolation), LV2/VST3 and optionally CLAP, drag-and-drop node routing, mono/stereo buses, plugin parameter metadata and generic generated controls (native plugin GUI is not a browser UI), MIDI learn/CC/note routing/clock, plugin state, presets, metering, SignalR, SQLite, authenticated upload and system status. Use React Flow or equivalent if appropriate. Native plugin scanning outside realtime process. Handle latency compensation and graph updates safely; reject feedback cycles initially. Preserve independent audio operation if API goes down.
+
+Audio starting point: 48 kHz, 128 frames, 3 periods; try 256 if unstable, then 64 if stable. These are targets, not verified supported settings. Measure analog round-trip with loopback and count XRUNs under load. Aim below 10 ms if feasible. No guaranteed performance.
+
+References (vendor/project links, not independently revalidated in this packaging step):
+- https://blokas.io/pimidi/
+- https://raspiaudio.com/product/8xin8xout/
+- https://github.com/falkTX/Carla
+- https://github.com/mod-audio/mod-host
+- https://www.raspberrypi.com/software/
+
+Potential native plugins to investigate: LSP, x42, Airwindows, Dragonfly, Calf, Surge XT, Dexed, Guitarix. Check each release architecture, plugin format and license; none bundled.

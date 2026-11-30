@@ -80,3 +80,22 @@
   background: linear-gradient(to top, #61ac83 0 73.33%, #d6b04a 73.33% 93.33%, #e17765 93.33%);
   clip-path: inset(calc(100% - var(--level)) 0 0);
 }
+.meter-row {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  color: #b9bdc5;
+  font-size: .7rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.meter-row .level-meter { width: 100%; height: 10px; }
+.meter-row .level-meter::before, .meter-row .level-meter::after {
+  inset: 2px;
+  mask-image: repeating-linear-gradient(to right, #000 0 76%, transparent 76% 100%);
+  mask-size: calc(100% / 15) 100%;
+}
+.meter-row .level-meter::after {
+  background: linear-gradient(to right, #61ac83 0 84%, #d6b04a 84% 96%, #e17765 96%);
+  clip-path: inset(0 calc(100% - var(--level)) 0 0);
+}

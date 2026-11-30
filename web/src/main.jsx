@@ -9,11 +9,11 @@ import './style.css';
 function InputChannel({ channel, change }) {
   const { id, gain, inputPeak } = channel;
   return (
-    <article className="channel input-channel">
+    <article className="channel">
       <h3>IN {id}</h3>
       <GainKnob value={gain} accessibleLabel={`Gain input ${id}`}
         onChange={value => change(id, 'gain', value)} />
-      <LevelMeter peak={inputPeak} label="IN" accessibleLabel={`Input level channel ${id}`} />
+      <LevelMeter peak={inputPeak} horizontal accessibleLabel={`Input level channel ${id}`} />
     </article>
   );
 }

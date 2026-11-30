@@ -50,8 +50,6 @@ aside {
 }
 
 .channel h3 { margin: 0; padding-bottom: 8px; width: 100%; border-bottom: 1px solid #363a41; font-size: .8rem; }
-.input-channel { padding-bottom: 18px; }
-.input-channel .meter-column { height: 84px; }
 .channel-buttons { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .channel button {
   width: 100%;

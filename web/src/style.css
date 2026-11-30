@@ -68,18 +68,22 @@ footer { margin-top: 14px; }
 .mixer-toolbar h2 { margin: 0; color: #e9a365; font-size: .9rem; }
 .mixer-toolbar + .mixer-section { margin-top: 8px; }
 .patch-toggle { flex: none; padding-inline: 10px; }
+.patch-toggle svg { display: block; }
+.mixer-tabs { display: flex; gap: 5px; margin-bottom: 10px; border-bottom: 1px solid #363a41; }
+.mixer-tab { padding-inline: 14px; border-radius: 3px 3px 0 0; }
+.mixer-tab[aria-selected="true"], .patch-toggle[data-active="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 .audio-settings {
-  max-width: min(420px, calc(100vw - 24px));
+  width: 100%;
   padding: 20px;
   border: 1px solid #555960;
   border-radius: 6px;
   color: #e5e5e6;
   background: #22252a;
 }
-.audio-settings::backdrop { background: #0b0c0ebd; }
 .audio-settings form { display: grid; gap: 10px; }
 .audio-settings h2, .audio-settings p { margin: 0; }
 .audio-settings h2 { color: #e9a365; font-size: 1rem; }
+.active-audio-card { color: #b9bdc5; }
 .audio-settings select { min-width: 0; max-width: 100%; padding: 6px; background: #16181b; color: inherit; }
 .settings-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .settings-actions button { padding-inline: 10px; }

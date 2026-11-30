@@ -11,14 +11,27 @@ internal sealed class AudioSettings(string directory)
     private static readonly Regex CardId = new(@"\A[A-Za-z0-9_]+\z", RegexOptions.Compiled);
     private static readonly Regex LegacyPortLine = new(@"^(capture|playback) ([1-8]) (.+)$", RegexOptions.Compiled);
     private const string ConfigurationName = "audio-config.json";
+    private const int DefaultSampleRate = 48000;
+    private const int DefaultBufferSize = 256;
+    private static readonly int[] SampleRates = [44100, 48000, 88200, 96000, 176400, 192000];
+    private static readonly int[] BufferSizes = [64, 128, 256, 512, 1024, 2048];
+    private static readonly int[] BitDepths = [0, 16, 32];
     private readonly SemaphoreSlim writes = new(1, 1);
 
-    public async Task<IResult> GetAsync(CancellationToken token) => Results.Ok(new
+    public async Task<IResult> GetAsync(CancellationToken token)
     {
-        devices = DiscoverDevices(),
-        selected = (await LoadConfigurationAsync(token)).Device?.Id,
-        runtime = await ReadAsync<AudioRuntime>("audio-runtime.json", token),
-    });
+        var device = (await LoadConfigurationAsync(token)).Device;
+        return Results.Ok(new
+        {
+            devices = DiscoverDevices(),
+            selected = device?.Id,
+            sampleRate = device?.SampleRate ?? DefaultSampleRate,
+            bufferSize = device?.BufferSize ?? DefaultBufferSize,
+            bitDepth = device?.BitDepth ?? 0,
+            options = new { sampleRates = SampleRates, bufferSizes = BufferSizes, bitDepths = BitDepths },
+            runtime = await ReadAsync<AudioRuntime>("audio-runtime.json", token),
+        });
+    }
 
     public async Task<IResult> SaveAsync(AudioSelection selection, CancellationToken token)
     {
@@ -30,8 +43,18 @@ internal sealed class AudioSettings(string directory)
         try
         {
             var configuration = await LoadConfigurationAsync(token);
-            await WriteConfigurationAsync(configuration with { Device = device with { Revision = Guid.NewGuid() } }, token);
-            return Results.Ok(new { selected = device.Id });
+            var sampleRate = selection.SampleRate ?? configuration.Device?.SampleRate ?? DefaultSampleRate;
+            var bufferSize = selection.BufferSize ?? configuration.Device?.BufferSize ?? DefaultBufferSize;
+            var bitDepth = selection.BitDepth ?? configuration.Device?.BitDepth ?? 0;
+            if (!SampleRates.Contains(sampleRate) || !BufferSizes.Contains(bufferSize) || !BitDepths.Contains(bitDepth))
+                return Results.BadRequest();
+
+            var selected = device with
+            {
+                Revision = Guid.NewGuid(), SampleRate = sampleRate, BufferSize = bufferSize, BitDepth = bitDepth,
+            };
+            await WriteConfigurationAsync(configuration with { Device = selected }, token);
+            return Results.Ok(new { selected = device.Id, sampleRate, bufferSize, bitDepth });
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -198,8 +221,9 @@ internal sealed class AudioSettings(string directory)
         }
     }
 
-    internal sealed record AudioSelection(string? Id);
-    private sealed record AudioDevice(string Id, string Pcm, string Label, bool Capture, bool Playback, Guid? Revision = null);
+    internal sealed record AudioSelection(string? Id, int? SampleRate, int? BufferSize, int? BitDepth);
+    private sealed record AudioDevice(string Id, string Pcm, string Label, bool Capture, bool Playback,
+        Guid? Revision = null, int SampleRate = DefaultSampleRate, int BufferSize = DefaultBufferSize, int BitDepth = 0);
     private sealed record AudioRuntime(string? Active, string? Error);
     private sealed record AudioConfiguration(AudioDevice? Device, Dictionary<string, PortProfile> PortProfiles,
         Dictionary<string, Dictionary<string, JsonElement>>? Patchbays = null);

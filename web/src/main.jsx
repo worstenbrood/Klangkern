@@ -10,6 +10,14 @@ import './style.css';
 
 const eqBands = ['High', 'Mid', 'Low'];
 const eqDragSensitivity = { normal: 0.05, fine: 0.01 };
+const tabs = ['Mixer', 'Settings'];
+
+function audioStatus({ sampleRate, bufferSize, captureBits, playbackBits, xruns }) {
+  const bits = captureBits && playbackBits && captureBits !== playbackBits
+    ? `${captureBits}-bit IN / ${playbackBits}-bit OUT`
+    : (captureBits || playbackBits) && `${captureBits || playbackBits}-bit`;
+  return [`${sampleRate / 1000} kHz`, bits, `${bufferSize} samples`, `${xruns} XRUNs`].filter(Boolean).join(' / ');
+}
 
 function InputChannel({ channel, change }) {
   const { id, gain, inputPeak } = channel;
@@ -59,7 +67,7 @@ function App() {
   const [connectionStatus, setConnectionStatus] = useState('Connecting');
   const [pending, setPending] = useState({});
   const [showPatch, setShowPatch] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
+  const [activeTab, setActiveTab] = useState('Mixer');
   const requests = React.useRef({});
 
   useEffect(() => {
@@ -147,6 +155,16 @@ function App() {
   const inputs = channels?.slice(0, data.capturePorts?.length ?? channels.length);
   const outputs = channels?.slice(0, data.playbackPorts?.length ?? channels.length);
 
+  function navigateTabs(event) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? tabs[0]
+      : event.key === 'End' ? tabs[tabs.length - 1]
+      : tabs[(tabs.indexOf(activeTab) + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+    setActiveTab(next);
+    event.currentTarget.querySelector(`#tab-${next}`).focus();
+  }
+
   return (
     <main>
       <header className="mixer-header">
@@ -155,37 +173,53 @@ function App() {
           <p>
             {channels ? `${inputs.length} IN × ${outputs.length} OUT` : 'AUDIO'} · REALTIME DSP{' '}
             <span className="audio-status">- {data
-              ? `${data.sampleRate} Hz / ${data.bufferSize} samples / ${data.xruns} XRUNs`
+              ? audioStatus(data)
               : connectionStatus}</span>
           </p>
         </div>
         <CpuLoad percent={data?.cpuLoadPercent} />
       </header>
       {error && <p className="mixer-error" role="alert">{error}</p>}
-      <div className="mixer-toolbar">
-        <h2>{showPatch ? 'Patchbay' : 'Mixer'}</h2>
-        <button type="button" className="mixer-button patch-toggle" aria-pressed={showPatch}
-          onClick={() => setShowPatch(current => !current)}>
-          {showPatch ? 'Back to mixer' : 'Patch'}
-        </button>
-        <button type="button" className="mixer-button patch-toggle" onClick={() => setShowSettings(true)}>Settings</button>
+      <div className="mixer-tabs" role="tablist" aria-label="Klangkern views" onKeyDown={navigateTabs}>
+        {tabs.map(tab => (
+          <button key={tab} type="button" id={`tab-${tab}`} className="mixer-button mixer-tab" role="tab"
+            aria-selected={activeTab === tab} aria-controls={`panel-${tab}`} tabIndex={activeTab === tab ? 0 : -1}
+            onClick={() => setActiveTab(tab)}>{tab}</button>
+        ))}
       </div>
-      {showSettings && <AudioSettings onClose={() => setShowSettings(false)} />}
-      {channels && (showPatch ? <Patchbay inputs={inputs} outputs={outputs} capturePorts={data.capturePorts}
-        playbackPorts={data.playbackPorts} change={change} /> : (
-        <div className="mixer-banks">
-          {inputs.length > 0 && <section className="mixer-section" aria-label="Inputs">
-            <div className="mixer-bank" style={{ '--bank-channels': inputs.length }}>
-              {inputs.map(channel => <InputChannel key={channel.id} channel={channel} change={change} />)}
-            </div>
-          </section>}
-          {outputs.length > 0 && <section className="mixer-section" aria-label="Outputs">
-            <div className="mixer-bank" style={{ '--bank-channels': outputs.length }}>
-              {outputs.map(channel => <OutputChannel key={channel.id} channel={channel} change={change} />)}
-            </div>
-          </section>}
+      <div id="panel-Settings" role="tabpanel" aria-labelledby="tab-Settings" hidden={activeTab !== 'Settings'}>
+        {activeTab === 'Settings' && <AudioSettings />}
+      </div>
+      <div id="panel-Mixer" role="tabpanel" aria-labelledby="tab-Mixer" hidden={activeTab !== 'Mixer'}>
+        <div className="mixer-toolbar">
+          <button type="button" className="mixer-button patch-toggle" data-active={showPatch}
+            aria-label={showPatch ? 'Back to mixer' : 'Open patchbay'}
+            title={showPatch ? 'Back to mixer' : 'Open patchbay'}
+            onClick={() => setShowPatch(current => !current)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {showPatch
+                ? <path d="M5 3v6m0 4v8m7-18v11m0 4v3m7-18v3m0 4v11M3 9h4v4H3zm7 5h4v4h-4zm7-8h4v4h-4z" />
+                : <path d="M5 3v2m4-2v2M4 5h6v3a3 3 0 0 1-3 3 3 3 0 0 1-3-3zm3 6v4a4 4 0 0 0 8 0v-2m-2 0h4V9h-4zm1-4V7m2 2V7" />}
+            </svg>
+          </button>
         </div>
-      ))}
+        {channels && (showPatch ? <Patchbay inputs={inputs} outputs={outputs} capturePorts={data.capturePorts}
+          playbackPorts={data.playbackPorts} change={change} /> : (
+          <div className="mixer-banks">
+            {inputs.length > 0 && <section className="mixer-section" aria-label="Inputs">
+              <div className="mixer-bank" style={{ '--bank-channels': inputs.length }}>
+                {inputs.map(channel => <InputChannel key={channel.id} channel={channel} change={change} />)}
+              </div>
+            </section>}
+            {outputs.length > 0 && <section className="mixer-section" aria-label="Outputs">
+              <div className="mixer-bank" style={{ '--bank-channels': outputs.length }}>
+                {outputs.map(channel => <OutputChannel key={channel.id} channel={channel} change={change} />)}
+              </div>
+            </section>}
+          </div>
+        ))}
+      </div>
       <footer>Direct monitoring · plugins not yet enabled</footer>
     </main>
   );

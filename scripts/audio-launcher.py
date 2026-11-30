@@ -15,6 +15,9 @@ import time
 
 START_TIMEOUT = 5
 POLL_INTERVAL = 0.25
+DEFAULT_SAMPLE_RATE = 48000
+DEFAULT_BUFFER_SIZE = 256
+PERIOD_COUNT = 3
 SETTINGS = Path.home() / ".klangkern"
 
 
@@ -27,7 +30,17 @@ def validate_device(device):
             return None
         if not all(isinstance(device.get(key), bool) for key in ("capture", "playback")):
             return None
-        return device if device["capture"] or device["playback"] else None
+        if not (device["capture"] or device["playback"]):
+            return None
+        device = dict(sampleRate=DEFAULT_SAMPLE_RATE, bufferSize=DEFAULT_BUFFER_SIZE, bitDepth=0) | device
+        rate, frames, bits = device["sampleRate"], device["bufferSize"], device["bitDepth"]
+        if type(rate) is not int or rate not in (44100, 48000, 88200, 96000, 176400, 192000):
+            return None
+        if type(frames) is not int or frames not in (64, 128, 256, 512, 1024, 2048):
+            return None
+        if type(bits) is not int or bits not in (0, 16, 32):
+            return None
+        return device
     except TypeError:
         return None
 
@@ -113,20 +126,52 @@ def wait_ready(process, ready):
     raise RuntimeError("Audio process did not become ready. See the launcher logs.")
 
 
+def audio_key(device):
+    return tuple(device[key] for key in ("id", "sampleRate", "bufferSize", "bitDepth"))
+
+
+def pcm_bit_depths(device):
+    card, pcm = device["pcm"][3:].split(",")
+    root = Path("/proc/asound") / card
+    depths = {}
+    for direction, suffix in (("capture", "c"), ("playback", "p")):
+        if not device[direction]:
+            continue
+        for parameters in (root / f"pcm{pcm}{suffix}").glob("sub*/hw_params"):
+            try:
+                match = re.search(r"^format:\s*[SU](\d+)", parameters.read_text(), re.MULTILINE)
+                if match:
+                    depths[direction] = int(match[1])
+                    break
+            except OSError:
+                continue
+    return depths
+
+
+
 def start(device, args, environment):
     if device["capture"] and device["playback"]:
         mode = ["-d", device["pcm"]]
     else:
         mode = ["-C" if device["capture"] else "-P", device["pcm"]]
-    command = ["jackd", "-r", "-n", args.server, "-d", "alsa", *mode, "-r", "48000", "-p", "256", "-n", "3"]
+    command = ["jackd", "-r", "-n", args.server, "-d", "alsa", *mode,
+               "-r", str(device["sampleRate"]), "-p", str(device["bufferSize"]), "-n", str(PERIOD_COUNT)]
+    if device["bitDepth"] == 16:
+        command.append("-S")
     jack = engine = None
     try:
         with (SETTINGS / "jack.log").open("a") as log:
             jack = subprocess.Popen(command, env=environment, stdout=log, stderr=log)
         wait_ready(jack, lambda: jack_ready(environment))
+        depths = pcm_bit_depths(device)
+        requested = device["bitDepth"]
+        if requested and any(depths.get(direction) != requested for direction in ("capture", "playback") if device[direction]):
+            raise RuntimeError(f"The selected device did not open at {requested}-bit PCM.")
         with (SETTINGS / "engine.log").open("a") as log:
             engine = subprocess.Popen([args.engine, args.socket], stdout=log, stderr=log,
-                                      env=dict(environment, KLANGKERN_DEVICE_PROFILE=device["id"], **port_profile(device)))
+                                      env=dict(environment, KLANGKERN_DEVICE_PROFILE=device["id"],
+                                               KLANGKERN_CAPTURE_BITS=str(depths.get("capture", 0)),
+                                               KLANGKERN_PLAYBACK_BITS=str(depths.get("playback", 0)), **port_profile(device)))
         wait_ready(engine, lambda: engine_ready(args.socket))
         return jack, engine
     except (OSError, RuntimeError):
@@ -157,7 +202,7 @@ def run(args):
             requested = read_device()
             if requested is not None and requested != attempted:
                 attempted = requested
-                if active and active["id"] == requested["id"]:
+                if active and audio_key(active) == audio_key(requested):
                     write_runtime(active["id"], last_good=last_good)
                     continue
                 previous = active or last_good
@@ -170,9 +215,9 @@ def run(args):
                     active = requested
                     last_good = active
                     write_runtime(active["id"], last_good=last_good)
-                except (OSError, RuntimeError):
-                    error = "Could not start the selected audio device. See ~/.klangkern/jack.log."
-                    if previous is not None and previous["id"] != requested["id"]:
+                except (OSError, RuntimeError) as failure:
+                    error = str(failure) if isinstance(failure, RuntimeError) else "Could not start audio. See ~/.klangkern/jack.log."
+                    if previous is not None and audio_key(previous) != audio_key(requested):
                         try:
                             jack, engine = start(previous, args, environment)
                             active = previous

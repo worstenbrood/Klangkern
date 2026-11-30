@@ -219,11 +219,21 @@ const char* save_hardware_port(jack_client_t* client, bool capture, unsigned cha
     return "hardware_settings_write_failed";
 }
 
+const char* pcm_bits(const char* variable)
+{
+    const auto* bits = std::getenv(variable);
+    if (bits && (std::strcmp(bits, "16") == 0 || std::strcmp(bits, "24") == 0 || std::strcmp(bits, "32") == 0))
+        return bits;
+    return "null";
+}
+
 std::string status_json(jack_client_t* client)
 {
     std::ostringstream json;
     json << "{\"sampleRate\":" << jack_get_sample_rate(client)
          << ",\"bufferSize\":" << jack_get_buffer_size(client)
+         << ",\"captureBits\":" << pcm_bits("KLANGKERN_CAPTURE_BITS")
+         << ",\"playbackBits\":" << pcm_bits("KLANGKERN_PLAYBACK_BITS")
          << ",\"xruns\":" << xruns.load()
          << ",\"deviceProfile\":";
     if (const auto* profile = std::getenv("KLANGKERN_DEVICE_PROFILE"))

@@ -65,5 +65,7 @@ aside {
 .mixer-button:disabled { opacity: .5; cursor: default; }
 .mixer-button:focus-visible { outline: 2px solid #e9a365; outline-offset: 2px; }
 footer { margin-top: 14px; }
-.mixer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mixer-toolbar { display: flex; align-items: center; gap: 10px; }
+.mixer-toolbar h2 { margin: 0; color: #e9a365; font-size: .9rem; }
+.mixer-toolbar + .mixer-section { margin-top: 8px; }
 .patch-toggle { flex: none; padding-inline: 10px; }

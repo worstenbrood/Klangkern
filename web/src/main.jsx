@@ -129,23 +129,22 @@ function App() {
         </div>
         <CpuLoad percent={data?.cpuLoadPercent} />
       </header>
-      <aside className="mixer-toolbar">
-        <span>{data ? `${data.sampleRate} Hz / ${data.bufferSize} samples / ${data.xruns} XRUNs` : connectionStatus} {error}</span>
+      <aside>{data ? `${data.sampleRate} Hz / ${data.bufferSize} samples / ${data.xruns} XRUNs` : connectionStatus} {error}</aside>
+      <div className="mixer-toolbar">
+        <h2>{showPatch ? 'Patchbay' : 'Mixer'}</h2>
         <button type="button" className="mixer-button patch-toggle" aria-pressed={showPatch}
           onClick={() => setShowPatch(current => !current)}>
           {showPatch ? 'Back to mixer' : 'Patch'}
         </button>
-      </aside>
+      </div>
       {channels && (showPatch ? <Patchbay channels={channels} change={change} /> : (
         <>
-          <section className="mixer-section" aria-labelledby="inputs-heading">
-            <h2 id="inputs-heading">Inputs</h2>
+          <section className="mixer-section" aria-label="Inputs">
             <div className="mixer-bank">
               {channels.map(channel => <InputChannel key={channel.id} channel={channel} change={change} />)}
             </div>
           </section>
-          <section className="mixer-section" aria-labelledby="outputs-heading">
-            <h2 id="outputs-heading">Outputs</h2>
+          <section className="mixer-section" aria-label="Outputs">
             <div className="mixer-bank">
               {channels.map(channel => <OutputChannel key={channel.id} channel={channel} change={change} />)}
             </div>

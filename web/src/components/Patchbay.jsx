@@ -87,13 +87,12 @@ export function Patchbay({ channels, change }) {
   }
 
   return (
-    <section className="mixer-section" aria-labelledby="patch-heading" onKeyDown={event => {
+    <section className="mixer-section" aria-label="Patchbay" onKeyDown={event => {
       if (event.key === 'Escape') {
         cancelDrag();
         setSelected(null);
       }
     }}>
-      <h2 id="patch-heading">Patchbay · Rear panel</h2>
       <p className="patch-help" aria-live="polite">
         {selected ? `IN ${selected} selected. Choose a muted output.` : 'Drag from an input to a muted output, or select both jacks.'}
       </p>

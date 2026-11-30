@@ -1,4 +1,5 @@
 #include "dsp.hpp"
+#include "equalizer.hpp"
 
 #include <jack/jack.h>
 #include <poll.h>
@@ -26,6 +27,10 @@ constexpr float minimum_volume = 0.f;
 constexpr float maximum_volume = 1.f;
 constexpr float unity_gain = 1.f;
 constexpr float unity_volume = 1.f;
+constexpr float minimum_eq_db = -12.f;
+constexpr float maximum_eq_db = 12.f;
+constexpr float amplitude_db_scale = 20.f;
+constexpr std::array<const char*, ThreeBandEqualizer::band_count> eq_bands{"low", "mid", "high"};
 constexpr auto jack_client_name = "klangkern";
 constexpr std::size_t command_limit = 128;
 constexpr int control_backlog = 8;
@@ -39,6 +44,8 @@ static_assert(std::atomic<unsigned>::is_always_lock_free);
 std::array<jack_port_t*, channel_count> inputs{}, outputs{};
 std::array<std::atomic<float>, channel_count> gains{}, volumes{}, input_peaks{}, output_peaks{};
 std::array<std::atomic<unsigned>, channel_count> sources{};
+std::array<std::array<std::atomic<float>, ThreeBandEqualizer::band_count>, channel_count> eq_gains{};
+std::array<ThreeBandEqualizer::Gains, channel_count> eq_decibels{}; // Control thread only.
 std::array<std::atomic<bool>, channel_count> mutes{};
 std::atomic<unsigned> solo_mask{0};
 std::atomic<unsigned> xruns{0};
@@ -46,6 +53,7 @@ std::atomic<unsigned> xruns{0};
 // Only the audio callback uses these values to carry the ramp between blocks.
 std::array<float, channel_count> levels{};
 std::array<unsigned, channel_count> previous_sources{};
+std::array<ThreeBandEqualizer, channel_count> equalizers{};
 
 volatile std::sig_atomic_t running = 1;
 
@@ -96,16 +104,23 @@ int process(jack_nframes_t frame_count, void*)
             : input_gains[source - first_channel] * volumes[channel].load(std::memory_order_relaxed);
 
         // A newly patched source must start its ramp at zero.
-        float level = source == previous_sources[channel] ? levels[channel] : 0.f;
+        const bool source_changed = source != previous_sources[channel];
+        float level = source_changed ? 0.f : levels[channel];
         const float step = frame_count ? (target - level) / frame_count : 0.f;
         float peak = 0.f;
+        auto& equalizer = equalizers[channel];
+        ThreeBandEqualizer::Gains band_gains{};
+        for (unsigned band = 0; band < eq_bands.size(); ++band)
+            band_gains[band] = eq_gains[channel][band].load(std::memory_order_relaxed);
+        equalizer.begin_block(band_gains, frame_count, source_changed);
 
         for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
             level += step;
-            output[frame] = input ? process_sample(input[frame], level, false) : 0.f;
+            output[frame] = input ? process_sample(equalizer.process(input[frame]), level, false) : 0.f;
             peak = std::fmax(peak, std::fabs(output[frame]));
         }
 
+        equalizer.end_block();
         levels[channel] = target;
         previous_sources[channel] = source;
         output_peaks[channel].store(peak, std::memory_order_relaxed);
@@ -134,7 +149,10 @@ std::string status_json(jack_client_t* client)
              << ",\"solo\":" << ((solo & (1u << channel)) ? "true" : "false")
              << ",\"source\":" << sources[channel].load()
              << ",\"inputPeak\":" << input_peaks[channel].load()
-             << ",\"peak\":" << output_peaks[channel].load() << '}';
+             << ",\"peak\":" << output_peaks[channel].load();
+        for (unsigned band = 0; band < eq_bands.size(); ++band)
+            json << ",\"" << eq_bands[band] << "\":" << eq_decibels[channel][band];
+        json << '}';
     }
 
     json << "]}";
@@ -174,6 +192,17 @@ std::string handle_command(const std::string& line, jack_client_t* client)
     if (!(command >> value) || (command >> extra) || !std::isfinite(value))
         return invalid;
 
+    for (unsigned band = 0; band < eq_bands.size(); ++band) {
+        if (operation != eq_bands[band])
+            continue;
+        if (value < minimum_eq_db || value > maximum_eq_db)
+            return invalid;
+
+        eq_decibels[channel][band] = value;
+        eq_gains[channel][band].store(std::pow(10.f, value / amplitude_db_scale), std::memory_order_relaxed);
+        return success;
+    }
+
     if (operation == "gain" && value >= minimum_gain && value <= maximum_gain) {
         gains[channel] = value;
     } else if (operation == "volume" && value >= minimum_volume && value <= maximum_volume) {
@@ -198,6 +227,9 @@ bool register_ports(jack_client_t* client)
         volumes[channel] = unity_volume;
         mutes[channel] = true;
         sources[channel] = channel + first_channel;
+        for (auto& gain : eq_gains[channel])
+            gain = unity_gain;
+        equalizers[channel].configure(static_cast<float>(jack_get_sample_rate(client)));
 
         const auto suffix = std::to_string(channel + first_channel);
         inputs[channel] = jack_port_register(client, ("in_" + suffix).c_str(), JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput, 0);

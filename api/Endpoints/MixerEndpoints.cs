@@ -14,6 +14,9 @@ internal static class MixerEndpoints
     private const float MaximumGain = 2f;
     private const float MinimumVolume = 0f;
     private const float MaximumVolume = 1f;
+    private const float MinimumEqDb = -12f;
+    private const float MaximumEqDb = 12f;
+    private static readonly string[] EqBands = ["low", "mid", "high"];
     private const string OutputActiveReason = "output_active";
 
     /// <summary>Registers the existing HTTP controls and the WebSocket status endpoint.</summary>
@@ -48,6 +51,14 @@ internal static class MixerEndpoints
 
         channels.MapPut("/source", (int id, Source body, CancellationToken token) =>
             SetSourceAsync(engine, id, body, token));
+
+        foreach (var band in EqBands)
+        {
+            channels.MapPut($"/{band}", (int id, Eq body) =>
+                IsChannel(id) && body.Value is >= MinimumEqDb and <= MaximumEqDb
+                    ? SendAsync(engine, $"{band} {id} {body.Value.Value.ToString(CultureInfo.InvariantCulture)}")
+                    : Task.FromResult(Results.BadRequest()));
+        }
     }
 
     private static bool IsChannel(int id) => id is >= FirstChannel and <= ChannelCount;
@@ -83,4 +94,5 @@ internal static class MixerEndpoints
     private sealed record Mute(bool Value);
     private sealed record Solo(bool? Value);
     private sealed record Source(int? Value);
+    private sealed record Eq(float? Value);
 }

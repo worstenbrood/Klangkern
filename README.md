@@ -6,6 +6,8 @@ First hardware bring-up milestone: native JACK 8×8 direct monitoring, per-chann
 
 The mixer has independent gain (0–2×) and volume (0–100%) per channel. Volume starts at unity, mute is on and solo is off. If any channels are soloed, only those channels pass audio, subject to each channel's mute. Gain, volume, mute and solo changes ramp across one audio block.
 
+Each output has a native three-band EQ before its fader, with fixed splits at 250 Hz and 2.5 kHz and up to ±12 dB per band. The bands start at 0 dB. The OUT meter measures the resulting signal after EQ, fader, mute and solo.
+
 The browser receives mixer status over `/api/status/ws`. While clients are connected, the API reads one shared snapshot from the engine up to ten times per second over the Unix socket. The browser reconnects if the WebSocket closes. HTTP `GET /api/status` remains available for diagnostics.
 
 The patchbay lets each muted output select an input (1–8) or disconnect its source (0). An input can feed several outputs. Input gain applies to every route from that input. IN meters show the peak after input gain and before output volume, mute and solo. Routes reset to 1:1 when the engine starts, all outputs start muted, and physical JACK connections are made separately.

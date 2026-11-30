@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CpuLoad } from './components/CpuLoad.jsx';
-import { GainKnob } from './components/GainKnob.jsx';
+import { GainKnob, RotaryKnob } from './components/GainKnob.jsx';
 import { LevelMeter } from './components/LevelMeter.jsx';
 import { Patchbay } from './components/Patchbay.jsx';
 import { VolumeFader } from './components/VolumeFader.jsx';
 import './style.css';
+
+const eqBands = ['High', 'Mid', 'Low'];
+const eqDragSensitivity = { normal: 0.05, fine: 0.01 };
 
 function InputChannel({ channel, change }) {
   const { id, gain, inputPeak } = channel;
@@ -24,6 +27,18 @@ function OutputChannel({ channel, change }) {
   return (
     <article className="channel">
       <h3>OUT {id}</h3>
+      <div className="channel-eq" role="group" aria-label={`Equalizer output ${id}`}>
+        {eqBands.map(label => {
+          const band = label.toLowerCase();
+          const value = channel[band];
+          return <RotaryKnob key={band} label={label} accessibleLabel={`${label} EQ output ${id}`}
+            value={value ?? 0} disabled={value === undefined} min={-12} max={12} step={0.1} reset={0}
+            displayValue={`${value > 0 ? '+' : ''}${(value ?? 0).toFixed(1)}`}
+            dragSensitivity={eqDragSensitivity}
+            resetHint="Drag up or down. Hold Shift for finer adjustment. Double-click to reset to 0 dB."
+            onChange={next => change(id, band, next)} />;
+        })}
+      </div>
       <VolumeFader value={volume ?? 1} accessibleLabel={`Volume output ${id}`}
         disabled={volume === undefined} peak={peak} meterLabel={`Output level channel ${id}`}
         onChange={value => change(id, 'volume', value)} />
@@ -118,6 +133,9 @@ function App() {
     mute: pending[`${channel.id}/mute`] ?? channel.mute,
     solo: pending[`${channel.id}/solo`] ?? channel.solo,
     source: pending[`${channel.id}/source`] ?? channel.source,
+    high: pending[`${channel.id}/high`] ?? channel.high,
+    mid: pending[`${channel.id}/mid`] ?? channel.mid,
+    low: pending[`${channel.id}/low`] ?? channel.low,
   }));
 
   return (

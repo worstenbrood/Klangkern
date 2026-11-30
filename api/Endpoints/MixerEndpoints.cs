@@ -20,7 +20,7 @@ internal static class MixerEndpoints
     private const string OutputActiveReason = "output_active";
 
     /// <summary>Registers the existing HTTP controls and the WebSocket status endpoint.</summary>
-    public static void MapMixerEndpoints(this WebApplication app)
+    public static void MapMixerEndpoints(this WebApplication app, AudioSettings audioSettings)
     {
         var engine = app.Services.GetRequiredService<EngineClient>();
         var statusStream = app.Services.GetRequiredService<StatusStream>();
@@ -56,9 +56,9 @@ internal static class MixerEndpoints
                 ? SendRouteAsync(engine, $"physical {id} {(connected ? 1 : 0)}", token)
                 : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/capturePort", (int id, HardwarePort body, CancellationToken token) =>
-            SetHardwarePortAsync(engine, id, "capturePort", body, token));
+            SetHardwarePortAsync(audioSettings, engine, id, "capturePort", body, token));
         channels.MapPut("/playbackPort", (int id, HardwarePort body, CancellationToken token) =>
-            SetHardwarePortAsync(engine, id, "playbackPort", body, token));
+            SetHardwarePortAsync(audioSettings, engine, id, "playbackPort", body, token));
 
         foreach (var band in EqBands)
         {
@@ -82,19 +82,21 @@ internal static class MixerEndpoints
             : Task.FromResult(Results.BadRequest());
 
     private static Task<IResult> SetHardwarePortAsync(
-        EngineClient engine, int id, string command, HardwarePort body, CancellationToken token)
+        AudioSettings audioSettings, EngineClient engine, int id, string command, HardwarePort body, CancellationToken token)
     {
         const int maximumPortNameBytes = 512;
         if (!IsChannel(id) || body.Value is not string port || port.Any(char.IsControl)
             || System.Text.Encoding.UTF8.GetByteCount(port) > maximumPortNameBytes)
             return Task.FromResult(Results.BadRequest());
 
-        return SendRouteAsync(engine, $"{command} {id} {port}", token);
+        return audioSettings.SavePortAsync(engine, id, command, port, token);
     }
 
-    private static async Task<IResult> SendRouteAsync(EngineClient engine, string command, CancellationToken token)
+    internal static async Task<IResult> SendRouteAsync(EngineClient engine, string command, CancellationToken token) =>
+        RouteResult(await engine.SendAsync(command, token));
+
+    internal static IResult RouteResult(JsonElement? result)
     {
-        var result = await engine.SendAsync(command, token);
         if (result is null)
             return EngineUnavailable();
 
@@ -106,6 +108,7 @@ internal static class MixerEndpoints
                 "mute_pending" => "The output is still ramping to silence. Try again.",
                 "playback_unavailable" => "The matching physical JACK port is unavailable.",
                 "hardware_port_unavailable" => "That physical JACK port is unavailable.",
+                "hardware_settings_write_failed" => "Could not save the hardware port selection on the Pi.",
                 "capture_in_use" => "Mute all outputs fed by this input before changing its hardware port.",
                 "jack_connection_failed" => "JACK could not change the connection.",
                 _ => null

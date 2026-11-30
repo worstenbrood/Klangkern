@@ -7,8 +7,9 @@ const string defaultSocketDirectory = ".klangkern";
 const string defaultSocketName = "engine.sock";
 
 var builder = WebApplication.CreateBuilder(args);
+var settingsDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), defaultSocketDirectory);
 var socketPath = Environment.GetEnvironmentVariable(socketPathVariable)
-    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), defaultSocketDirectory, defaultSocketName);
+    ?? Path.Combine(settingsDirectory, defaultSocketName);
 
 builder.Services.AddSingleton(new EngineClient(socketPath));
 builder.Services.AddSingleton<StatusStream>();
@@ -18,5 +19,9 @@ var app = builder.Build();
 app.UseWebSockets();
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapMixerEndpoints();
+var audioSettings = new AudioSettings(settingsDirectory);
+app.MapMixerEndpoints(audioSettings);
+app.MapGet("/api/settings/audio", (CancellationToken token) => audioSettings.GetAsync(token));
+app.MapPut("/api/settings/audio", (AudioSettings.AudioSelection selection, CancellationToken token) =>
+    audioSettings.SaveAsync(selection, token));
 app.Run();

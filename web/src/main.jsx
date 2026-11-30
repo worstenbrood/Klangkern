@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CpuLoad } from './components/CpuLoad.jsx';
+import { AudioSettings } from './components/AudioSettings.jsx';
 import { GainKnob, RotaryKnob } from './components/GainKnob.jsx';
 import { LevelMeter } from './components/LevelMeter.jsx';
 import { Patchbay } from './components/Patchbay.jsx';
@@ -58,6 +59,7 @@ function App() {
   const [connectionStatus, setConnectionStatus] = useState('Connecting');
   const [pending, setPending] = useState({});
   const [showPatch, setShowPatch] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const requests = React.useRef({});
 
   useEffect(() => {
@@ -142,6 +144,8 @@ function App() {
     mid: pending[`${channel.id}/mid`] ?? channel.mid,
     low: pending[`${channel.id}/low`] ?? channel.low,
   }));
+  const inputs = channels?.slice(0, data.capturePorts?.length ?? channels.length);
+  const outputs = channels?.slice(0, data.playbackPorts?.length ?? channels.length);
 
   return (
     <main>
@@ -149,7 +153,7 @@ function App() {
         <div>
           <h1>KLANGKERN<span> / ENGINE 0.1</span></h1>
           <p>
-            8 × 8 AUDIO · REALTIME DSP{' '}
+            {channels ? `${inputs.length} IN × ${outputs.length} OUT` : 'AUDIO'} · REALTIME DSP{' '}
             <span className="audio-status">- {data
               ? `${data.sampleRate} Hz / ${data.bufferSize} samples / ${data.xruns} XRUNs`
               : connectionStatus}</span>
@@ -164,20 +168,22 @@ function App() {
           onClick={() => setShowPatch(current => !current)}>
           {showPatch ? 'Back to mixer' : 'Patch'}
         </button>
+        <button type="button" className="mixer-button patch-toggle" onClick={() => setShowSettings(true)}>Settings</button>
       </div>
-      {channels && (showPatch ? <Patchbay channels={channels} capturePorts={data.capturePorts}
+      {showSettings && <AudioSettings onClose={() => setShowSettings(false)} />}
+      {channels && (showPatch ? <Patchbay inputs={inputs} outputs={outputs} capturePorts={data.capturePorts}
         playbackPorts={data.playbackPorts} change={change} /> : (
         <div className="mixer-banks">
-          <section className="mixer-section" aria-label="Inputs">
-            <div className="mixer-bank">
-              {channels.map(channel => <InputChannel key={channel.id} channel={channel} change={change} />)}
+          {inputs.length > 0 && <section className="mixer-section" aria-label="Inputs">
+            <div className="mixer-bank" style={{ '--bank-channels': inputs.length }}>
+              {inputs.map(channel => <InputChannel key={channel.id} channel={channel} change={change} />)}
             </div>
-          </section>
-          <section className="mixer-section" aria-label="Outputs">
-            <div className="mixer-bank">
-              {channels.map(channel => <OutputChannel key={channel.id} channel={channel} change={change} />)}
+          </section>}
+          {outputs.length > 0 && <section className="mixer-section" aria-label="Outputs">
+            <div className="mixer-bank" style={{ '--bank-channels': outputs.length }}>
+              {outputs.map(channel => <OutputChannel key={channel.id} channel={channel} change={change} />)}
             </div>
-          </section>
+          </section>}
         </div>
       ))}
       <footer>Direct monitoring · plugins not yet enabled</footer>

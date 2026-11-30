@@ -66,35 +66,38 @@ inline void write_connection(std::ostream& json, jack_client_t* client, jack_por
 }
 
 // Runs on the control thread. Non-hardware connections are left alone.
+inline bool update(jack_client_t* client, jack_port_t* port, unsigned direction,
+    const std::string& hardware, bool connect)
+{
+    const auto* mixer = jack_port_name(port);
+    const bool capture = direction == JackPortIsOutput;
+    const char* from = capture ? hardware.c_str() : mixer;
+    const char* to = capture ? mixer : hardware.c_str();
+    const int result = connect ? jack_connect(client, from, to) : jack_disconnect(client, from, to);
+    return result == 0 || static_cast<bool>(jack_port_connected_to(port, hardware.c_str())) == connect;
+}
+
 inline const char* select(jack_client_t* client, jack_port_t* port, unsigned direction, const std::string& target)
 {
     if (!target.empty() && !matches(client, target, direction))
         return "hardware_port_unavailable";
 
     const auto previous = connections(client, port, direction);
-    const auto* mixer = jack_port_name(port);
-    const bool capture = direction == JackPortIsOutput;
-    auto update = [&](const std::string& hardware, bool connect) {
-        const char* from = capture ? hardware.c_str() : mixer;
-        const char* to = capture ? mixer : hardware.c_str();
-        const int result = connect ? jack_connect(client, from, to) : jack_disconnect(client, from, to);
-        return result == 0 || static_cast<bool>(jack_port_connected_to(port, hardware.c_str())) == connect;
-    };
-
     std::vector<std::string> removed;
     for (const auto& hardware : previous) {
         if (hardware == target)
             continue;
-        if (!update(hardware, false)) {
+        if (!update(client, port, direction, hardware, false)) {
             for (const auto& name : removed)
-                update(name, true);
+                update(client, port, direction, name, true);
             return "jack_connection_failed";
         }
         removed.push_back(hardware);
     }
-    if (!target.empty() && !jack_port_connected_to(port, target.c_str()) && !update(target, true)) {
+    if (!target.empty() && !jack_port_connected_to(port, target.c_str())
+        && !update(client, port, direction, target, true)) {
         for (const auto& name : removed)
-            update(name, true);
+            update(client, port, direction, name, true);
         return "jack_connection_failed";
     }
     return nullptr;

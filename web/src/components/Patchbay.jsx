@@ -46,7 +46,7 @@ function PatchCable({ input, endX, endY, preview = false }) {
   );
 }
 
-export function Patchbay({ channels, capturePorts, playbackPorts, change }) {
+export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change }) {
   const [selected, setSelected] = useState(null);
   const [drag, setDrag] = useState(null);
   const gesture = useRef(null);
@@ -92,7 +92,7 @@ export function Patchbay({ channels, capturePorts, playbackPorts, change }) {
     }
 
     const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-output-jack]');
-    const output = channels.find(channel => channel.id === Number(target?.dataset.outputJack));
+    const output = outputs.find(channel => channel.id === Number(target?.dataset.outputJack));
     connect(output, start.input);
   }
 
@@ -114,10 +114,10 @@ export function Patchbay({ channels, capturePorts, playbackPorts, change }) {
           onPointerMove={moveDrag} onPointerUp={finishDrag}
           onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}>
           <div className="patch-bank input-jacks">
-            {channels.map(({ id, capturePort }) => (
+            {inputs.map(({ id, capturePort }) => (
               <div className="patch-input" key={id}>
                 <HardwarePortSelect label={`Hardware port for input ${id}`} ports={capturePorts} value={capturePort}
-                  disabled={channels.some(output => output.source === id && !output.mute)}
+                  disabled={outputs.some(output => output.source === id && !output.mute)}
                   onChange={value => change(id, 'capturePort', value)} />
                 <PatchJack label={`IN ${id}`} color={cableColors[id - 1]} aria-label={`Input jack ${id}`}
                 aria-pressed={selected === id} onPointerDown={event => startDrag(event, id)}
@@ -128,13 +128,13 @@ export function Patchbay({ channels, capturePorts, playbackPorts, change }) {
             ))}
           </div>
           <svg className="patch-cables" viewBox={`0 0 ${panelWidth} ${panelHeight}`} aria-hidden="true">
-            {channels.filter(({ source }) => source > 0).map(({ id, source }) => (
+            {outputs.filter(({ source }) => inputs.some(input => input.id === source)).map(({ id, source }) => (
               <PatchCable key={id} input={source} endX={jackX(id)} endY={outputY} />
             ))}
             {drag && <PatchCable preview input={drag.input} endX={drag.x} endY={drag.y} />}
           </svg>
           <div className="patch-bank output-jacks">
-            {channels.map(channel => {
+            {outputs.map(channel => {
               const { id, source, mute, playbackPort } = channel;
               const editable = mute && source !== undefined;
               return (

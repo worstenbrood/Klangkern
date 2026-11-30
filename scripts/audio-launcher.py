@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Own a named JACK server and its Klangkern engine for the saved ALSA device."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import subprocess
+import time
+
+
+START_TIMEOUT = 5
+POLL_INTERVAL = 0.25
+SETTINGS = Path.home() / ".klangkern"
+
+
+def validate_device(device):
+    try:
+        if not isinstance(device, dict):
+            return None
+        pcm = re.fullmatch(r"hw:([A-Za-z0-9_]+),(\d+)", device.get("pcm", ""))
+        if not pcm or device.get("id") != f"{pcm[1]}-{pcm[2]}":
+            return None
+        if not all(isinstance(device.get(key), bool) for key in ("capture", "playback")):
+            return None
+        return device if device["capture"] or device["playback"] else None
+    except TypeError:
+        return None
+
+
+def read_json(filename):
+    try:
+        data = json.loads((SETTINGS / filename).read_text())
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def read_device():
+    configuration = read_json("audio-config.json")
+    return validate_device(configuration.get("device")) if configuration is not None else validate_device(
+        read_json("audio-device.json"))
+
+
+def port_profile(device):
+    configuration = read_json("audio-config.json")
+    if configuration is None:
+        return {}
+    profile = (configuration.get("portProfiles") or {}).get(device["id"], {})
+    lines = []
+    for direction in ("capture", "playback"):
+        for channel, port in profile.get(direction, {}).items():
+            if channel in ("1", "2", "3", "4", "5", "6", "7", "8") and isinstance(port, str) and not any(
+                ord(character) < 32 for character in port
+            ):
+                lines.append(f"{direction} {channel} {json.dumps(port, ensure_ascii=False)}")
+    return {"KLANGKERN_PORT_PROFILE": "\n".join(lines)}
+
+
+def write_settings(filename, contents):
+    destination = SETTINGS / filename
+    temporary = destination.with_suffix(".next")
+    temporary.write_text(json.dumps(contents))
+    temporary.replace(destination)
+
+
+def write_runtime(active=None, error=None, last_good=None):
+    write_settings("audio-runtime.json", {"active": active, "error": error, "lastGood": last_good})
+
+
+def stop(process):
+    if process is not None and process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def jack_ready(environment):
+    try:
+        return subprocess.run(["jack_lsp"], env=environment, timeout=1, check=False,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def engine_ready(path):
+    try:
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(0.25)
+            connection.connect(path)
+        return True
+    except OSError:
+        return False
+
+
+def wait_ready(process, ready):
+    deadline = time.monotonic() + START_TIMEOUT
+    while process.poll() is None and time.monotonic() < deadline:
+        if ready():
+            return
+        time.sleep(POLL_INTERVAL)
+    raise RuntimeError("Audio process did not become ready. See the launcher logs.")
+
+
+def start(device, args, environment):
+    if device["capture"] and device["playback"]:
+        mode = ["-d", device["pcm"]]
+    else:
+        mode = ["-C" if device["capture"] else "-P", device["pcm"]]
+    command = ["jackd", "-r", "-n", args.server, "-d", "alsa", *mode, "-r", "48000", "-p", "256", "-n", "3"]
+    jack = engine = None
+    try:
+        with (SETTINGS / "jack.log").open("a") as log:
+            jack = subprocess.Popen(command, env=environment, stdout=log, stderr=log)
+        wait_ready(jack, lambda: jack_ready(environment))
+        with (SETTINGS / "engine.log").open("a") as log:
+            engine = subprocess.Popen([args.engine, args.socket], stdout=log, stderr=log,
+                                      env=dict(environment, KLANGKERN_DEVICE_PROFILE=device["id"], **port_profile(device)))
+        wait_ready(engine, lambda: engine_ready(args.socket))
+        return jack, engine
+    except (OSError, RuntimeError):
+        stop(engine)
+        stop(jack)
+        raise
+
+
+def run(args):
+    environment = dict(os.environ, JACK_DEFAULT_SERVER=args.server, JACK_NO_START_SERVER="1")
+    if jack_ready(environment) or engine_ready(args.socket):
+        raise SystemExit("The JACK server or engine socket is already in use.")
+
+    running = True
+
+    def request_stop(*_):
+        nonlocal running
+        running = False
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    jack = engine = attempted = active = None
+    runtime = read_json("audio-runtime.json") or {}
+    last_good = validate_device(runtime.get("lastGood")) or validate_device(read_json("audio-last-good.json"))
+    write_runtime(last_good=last_good)
+    try:
+        while running:
+            requested = read_device()
+            if requested is not None and requested != attempted:
+                attempted = requested
+                if active and active["id"] == requested["id"]:
+                    write_runtime(active["id"], last_good=last_good)
+                    continue
+                previous = active or last_good
+                stop(engine)
+                stop(jack)
+                jack = engine = active = None
+                write_runtime(last_good=last_good)
+                try:
+                    jack, engine = start(requested, args, environment)
+                    active = requested
+                    last_good = active
+                    write_runtime(active["id"], last_good=last_good)
+                except (OSError, RuntimeError):
+                    error = "Could not start the selected audio device. See ~/.klangkern/jack.log."
+                    if previous is not None and previous["id"] != requested["id"]:
+                        try:
+                            jack, engine = start(previous, args, environment)
+                            active = previous
+                        except (OSError, RuntimeError):
+                            pass
+                    write_runtime(active["id"] if active else None, error, last_good)
+            if active and (jack.poll() is not None or engine.poll() is not None):
+                stop(engine)
+                stop(jack)
+                active = jack = engine = None
+                write_runtime(error="The audio process stopped. Select a device to start it again.", last_good=last_good)
+            time.sleep(POLL_INTERVAL)
+    finally:
+        stop(engine)
+        stop(jack)
+        write_runtime(last_good=last_good)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine", type=lambda path: str(Path(path).resolve()), required=True)
+    parser.add_argument("--socket", default=str(SETTINGS / "engine.sock"))
+    parser.add_argument("--server", default="klangkern-live")
+    args = parser.parse_args()
+    SETTINGS.mkdir(mode=0o700, exist_ok=True)
+    with (SETTINGS / "audio-launcher.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        run(args)
+
+
+if __name__ == "__main__":
+    main()

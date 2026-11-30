@@ -1,11 +1,10 @@
+#include "control_socket.hpp"
 #include "dsp.hpp"
 #include "equalizer.hpp"
 #include "hardware_ports.hpp"
+#include "hardware_port_settings.hpp"
 
 #include <jack/jack.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -35,11 +34,6 @@ constexpr float amplitude_db_scale = 20.f;
 constexpr std::array<const char*, ThreeBandEqualizer::band_count> eq_bands{"low", "mid", "high"};
 constexpr auto jack_client_name = "klangkern";
 constexpr auto physical_output_setting = "/.klangkern/connect-physical-outputs";
-constexpr std::size_t command_limit = 1024;
-constexpr int control_backlog = 8;
-constexpr int control_poll_interval_ms = 200;
-constexpr timeval control_peer_timeout{1, 0};
-constexpr mode_t control_socket_umask = S_IRWXG | S_IRWXO;
 
 static_assert(std::atomic<float>::is_always_lock_free);
 static_assert(std::atomic<unsigned>::is_always_lock_free);
@@ -53,6 +47,7 @@ std::array<std::atomic<bool>, channel_count> mutes{};
 std::array<std::atomic<unsigned>, channel_count> mute_generations{}, settled_mute_generations{};
 std::atomic<unsigned> solo_mask{0};
 std::atomic<unsigned> xruns{0};
+HardwarePortSettings<channel_count> hardware_settings; // Control thread only.
 
 // Only the audio callback uses these values to carry the ramp between blocks.
 std::array<float, channel_count> levels{};
@@ -168,21 +163,60 @@ const char* set_physical_playback(jack_client_t* client, unsigned channel, bool 
     return nullptr;
 }
 
-void connect_configured_outputs(jack_client_t* client)
+void restore_hardware_ports(jack_client_t* client)
 {
     const char* home = std::getenv("HOME");
-    if (!home || !*home)
+    const char* profile = std::getenv("KLANGKERN_DEVICE_PROFILE");
+    if (!hardware_settings.load(home, profile)) {
+        std::fprintf(stderr, "Could not read hardware port settings\n");
         return;
+    }
 
-    const auto setting = std::string(home) + physical_output_setting;
-    if (access(setting.c_str(), F_OK) != 0)
-        return;
+    const bool connect_default_outputs = (!profile || !*profile) && home && *home
+        && access((std::string(home) + physical_output_setting).c_str(), F_OK) == 0;
 
     // Startup settings are still muted and IPC controls are not yet available.
     for (unsigned channel = 0; channel < channel_count; ++channel) {
-        if (const auto* reason = set_physical_playback(client, channel, true))
+        if (const auto& capture = hardware_settings.capture[channel]) {
+            if (const auto* reason = hardware_ports::select(client, inputs[channel], JackPortIsOutput, *capture))
+                std::fprintf(stderr, "Could not restore input %u: %s\n", channel + first_channel, reason);
+        }
+
+        const auto& playback = hardware_settings.playback[channel];
+        const auto* reason = playback
+            ? hardware_ports::select(client, outputs[channel], JackPortIsInput, *playback)
+            : connect_default_outputs ? set_physical_playback(client, channel, true) : nullptr;
+        if (reason)
             std::fprintf(stderr, "Could not connect output %u: %s\n", channel + first_channel, reason);
     }
+}
+
+const char* save_hardware_port(jack_client_t* client, bool capture, unsigned channel, const std::string& target)
+{
+    auto* port = capture ? inputs[channel] : outputs[channel];
+    const unsigned direction = capture ? JackPortIsOutput : JackPortIsInput;
+    const auto previous_connections = hardware_ports::connections(client, port, direction);
+    if (const auto* reason = hardware_ports::select(client, port, direction, target))
+        return reason;
+
+    // The API owns the unified configuration in launcher-managed sessions.
+    if (std::getenv("KLANGKERN_PORT_PROFILE"))
+        return nullptr;
+
+    auto& selection = (capture ? hardware_settings.capture : hardware_settings.playback)[channel];
+    if (selection && *selection == target)
+        return nullptr;
+
+    const auto previous_selection = selection;
+    selection = target;
+    if (hardware_settings.save())
+        return nullptr;
+
+    selection = previous_selection;
+    hardware_ports::select(client, port, direction, {});
+    for (const auto& name : previous_connections)
+        hardware_ports::update(client, port, direction, name, true);
+    return "hardware_settings_write_failed";
 }
 
 std::string status_json(jack_client_t* client)
@@ -191,7 +225,12 @@ std::string status_json(jack_client_t* client)
     json << "{\"sampleRate\":" << jack_get_sample_rate(client)
          << ",\"bufferSize\":" << jack_get_buffer_size(client)
          << ",\"xruns\":" << xruns.load()
-         << ",\"capturePorts\":";
+         << ",\"deviceProfile\":";
+    if (const auto* profile = std::getenv("KLANGKERN_DEVICE_PROFILE"))
+        hardware_ports::write_name(json, profile);
+    else
+        json << "null";
+    json << ",\"capturePorts\":";
     hardware_ports::write_available(json, client, JackPortIsOutput);
     json << ",\"playbackPorts\":";
     hardware_ports::write_available(json, client, JackPortIsInput);
@@ -266,9 +305,7 @@ std::string handle_command(const std::string& line, jack_client_t* client)
             std::getline(command, target);
         else if (!command.eof())
             return invalid;
-        auto* port = capture ? inputs[channel] : outputs[channel];
-        if (const auto* reason = hardware_ports::select(client, port,
-                capture ? JackPortIsOutput : JackPortIsInput, target))
+        if (const auto* reason = save_hardware_port(client, capture, channel, target))
             return std::string("{\"ok\":false,\"reason\":\"") + reason + "\"}";
         return success;
     }
@@ -353,56 +390,6 @@ bool register_ports(jack_client_t* client)
 }
 
 // The control loop handles one request at a time outside the audio callback.
-int run_control_socket(const char* path, jack_client_t* client)
-{
-    const int listener = socket(AF_UNIX, SOCK_STREAM, 0);
-    sockaddr_un address{};
-    address.sun_family = AF_UNIX;
-    std::strcpy(address.sun_path, path);
-    umask(control_socket_umask);
-    unlink(path);
-
-    if (listener < 0 || bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address))
-        || listen(listener, control_backlog)) {
-        std::perror("socket");
-        if (listener >= 0)
-            close(listener);
-        return 1;
-    }
-
-    while (running) {
-        pollfd poll_listener{listener, POLLIN, 0};
-        if (poll(&poll_listener, 1, control_poll_interval_ms) <= 0)
-            continue;
-
-        const int peer = accept(listener, nullptr, nullptr);
-        if (peer < 0)
-            continue;
-
-        setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &control_peer_timeout, sizeof(control_peer_timeout));
-        setsockopt(peer, SOL_SOCKET, SO_SNDTIMEO, &control_peer_timeout, sizeof(control_peer_timeout));
-
-        std::string line;
-        char character;
-        while (line.size() < command_limit && read(peer, &character, 1) == 1 && character != '\n')
-            line += character;
-
-        const auto response = handle_command(line, client) + "\n";
-        std::size_t sent = 0;
-        while (sent < response.size()) {
-            const auto written = send(peer, response.data() + sent, response.size() - sent, MSG_NOSIGNAL);
-            if (written <= 0)
-                break;
-            sent += static_cast<std::size_t>(written);
-        }
-        close(peer);
-    }
-
-    close(listener);
-    unlink(path);
-    return 0;
-}
-
 } // namespace
 
 int main(int argc, char** argv)
@@ -433,8 +420,8 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    connect_configured_outputs(client);
-    const int result = run_control_socket(argv[1], client);
+    restore_hardware_ports(client);
+    const int result = run_control_socket(argv[1], running, [client](const std::string& line) { return handle_command(line, client); });
     jack_client_close(client);
     return result;
 }

@@ -3,6 +3,7 @@
   font: 14px system-ui, sans-serif;
   color: #e5e5e6;
   background: #16181b;
+  --channel-gap: 5px;
 }
 
 * { box-sizing: border-box; }
@@ -18,23 +19,17 @@ header p, footer { color: #a2a6ae; font-size: .8rem; }
 .cpu-load-fill[data-state="warning"] { background: #e9a365; }
 .cpu-load-fill[data-state="critical"] { background: #eb6868; }
 .cpu-load-value { display: block; margin-top: 5px; text-align: center; color: #b9bdc5; font-size: .75rem; font-variant-numeric: tabular-nums; }
-aside {
-  margin: 16px 0 10px;
-  padding: 9px 12px;
-  border: 1px solid #363a41;
-  border-radius: 4px;
-  background: #22252a;
-  font-variant-numeric: tabular-nums;
-}
+.audio-status { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mixer-error { color: #eb6868; margin: 0 0 8px; }
 
 .mixer-section { margin-top: 16px; }
-.mixer-section h2 { margin: 0 0 7px; color: #e9a365; font-size: .9rem; }
+.mixer-banks { display: grid; gap: var(--channel-gap); margin-top: 8px; }
+.mixer-banks .mixer-section { min-width: 0; margin: 0; }
 .mixer-bank {
   display: grid;
   grid-template-columns: repeat(8, minmax(92px, 1fr));
-  gap: 5px;
+  gap: var(--channel-gap);
   overflow-x: auto;
-  padding-bottom: 6px;
 }
 
 .channel {

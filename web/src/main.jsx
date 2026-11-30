@@ -143,11 +143,16 @@ function App() {
       <header className="mixer-header">
         <div>
           <h1>KLANGKERN<span> / ENGINE 0.1</span></h1>
-          <p>8 × 8 AUDIO · REALTIME DSP</p>
+          <p>
+            8 × 8 AUDIO · REALTIME DSP{' '}
+            <span className="audio-status">- {data
+              ? `${data.sampleRate} Hz / ${data.bufferSize} samples / ${data.xruns} XRUNs`
+              : connectionStatus}</span>
+          </p>
         </div>
         <CpuLoad percent={data?.cpuLoadPercent} />
       </header>
-      <aside>{data ? `${data.sampleRate} Hz / ${data.bufferSize} samples / ${data.xruns} XRUNs` : connectionStatus} {error}</aside>
+      {error && <p className="mixer-error" role="alert">{error}</p>}
       <div className="mixer-toolbar">
         <h2>{showPatch ? 'Patchbay' : 'Mixer'}</h2>
         <button type="button" className="mixer-button patch-toggle" aria-pressed={showPatch}
@@ -156,7 +161,7 @@ function App() {
         </button>
       </div>
       {channels && (showPatch ? <Patchbay channels={channels} change={change} /> : (
-        <>
+        <div className="mixer-banks">
           <section className="mixer-section" aria-label="Inputs">
             <div className="mixer-bank">
               {channels.map(channel => <InputChannel key={channel.id} channel={channel} change={change} />)}
@@ -167,7 +172,7 @@ function App() {
               {channels.map(channel => <OutputChannel key={channel.id} channel={channel} change={change} />)}
             </div>
           </section>
-        </>
+        </div>
       ))}
       <footer>Direct monitoring · plugins not yet enabled</footer>
     </main>

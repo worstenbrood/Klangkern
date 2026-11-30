@@ -2,8 +2,8 @@ import React, { useRef, useState } from 'react';
 import './patchbay.css';
 
 const panelWidth = 800;
-const panelHeight = 350;
-const inputY = 80;
+const panelHeight = 390;
+const inputY = 105;
 const outputY = 262;
 const cableColors = ['#e9a365', '#7ecfb1', '#79adea', '#e48091', '#d2bd6d', '#a8a0ed', '#77c5d0', '#db92d0'];
 
@@ -15,6 +15,16 @@ function cablePath(input, endX, endY) {
   const startX = jackX(input);
   const bend = Math.max(28, Math.abs(endY - inputY) * 0.48);
   return `M ${startX} ${inputY} C ${startX + 26} ${inputY + bend}, ${endX + 20} ${endY - bend}, ${endX} ${endY}`;
+}
+
+function HardwarePortSelect({ label, ports, value, disabled, onChange }) {
+  return (
+    <select className="patch-port-select" aria-label={label} title={value || label}
+      value={value ?? ''} disabled={disabled || !ports} onChange={event => onChange(event.target.value)}>
+      <option value="">{ports ? 'Off' : 'No JACK'}</option>
+      {ports?.map(port => <option key={port} value={port}>{port.replace(/^system:/, '').replaceAll('_', ' ')}</option>)}
+    </select>
+  );
 }
 
 function PatchJack({ label, color, children, ...buttonProps }) {
@@ -36,7 +46,7 @@ function PatchCable({ input, endX, endY, preview = false }) {
   );
 }
 
-export function Patchbay({ channels, change }) {
+export function Patchbay({ channels, capturePorts, playbackPorts, change }) {
   const [selected, setSelected] = useState(null);
   const [drag, setDrag] = useState(null);
   const gesture = useRef(null);
@@ -94,18 +104,27 @@ export function Patchbay({ channels, change }) {
       }
     }}>
       <p className="patch-help" aria-live="polite">
-        {selected ? `IN ${selected} selected. Choose a muted output.` : 'Drag from an input to a muted output, or select both jacks.'}
+        {selected ? `IN ${selected} selected. Choose a muted output.`
+          : 'Select hardware per jack. Mute affected outputs before changing a port or cable.'}
       </p>
       <div className="patch-scroll">
-        <div className="patch-panel" ref={panel} onPointerMove={moveDrag} onPointerUp={finishDrag}
+        <div className="patch-panel" ref={panel}
+          style={{ '--panel-ratio': panelWidth / panelHeight, '--input-row': `${100 * inputY / panelHeight}%`,
+            '--output-row': `${100 * outputY / panelHeight}%` }}
+          onPointerMove={moveDrag} onPointerUp={finishDrag}
           onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}>
           <div className="patch-bank input-jacks">
-            {channels.map(({ id }) => (
-              <PatchJack key={id} label={`IN ${id}`} color={cableColors[id - 1]} aria-label={`Input jack ${id}`}
+            {channels.map(({ id, capturePort }) => (
+              <div className="patch-input" key={id}>
+                <HardwarePortSelect label={`Hardware port for input ${id}`} ports={capturePorts} value={capturePort}
+                  disabled={channels.some(output => output.source === id && !output.mute)}
+                  onChange={value => change(id, 'capturePort', value)} />
+                <PatchJack label={`IN ${id}`} color={cableColors[id - 1]} aria-label={`Input jack ${id}`}
                 aria-pressed={selected === id} onPointerDown={event => startDrag(event, id)}
                 onClick={event => {
                   if (event.detail === 0) setSelected(current => current === id ? null : id);
                 }} />
+              </div>
             ))}
           </div>
           <svg className="patch-cables" viewBox={`0 0 ${panelWidth} ${panelHeight}`} aria-hidden="true">
@@ -116,7 +135,7 @@ export function Patchbay({ channels, change }) {
           </svg>
           <div className="patch-bank output-jacks">
             {channels.map(channel => {
-              const { id, source, mute } = channel;
+              const { id, source, mute, playbackPort } = channel;
               const editable = mute && source !== undefined;
               return (
                 <div className="patch-output" key={id}>
@@ -124,14 +143,18 @@ export function Patchbay({ channels, change }) {
                     aria-label={`Output jack ${id}, ${source ? `connected to input ${source}` : 'disconnected'}`}
                     disabled={!editable} onClick={() => connect(channel, selected)} />
                   <div className="patch-output-controls">
-                    <button type="button" className="patch-mute"
-                      aria-label={`Mute output ${id}`} aria-pressed={mute}
-                      onClick={() => change(id, 'mute', !mute)}>M</button>
-                    <button type="button" className="patch-disconnect"
-                      aria-label={`Disconnect output ${id}`} disabled={!editable || !source}
-                      onClick={() => change(id, 'source', 0)}>
-                      {editable ? 'Unplug' : 'Locked'}
-                    </button>
+                    <div className="patch-output-actions">
+                      <button type="button" className="patch-mute"
+                        aria-label={`Mute output ${id}`} aria-pressed={mute}
+                        onClick={() => change(id, 'mute', !mute)}>M</button>
+                      <button type="button" className="patch-disconnect"
+                        aria-label={`Disconnect output ${id}`} disabled={!editable || !source}
+                        onClick={() => change(id, 'source', 0)}>
+                        {editable ? 'Unplug' : 'Locked'}
+                      </button>
+                    </div>
+                    <HardwarePortSelect label={`Hardware port for output ${id}`} ports={playbackPorts}
+                      value={playbackPort} disabled={!mute} onChange={value => change(id, 'playbackPort', value)} />
                   </div>
                 </div>
               );

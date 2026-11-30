@@ -1,5 +1,6 @@
 #include "dsp.hpp"
 #include "equalizer.hpp"
+#include "hardware_ports.hpp"
 
 #include <jack/jack.h>
 #include <poll.h>
@@ -12,6 +13,7 @@
 #include <atomic>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <sstream>
 #include <string>
@@ -32,7 +34,8 @@ constexpr float maximum_eq_db = 12.f;
 constexpr float amplitude_db_scale = 20.f;
 constexpr std::array<const char*, ThreeBandEqualizer::band_count> eq_bands{"low", "mid", "high"};
 constexpr auto jack_client_name = "klangkern";
-constexpr std::size_t command_limit = 128;
+constexpr auto physical_output_setting = "/.klangkern/connect-physical-outputs";
+constexpr std::size_t command_limit = 1024;
 constexpr int control_backlog = 8;
 constexpr int control_poll_interval_ms = 200;
 constexpr timeval control_peer_timeout{1, 0};
@@ -47,6 +50,7 @@ std::array<std::atomic<unsigned>, channel_count> sources{};
 std::array<std::array<std::atomic<float>, ThreeBandEqualizer::band_count>, channel_count> eq_gains{};
 std::array<ThreeBandEqualizer::Gains, channel_count> eq_decibels{}; // Control thread only.
 std::array<std::atomic<bool>, channel_count> mutes{};
+std::array<std::atomic<unsigned>, channel_count> mute_generations{}, settled_mute_generations{};
 std::atomic<unsigned> solo_mask{0};
 std::atomic<unsigned> xruns{0};
 
@@ -99,7 +103,9 @@ int process(jack_nframes_t frame_count, void*)
         auto* output = static_cast<float*>(jack_port_get_buffer(outputs[channel], frame_count));
         const unsigned source = sources[channel].load(std::memory_order_relaxed);
         const auto* input = source != disconnected_source ? input_buffers[source - first_channel] : nullptr;
-        const bool silent = !input || channel_is_silent(mutes[channel].load(std::memory_order_relaxed), solo, channel);
+        const unsigned mute_generation = mute_generations[channel].load(std::memory_order_acquire);
+        const bool muted = mutes[channel].load(std::memory_order_relaxed);
+        const bool silent = !input || channel_is_silent(muted, solo, channel);
         const float target = silent ? 0.f
             : input_gains[source - first_channel] * volumes[channel].load(std::memory_order_relaxed);
 
@@ -124,9 +130,59 @@ int process(jack_nframes_t frame_count, void*)
         levels[channel] = target;
         previous_sources[channel] = source;
         output_peaks[channel].store(peak, std::memory_order_relaxed);
+        // A hardware connection must wait until the mute ramp has completed.
+        if (muted)
+            settled_mute_generations[channel].store(mute_generation, std::memory_order_release);
     }
 
     return 0;
+}
+
+std::string playback_port_name(unsigned channel)
+{
+    return "system:playback_" + std::to_string(channel + first_channel);
+}
+
+bool is_physical_playback(jack_client_t* client, const std::string& name)
+{
+    constexpr int required_flags = JackPortIsInput | JackPortIsPhysical;
+    const auto* port = jack_port_by_name(client, name.c_str());
+    return port && (jack_port_flags(port) & required_flags) == required_flags;
+}
+
+const char* set_physical_playback(jack_client_t* client, unsigned channel, bool connect)
+{
+    const auto playback = playback_port_name(channel);
+    if (!is_physical_playback(client, playback))
+        return "playback_unavailable";
+
+    if (static_cast<bool>(jack_port_connected_to(outputs[channel], playback.c_str())) == connect)
+        return nullptr;
+
+    const auto* output_name = jack_port_name(outputs[channel]);
+    const int result = connect ? jack_connect(client, output_name, playback.c_str())
+        : jack_disconnect(client, output_name, playback.c_str());
+    if (result != 0 && static_cast<bool>(jack_port_connected_to(outputs[channel], playback.c_str())) != connect)
+        return "jack_connection_failed";
+
+    return nullptr;
+}
+
+void connect_configured_outputs(jack_client_t* client)
+{
+    const char* home = std::getenv("HOME");
+    if (!home || !*home)
+        return;
+
+    const auto setting = std::string(home) + physical_output_setting;
+    if (access(setting.c_str(), F_OK) != 0)
+        return;
+
+    // Startup settings are still muted and IPC controls are not yet available.
+    for (unsigned channel = 0; channel < channel_count; ++channel) {
+        if (const auto* reason = set_physical_playback(client, channel, true))
+            std::fprintf(stderr, "Could not connect output %u: %s\n", channel + first_channel, reason);
+    }
 }
 
 std::string status_json(jack_client_t* client)
@@ -135,7 +191,11 @@ std::string status_json(jack_client_t* client)
     json << "{\"sampleRate\":" << jack_get_sample_rate(client)
          << ",\"bufferSize\":" << jack_get_buffer_size(client)
          << ",\"xruns\":" << xruns.load()
-         << ",\"channels\":[";
+         << ",\"capturePorts\":";
+    hardware_ports::write_available(json, client, JackPortIsOutput);
+    json << ",\"playbackPorts\":";
+    hardware_ports::write_available(json, client, JackPortIsInput);
+    json << ",\"channels\":[";
 
     const unsigned solo = solo_mask.load(std::memory_order_relaxed);
     for (unsigned channel = 0; channel < channel_count; ++channel) {
@@ -152,11 +212,25 @@ std::string status_json(jack_client_t* client)
              << ",\"peak\":" << output_peaks[channel].load();
         for (unsigned band = 0; band < eq_bands.size(); ++band)
             json << ",\"" << eq_bands[band] << "\":" << eq_decibels[channel][band];
+        const auto playback = playback_port_name(channel);
+        json << ",\"physicalConnected\":"
+             << (!is_physical_playback(client, playback) ? "null"
+                 : jack_port_connected_to(outputs[channel], playback.c_str()) ? "true" : "false");
+        json << ",\"capturePort\":";
+        hardware_ports::write_connection(json, client, inputs[channel], JackPortIsOutput);
+        json << ",\"playbackPort\":";
+        hardware_ports::write_connection(json, client, outputs[channel], JackPortIsInput);
         json << '}';
     }
 
     json << "]}";
     return json.str();
+}
+
+bool output_is_settled_muted(unsigned channel)
+{
+    return mutes[channel].load()
+        && settled_mute_generations[channel].load(std::memory_order_acquire) == mute_generations[channel].load();
 }
 
 std::string handle_command(const std::string& line, jack_client_t* client)
@@ -176,6 +250,28 @@ std::string handle_command(const std::string& line, jack_client_t* client)
         return invalid;
 
     const auto channel = static_cast<unsigned>(id - first_channel);
+    if (operation == "capturePort" || operation == "playbackPort") {
+        const bool capture = operation == "capturePort";
+        if (capture) {
+            for (unsigned output = 0; output < channel_count; ++output) {
+                if (sources[output].load() == channel + first_channel && !output_is_settled_muted(output))
+                    return "{\"ok\":false,\"reason\":\"capture_in_use\"}";
+            }
+        } else if (!output_is_settled_muted(channel)) {
+            return "{\"ok\":false,\"reason\":\"output_active\"}";
+        }
+
+        std::string target;
+        if (command.get() == ' ')
+            std::getline(command, target);
+        else if (!command.eof())
+            return invalid;
+        auto* port = capture ? inputs[channel] : outputs[channel];
+        if (const auto* reason = hardware_ports::select(client, port,
+                capture ? JackPortIsOutput : JackPortIsInput, target))
+            return std::string("{\"ok\":false,\"reason\":\"") + reason + "\"}";
+        return success;
+    }
     if (operation == "source") {
         int source;
         if (!(command >> source) || (command >> extra) || source < disconnected_source
@@ -191,6 +287,17 @@ std::string handle_command(const std::string& line, jack_client_t* client)
     float value;
     if (!(command >> value) || (command >> extra) || !std::isfinite(value))
         return invalid;
+
+    if (operation == "physical" && (value == 0 || value == 1)) {
+        if (!mutes[channel].load())
+            return "{\"ok\":false,\"reason\":\"output_active\"}";
+        if (settled_mute_generations[channel].load(std::memory_order_acquire) != mute_generations[channel].load())
+            return "{\"ok\":false,\"reason\":\"mute_pending\"}";
+
+        if (const auto* reason = set_physical_playback(client, channel, value == 1))
+            return std::string("{\"ok\":false,\"reason\":\"") + reason + "\"}";
+        return success;
+    }
 
     for (unsigned band = 0; band < eq_bands.size(); ++band) {
         if (operation != eq_bands[band])
@@ -208,7 +315,11 @@ std::string handle_command(const std::string& line, jack_client_t* client)
     } else if (operation == "volume" && value >= minimum_volume && value <= maximum_volume) {
         volumes[channel] = value;
     } else if (operation == "mute" && (value == 0 || value == 1)) {
-        mutes[channel] = value == 1;
+        const bool muted = value == 1;
+        if (mutes[channel].load() != muted) {
+            mutes[channel].store(muted, std::memory_order_relaxed);
+            mute_generations[channel].fetch_add(1, std::memory_order_release);
+        }
     } else if (operation == "solo" && (value == 0 || value == 1)) {
         const unsigned bit = 1u << channel;
         const unsigned solo = solo_mask.load(std::memory_order_relaxed);
@@ -277,7 +388,13 @@ int run_control_socket(const char* path, jack_client_t* client)
             line += character;
 
         const auto response = handle_command(line, client) + "\n";
-        send(peer, response.data(), response.size(), MSG_NOSIGNAL);
+        std::size_t sent = 0;
+        while (sent < response.size()) {
+            const auto written = send(peer, response.data() + sent, response.size() - sent, MSG_NOSIGNAL);
+            if (written <= 0)
+                break;
+            sent += static_cast<std::size_t>(written);
+        }
         close(peer);
     }
 
@@ -311,7 +428,13 @@ int main(int argc, char** argv)
     jack_set_process_callback(client, process, nullptr);
     jack_set_xrun_callback(client, xrun, nullptr);
     jack_on_shutdown(client, shutdown, nullptr);
-    const int result = jack_activate(client) ? 1 : run_control_socket(argv[1], client);
+    if (jack_activate(client) != 0) {
+        jack_client_close(client);
+        return 1;
+    }
+
+    connect_configured_outputs(client);
+    const int result = run_control_socket(argv[1], client);
     jack_client_close(client);
     return result;
 }

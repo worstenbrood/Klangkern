@@ -54,6 +54,23 @@ curl -X PUT http://127.0.0.1:5080/api/channels/1/mute -H 'Content-Type: applicat
 ```
 From workstation: `ssh -L 5080:127.0.0.1:5080 USER@PI_IP` then browse http://localhost:5080. Keep terminal open. Never expose API directly to untrusted networks.
 
+### Restore all eight physical outputs
+
+JACK connections are runtime state and must be restored after JACK or the engine restarts. The web patchbay selects the input feeding each mixer output. The JACK connections below send those mixer outputs to the physical audio HAT.
+
+The patchbay lets each mixer IN and OUT jack select a physical audio port exposed by the active JACK server, or **Off**. Mute an output before changing its hardware port. Mute all outputs fed by an input before changing that input's hardware port. Changes apply to the current JACK session. To opt in to one-to-one output connections at every engine start, run `install -d -m 700 ~/.klangkern && touch ~/.klangkern/connect-physical-outputs` as the engine user. The engine connects the outputs while they are muted. New installations start with this option off. Remove the marker file to disable it on the next engine start.
+
+With the speaker volume turned down, verify via `/api/status` that all eight outputs are muted and their output peaks are zero. Confirm the port names with `jack_lsp -p`, then run this in the same JACK session:
+
+```sh
+for channel in 1 2 3 4 5 6 7 8; do
+  jack_connect "klangkern:out_${channel}" "system:playback_${channel}" || break
+done
+jack_lsp -c
+```
+
+Check that each `klangkern:out_N` is connected to its matching `system:playback_N`. Leave the outputs muted until you are ready to test at low volume.
+
 ## Validation
 `g++ -std=c++17 engine/test.cpp -o /tmp/kk-test && /tmp/kk-test` passed in generation environment. Shell syntax and Vite config syntax checked. Full native build, .NET build, npm install and Pi hardware tests not performed here (SDK/JACK headers/dependencies unavailable). No systemd services or image provided yet. Peak is latest audio block, not held peak; gain/mute changes not smoothed yet, may click. UI polls rather than using SignalR. No state persistence yet. Socket control is serial and intended for trusted same-user API.
 

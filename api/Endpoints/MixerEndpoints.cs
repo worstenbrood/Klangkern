@@ -51,6 +51,14 @@ internal static class MixerEndpoints
 
         channels.MapPut("/source", (int id, Source body, CancellationToken token) =>
             SetSourceAsync(engine, id, body, token));
+        channels.MapPut("/physicalConnected", (int id, PhysicalConnection body, CancellationToken token) =>
+            IsChannel(id) && body.Value is bool connected
+                ? SendRouteAsync(engine, $"physical {id} {(connected ? 1 : 0)}", token)
+                : Task.FromResult(Results.BadRequest()));
+        channels.MapPut("/capturePort", (int id, HardwarePort body, CancellationToken token) =>
+            SetHardwarePortAsync(engine, id, "capturePort", body, token));
+        channels.MapPut("/playbackPort", (int id, HardwarePort body, CancellationToken token) =>
+            SetHardwarePortAsync(engine, id, "playbackPort", body, token));
 
         foreach (var band in EqBands)
         {
@@ -68,19 +76,42 @@ internal static class MixerEndpoints
             ? Results.Json(result)
             : EngineUnavailable();
 
-    private static async Task<IResult> SetSourceAsync(EngineClient engine, int id, Source body, CancellationToken token)
-    {
-        if (!IsChannel(id) || body.Value is not int source || source is < DisconnectedSource or > ChannelCount)
-            return Results.BadRequest();
+    private static Task<IResult> SetSourceAsync(EngineClient engine, int id, Source body, CancellationToken token) =>
+        IsChannel(id) && body.Value is int source && source is >= DisconnectedSource and <= ChannelCount
+            ? SendRouteAsync(engine, $"source {id} {source}", token)
+            : Task.FromResult(Results.BadRequest());
 
-        var result = await engine.SendAsync($"source {id} {source}", token);
+    private static Task<IResult> SetHardwarePortAsync(
+        EngineClient engine, int id, string command, HardwarePort body, CancellationToken token)
+    {
+        const int maximumPortNameBytes = 512;
+        if (!IsChannel(id) || body.Value is not string port || port.Any(char.IsControl)
+            || System.Text.Encoding.UTF8.GetByteCount(port) > maximumPortNameBytes)
+            return Task.FromResult(Results.BadRequest());
+
+        return SendRouteAsync(engine, $"{command} {id} {port}", token);
+    }
+
+    private static async Task<IResult> SendRouteAsync(EngineClient engine, string command, CancellationToken token)
+    {
+        var result = await engine.SendAsync(command, token);
         if (result is null)
             return EngineUnavailable();
 
-        if (result.Value.TryGetProperty("reason", out var reason) && reason.GetString() == OutputActiveReason)
+        if (result.Value.TryGetProperty("reason", out var reason))
         {
-            return Results.Problem(
-                "Mute this output before changing its source.", statusCode: StatusCodes.Status409Conflict);
+            var message = reason.GetString() switch
+            {
+                OutputActiveReason => "Mute this output before changing its routing.",
+                "mute_pending" => "The output is still ramping to silence. Try again.",
+                "playback_unavailable" => "The matching physical JACK port is unavailable.",
+                "hardware_port_unavailable" => "That physical JACK port is unavailable.",
+                "capture_in_use" => "Mute all outputs fed by this input before changing its hardware port.",
+                "jack_connection_failed" => "JACK could not change the connection.",
+                _ => null
+            };
+            if (message is not null)
+                return Results.Problem(message, statusCode: StatusCodes.Status409Conflict);
         }
 
         return Results.Json(result.Value);
@@ -94,5 +125,7 @@ internal static class MixerEndpoints
     private sealed record Mute(bool Value);
     private sealed record Solo(bool? Value);
     private sealed record Source(int? Value);
+    private sealed record PhysicalConnection(bool? Value);
+    private sealed record HardwarePort(string? Value);
     private sealed record Eq(float? Value);
 }

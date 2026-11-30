@@ -3,7 +3,7 @@
 .patch-panel {
   position: relative;
   min-width: 610px;
-  aspect-ratio: 800 / 350;
+  aspect-ratio: var(--panel-ratio);
   overflow: hidden;
   border-radius: 6px;
   background: linear-gradient(#2c3036, #191c20 27%, #131619 73%, #292d33);
@@ -20,9 +20,9 @@
   justify-items: center;
   transform: translateY(-50%);
 }
-.input-jacks { top: calc(80 / 350 * 100%); }
-.output-jacks { top: calc(262 / 350 * 100%); }
-.patch-output { position: relative; }
+.input-jacks { top: var(--input-row); }
+.output-jacks { top: var(--output-row); }
+.patch-input, .patch-output { position: relative; }
 .patch-jack {
   position: relative;
   display: block;
@@ -53,9 +53,10 @@
   top: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
+  display: grid;
   gap: 3px;
 }
+.patch-output-actions { display: flex; gap: 3px; }
 .patch-output-controls button {
   border: 1px solid #555960;
   border-radius: 3px;
@@ -66,7 +67,19 @@
   cursor: pointer;
 }
 .patch-mute[aria-pressed="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
-.patch-disconnect:disabled { opacity: .65; cursor: default; }
+.patch-port-select {
+  width: 72px;
+  min-width: 0;
+  padding: 3px 1px;
+  border: 1px solid #555960;
+  border-radius: 3px;
+  background: #22252a;
+  color: #e5e5e6;
+  font: .68rem system-ui, sans-serif;
+}
+.patch-input .patch-port-select { position: absolute; bottom: calc(100% + 24px); left: 50%; transform: translateX(-50%); }
+.patch-port-select:disabled { opacity: .65; }
+.patch-output-controls button:disabled { opacity: .65; cursor: default; }
 .patch-cables {
   position: absolute;
   inset: 0;

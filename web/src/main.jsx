@@ -111,7 +111,10 @@ function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ value: sent }),
         });
-        if (response.status === 409 && key === 'source') throw Error('Mute the output before re-patching.');
+        if (response.status === 409 && (key === 'source' || key === 'capturePort' || key === 'playbackPort')) {
+          const problem = await response.json();
+          throw Error(problem.detail ?? 'Could not change output routing.');
+        }
         if (!response.ok || !(await response.json()).ok) throw Error('Command failed');
       } while (sent !== update.value);
       setData(status => status && ({
@@ -133,6 +136,8 @@ function App() {
     mute: pending[`${channel.id}/mute`] ?? channel.mute,
     solo: pending[`${channel.id}/solo`] ?? channel.solo,
     source: pending[`${channel.id}/source`] ?? channel.source,
+    capturePort: pending[`${channel.id}/capturePort`] ?? channel.capturePort,
+    playbackPort: pending[`${channel.id}/playbackPort`] ?? channel.playbackPort,
     high: pending[`${channel.id}/high`] ?? channel.high,
     mid: pending[`${channel.id}/mid`] ?? channel.mid,
     low: pending[`${channel.id}/low`] ?? channel.low,
@@ -160,7 +165,8 @@ function App() {
           {showPatch ? 'Back to mixer' : 'Patch'}
         </button>
       </div>
-      {channels && (showPatch ? <Patchbay channels={channels} change={change} /> : (
+      {channels && (showPatch ? <Patchbay channels={channels} capturePorts={data.capturePorts}
+        playbackPorts={data.playbackPorts} change={change} /> : (
         <div className="mixer-banks">
           <section className="mixer-section" aria-label="Inputs">
             <div className="mixer-bank">

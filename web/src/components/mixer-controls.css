@@ -33,6 +33,9 @@
 .knob input, .fader input { writing-mode: vertical-lr; direction: rtl; }
 
 .fader { display: flex; align-items: stretch; gap: 7px; height: clamp(145px, 29vh, 230px); }
+.meter-column { position: relative; display: grid; justify-items: center; width: 14px; }
+.meter-column > span:last-child { position: absolute; top: 100%; padding-top: 3px; font-size: .55rem; }
+.volume-control output { margin-top: 9px; }
 .fader input {
   appearance: none;
   width: 28px;

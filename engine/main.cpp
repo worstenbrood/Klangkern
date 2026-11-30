@@ -15,7 +15,7 @@
 static_assert(std::atomic<float>::is_always_lock_free);
 static_assert(std::atomic<unsigned>::is_always_lock_free);
 std::array<jack_port_t*,8> in{},out{};
-std::array<std::atomic<float>,8> gains{}, volumes{}, peaks{};
+std::array<std::atomic<float>,8> gains{}, volumes{}, input_peaks{}, peaks{};
 std::array<float,8> levels{};
 std::array<std::atomic<bool>,8> mutes{};
 std::atomic<unsigned> solo_mask{0};
@@ -30,15 +30,18 @@ int process(jack_nframes_t n,void*){
  auto* a=(float*)jack_port_get_buffer(in[c],n); auto* b=(float*)jack_port_get_buffer(out[c],n);
  const bool silent=channel_is_silent(mutes[c].load(std::memory_order_relaxed),solo,c);
  const float target=silent ? 0.f : gains[c].load(std::memory_order_relaxed)*volumes[c].load(std::memory_order_relaxed);
- float level=levels[c], p=0;
+ float level=levels[c], input_peak=0, output_peak=0;
  const float step=n ? (target-level)/n : 0.f;
  for(unsigned i=0;i<n;i++){
  level+=step;
- b[i]=process_sample(a[i],level,false);
- p=std::fmax(p,std::fabs(b[i]));
+ const float sample=std::isfinite(a[i]) ? a[i] : 0.f;
+ input_peak=std::fmax(input_peak,std::fabs(sample));
+ b[i]=process_sample(sample,level,false);
+ output_peak=std::fmax(output_peak,std::fabs(b[i]));
  }
  levels[c]=target;
- peaks[c].store(p,std::memory_order_relaxed);
+ input_peaks[c].store(input_peak,std::memory_order_relaxed);
+ peaks[c].store(output_peak,std::memory_order_relaxed);
  }return 0;
 }
 std::string command(const std::string& line,jack_client_t* client){
@@ -46,7 +49,7 @@ std::string command(const std::string& line,jack_client_t* client){
  if(op=="status" && !(s>>extra)){
  std::ostringstream o;o<<"{\"sampleRate\":"<<jack_get_sample_rate(client)<<",\"bufferSize\":"<<jack_get_buffer_size(client)<<",\"xruns\":"<<xruns.load()<<",\"channels\":[";
  const unsigned solo = solo_mask.load(std::memory_order_relaxed);
- for(int i=0;i<8;i++){if(i)o<<',';o<<"{\"id\":"<<i+1<<",\"gain\":"<<gains[i].load()<<",\"volume\":"<<volumes[i].load()<<",\"mute\":"<<(mutes[i].load()?"true":"false")<<",\"solo\":"<<((solo & (1u << i))?"true":"false")<<",\"peak\":"<<peaks[i].load()<<'}';}o<<"]}";return o.str();}
+ for(int i=0;i<8;i++){if(i)o<<',';o<<"{\"id\":"<<i+1<<",\"gain\":"<<gains[i].load()<<",\"volume\":"<<volumes[i].load()<<",\"mute\":"<<(mutes[i].load()?"true":"false")<<",\"solo\":"<<((solo & (1u << i))?"true":"false")<<",\"inputPeak\":"<<input_peaks[i].load()<<",\"peak\":"<<peaks[i].load()<<'}';}o<<"]}";return o.str();}
  if((op=="gain"||op=="volume"||op=="mute"||op=="solo") && (s>>c>>v) && !(s>>extra) && c>=1&&c<=8&&std::isfinite(v)){
  if(op=="gain"&&v>=0&&v<=2){gains[c-1]=v;return "{\"ok\":true}";}
  if(op=="volume"&&v>=0&&v<=1){volumes[c-1]=v;return "{\"ok\":true}";}

@@ -43,6 +43,7 @@ export function EffectRackPanel({ rack, plugins, patch, inputs, outputs, save, b
 
   function selectJack(source, label) {
     return <RackJack port={`s${source}`} label={label} disabled={busy} selected={selected === source}
+      patchTo={port => connectSource(source, port)}
       pick={() => {
         setSelectedCable(null);
         setSelected(current => current === source ? null : source);
@@ -51,6 +52,18 @@ export function EffectRackPanel({ rack, plugins, patch, inputs, outputs, save, b
 
   function routeOutput(id, source) {
     save({ ...rack, routes: rack.routes.map((value, i) => i === id - 1 ? source : value) });
+  }
+
+  function connectSource(source, port) {
+    if (source == null || busy) return;
+    const id = Number(port.slice(1));
+    if (port.startsWith('e')) {
+      const slot = rack.slots[id - 1];
+      if (!slot?.kind || source === inputCapacity + id || (slot.sources & sourceBit(source))) return;
+      setSlot(id - 1, { ...slot, sources: slot.sources | sourceBit(source) });
+    } else if (port.startsWith('o') && outputs.some(output => output.id === id && output.mute)) {
+      routeOutput(id, source);
+    }
   }
 
   if (!patch) return (
@@ -124,10 +137,7 @@ export function EffectRackPanel({ rack, plugins, patch, inputs, outputs, save, b
             <strong>{plugin?.name ?? 'Unknown effect'} {index + 1}</strong>
             <div className="rack-effect-port">
               <RackJack port={`e${index + 1}`} label={`Effect ${index + 1} IN jack`} disabled={busy}
-                connect={(source = selected) => {
-                  if (source == null || source === inputCapacity + 1 + index || (slot.sources & sourceBit(source))) return;
-                  setSlot(index, { ...slot, sources: slot.sources | sourceBit(source) });
-                }} />
+                connect={() => connectSource(selected, `e${index + 1}`)} />
               <span>IN</span>
             </div>
             <div className="rack-effect-port">
@@ -145,7 +155,7 @@ export function EffectRackPanel({ rack, plugins, patch, inputs, outputs, save, b
             const routeTo = source => routeOutput(id, source);
             return <div key={id}>
               <RackJack port={`o${id}`} label={`Output ${id} destination jack`} disabled={busy || !mute}
-                connect={(source = selected) => { if (source != null) routeTo(source); }} />
+                connect={() => connectSource(selected, `o${id}`)} />
               <span>OUT {id}</span>
               <button type="button" className="mixer-button" aria-pressed={mute} onClick={() => change(id, 'mute', !mute)}>Mute</button>
               <select aria-label={`Output ${id} routing`} value={route === 0 || route === disconnected ? route : ''}

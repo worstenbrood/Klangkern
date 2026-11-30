@@ -1,24 +1,39 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
-const rackJackMimeType = 'application/x-klangkern-jack';
 const minimumCableBend = 26;
 const cableBendFactor = 0.4;
 
-export function RackJack({ port, label, selected, disabled, pick, connect }) {
+export function RackJack({ port, label, selected, disabled, pick, connect, patchTo }) {
+  const dropHandled = useRef(false);
+
+  function startPatch(event) {
+    if (event.button !== 0 || !event.isPrimary) return;
+    dropHandled.current = false;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function finishPatch(event) {
+    const source = event.currentTarget;
+    if (!source.hasPointerCapture(event.pointerId)) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-rack-destination]');
+    if (!target || target.disabled || target.closest('.rack-patch') !== source.closest('.rack-patch')) return;
+    dropHandled.current = true;
+    patchTo(target.dataset.rackPort);
+  }
+
   return (
     <button type="button" className="patch-jack rack-jack" data-rack-port={port}
+      data-rack-destination={connect ? '' : undefined}
       aria-label={label} title={label} aria-pressed={pick ? selected : undefined} disabled={disabled}
-      draggable={!!pick} onDragStart={pick && (event => {
-        event.dataTransfer.setData(rackJackMimeType, port);
-        event.dataTransfer.effectAllowed = 'link';
-        pick();
-      })} onDragOver={connect && (event => event.preventDefault())}
-      onDrop={connect && (event => {
-        event.preventDefault();
-        const from = event.dataTransfer.getData(rackJackMimeType);
-        if (from && event.currentTarget.closest('.rack-patch').querySelector(`[data-rack-port="s${Number(from.slice(1))}"]`))
-          connect(Number(from.slice(1)));
-      })} onClick={pick || (() => connect())} />
+      onPointerDown={patchTo ? startPatch : undefined} onPointerUp={patchTo ? finishPatch : undefined}
+      onClick={event => {
+        if (dropHandled.current && event.detail > 0) {
+          dropHandled.current = false;
+          return;
+        }
+        if (pick) pick();
+        else connect();
+      }} />
   );
 }
 

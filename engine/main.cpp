@@ -70,16 +70,18 @@ int process(jack_nframes_t frame_count, void*)
 {
     const unsigned solo = solo_mask.load(std::memory_order_relaxed);
     std::array<const float*, channel_count> input_buffers{};
+    std::array<float, channel_count> input_gains{};
 
     for (unsigned channel = 0; channel < channel_count; ++channel) {
         const auto* input = static_cast<const float*>(jack_port_get_buffer(inputs[channel], frame_count));
         input_buffers[channel] = input;
+        const float gain = gains[channel].load(std::memory_order_relaxed);
+        input_gains[channel] = gain;
         float peak = 0.f;
 
         for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
-            const float sample = input[frame];
-            if (std::isfinite(sample))
-                peak = std::fmax(peak, std::fabs(sample));
+            const float sample = process_sample(input[frame], gain, false);
+            peak = std::fmax(peak, std::fabs(sample));
         }
 
         input_peaks[channel].store(peak, std::memory_order_relaxed);
@@ -91,7 +93,7 @@ int process(jack_nframes_t frame_count, void*)
         const auto* input = source != disconnected_source ? input_buffers[source - first_channel] : nullptr;
         const bool silent = !input || channel_is_silent(mutes[channel].load(std::memory_order_relaxed), solo, channel);
         const float target = silent ? 0.f
-            : gains[source - first_channel].load(std::memory_order_relaxed) * volumes[channel].load(std::memory_order_relaxed);
+            : input_gains[source - first_channel] * volumes[channel].load(std::memory_order_relaxed);
 
         // A newly patched source must start its ramp at zero.
         float level = source == previous_sources[channel] ? levels[channel] : 0.f;

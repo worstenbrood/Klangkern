@@ -13,6 +13,7 @@ import time
 
 WRAPPER = Path(__file__).with_name("probe-vst3.sh")
 MAXIMUM_PLUGINS = 8
+INSTANCES_PER_PLUGIN = 2
 MAXIMUM_BUNDLES = 32
 MAXIMUM_PARAMETERS = 32
 MAXIMUM_CATALOG_BYTES = 128 * 1024
@@ -68,7 +69,17 @@ def descriptors(wrap, bundle, environment, log, timeout):
                 continue
             if len(parameters) > MAXIMUM_PARAMETERS:
                 continue
-            fields = [quoted(class_id), quoted(plugin["name"]), str(len(parameters))]
+            inputs, outputs = plugin["inputs"], plugin["outputs"]
+            if len(inputs) != 1 or len(outputs) != 1:
+                print(f"VST3 rack skipped {plugin['name']}: requires one input and one output audio bus", file=log, flush=True)
+                continue
+            input_bus, output_bus = inputs[0], outputs[0]
+            if any(type(bus["channels"]) is not int or bus["channels"] not in (1, 2)
+                   for bus in (input_bus, output_bus)):
+                continue
+            fields = [quoted(class_id), quoted(plugin["name"]),
+                      quoted(input_bus["name"]), str(input_bus["channels"]),
+                      quoted(output_bus["name"]), str(output_bus["channels"]), str(len(parameters))]
             for parameter in parameters:
                 default = parameter["defaultNormalized"]
                 steps = parameter["steps"]
@@ -86,27 +97,30 @@ def descriptors(wrap, bundle, environment, log, timeout):
 def start_workers(args, environment, log, sample_rate, workers):
     kinds = set()
     lines = []
+    worker_lines = []
     fds = []
     wrap = ["bash", str(WRAPPER), args.vst3_worker]
     deadline = time.monotonic() + SCAN_BUDGET_SECONDS
     for index, bundle in enumerate(bundles(args.vst3_dir, args.vst3_bundle)):
         remaining = deadline - time.monotonic()
-        if index >= MAXIMUM_BUNDLES or len(workers) >= MAXIMUM_PLUGINS or remaining <= 0:
+        if index >= MAXIMUM_BUNDLES or len(kinds) >= MAXIMUM_PLUGINS or remaining <= 0:
             break
         for class_id, kind, fields in descriptors(wrap, bundle, environment, log, min(SCAN_TIMEOUT_SECONDS, remaining)):
-            if len(workers) >= MAXIMUM_PLUGINS:
+            if len(kinds) >= MAXIMUM_PLUGINS:
                 break
             if kind in kinds:
                 continue
             kinds.add(kind)
-            try:
-                worker = subprocess.Popen([*wrap, str(bundle), class_id, "--stream", str(sample_rate)],
-                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, env=environment)
-            except OSError as error:
-                print(f"VST3 worker skipped {bundle.name}: {error}", file=log, flush=True)
-                continue
-            workers.append(worker)
-            pipes = (worker.stdin.fileno(), worker.stdout.fileno())
-            fds.extend(pipes)
-            lines.append(" ".join((str(kind), *map(str, pipes), *fields)))
-    return fds, {"KLANGKERN_VST3_CATALOG": "\n".join(lines)}
+            lines.append(" ".join((str(kind), *fields)))
+            for _ in range(INSTANCES_PER_PLUGIN):
+                try:
+                    worker = subprocess.Popen([*wrap, str(bundle), class_id, "--stream", str(sample_rate)],
+                                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, env=environment)
+                except OSError as error:
+                    print(f"VST3 worker skipped {bundle.name}: {error}", file=log, flush=True)
+                    break
+                workers.append(worker)
+                pipes = (worker.stdin.fileno(), worker.stdout.fileno())
+                fds.extend(pipes)
+                worker_lines.append(" ".join((str(kind), *map(str, pipes))))
+    return fds, {"KLANGKERN_VST3_CATALOG": "\n".join(lines), "KLANGKERN_VST3_WORKERS": "\n".join(worker_lines)}

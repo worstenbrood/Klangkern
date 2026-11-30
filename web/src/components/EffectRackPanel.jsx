@@ -15,7 +15,7 @@ function RackIconButton({ label, path, ...props }) {
   </button>;
 }
 
-export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, patch, inputs, outputs, save, busy, change }) {
+export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, patch, inputs, outputs, save, busy, change }) {
   const [selected, setSelected] = useState(null);
   const [selectedCable, setSelectedCable] = useState(null);
   const panel = useRef(null);
@@ -27,8 +27,13 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, patch, inpu
   const definitions = new Map(plugins.map(plugin => [plugin.kind, plugin]));
   const populated = rack.slots.flatMap((slot, index) => slot.kind
     ? [{ slot, index, plugin: definitions.get(slot.kind) }] : []);
-  const installedVst = populated.some(({ plugin }) => plugin?.format !== 'internal');
   const vstPlugins = plugins.filter(plugin => plugin.format === 'vst3');
+
+  function hasFreeWorker(kind) {
+    const available = vst3AvailableKinds.filter(value => value === kind).length;
+    const used = populated.filter(({ slot, index }) => slot.kind === kind && !vst3UnavailableSlots.includes(index + 1)).length;
+    return available > used;
+  }
 
   function setSlot(index, value) {
     save({ ...rack, slots: rack.slots.map((slot, i) => i === index ? value : slot) });
@@ -83,10 +88,10 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, patch, inpu
               <option key={plugin.id} value={plugin.kind}>{plugin.name}</option>)}
           </optgroup>
           <optgroup label="VST3">
-            {vstPlugins.length > 0 && !installedVst
+            {vstPlugins.length > 0
               ? vstPlugins.map(plugin => <option key={plugin.id} value={plugin.kind}
-                  disabled={!vst3AvailableKinds.includes(plugin.kind)}>{plugin.name}</option>)
-              : <option disabled>{installedVst ? 'VST3 slot in use' : 'ARM64 plugin host unavailable'}</option>}
+                  disabled={!hasFreeWorker(plugin.kind)}>{plugin.name}</option>)
+              : <option disabled>ARM64 plugin host unavailable</option>}
           </optgroup>
         </select>
       </label>
@@ -94,7 +99,7 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, patch, inpu
         <article className="effect-unit" key={`${index}:${slot.kind}`}>
           <div>
             <h2>{plugin?.name ?? 'Unknown effect'} {index + 1}</h2>
-            {plugin?.format !== 'internal' && !vst3AvailableKinds.includes(slot.kind)
+            {plugin?.format !== 'internal' && vst3UnavailableSlots.includes(index + 1)
               && <small>Plugin unavailable · wet signal muted</small>}
           </div>
           <div className="rack-parameters">
@@ -142,23 +147,25 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, patch, inpu
         <div className="rack-patch-row rack-io-row">
           {inputs.map(({ id }) => <div key={id}><span>IN {id}</span>{selectJack(id, `Input ${id} source jack`)}</div>)}
         </div>
-        {populated.map(({ slot, index, plugin }) => (
-          <div className="rack-patch-row rack-effect-row" key={index}>
+        {populated.map(({ slot, index, plugin }) => {
+          const inputName = plugin?.inputs?.[0]?.name || 'IN';
+          const outputName = plugin?.outputs?.[0]?.name || 'OUT';
+          return <div className="rack-patch-row rack-effect-row" key={index}>
             <strong>{plugin?.name ?? 'Unknown effect'} {index + 1}</strong>
             <div className="rack-effect-port">
-              <RackJack port={`e${index + 1}`} label={`Effect ${index + 1} IN jack`} disabled={busy}
+              <RackJack port={`e${index + 1}`} label={`Effect ${index + 1} ${inputName} jack`} disabled={busy}
                 connect={() => connectSource(selected, `e${index + 1}`)} />
-              <span>IN</span>
+              <span>{inputName}</span>
             </div>
             <div className="rack-effect-port">
-              {selectJack(inputCapacity + 1 + index, `Effect ${index + 1} OUT jack`)}
-              <span>OUT</span>
+              {selectJack(inputCapacity + 1 + index, `Effect ${index + 1} ${outputName} jack`)}
+              <span>{outputName}</span>
             </div>
-            <RackIconButton label={`Unplug all cables from effect ${index + 1} IN`} disabled={busy || !slot.sources}
+            <RackIconButton label={`Unplug all cables from effect ${index + 1} ${inputName}`} disabled={busy || !slot.sources}
               path="M7 3v4m4-4v4M5 7h8v2a4 4 0 0 1-8 0zm4 6v8m6-4 5 5m0-5-5 5"
               onClick={() => setSlot(index, { ...slot, sources: 0 })} />
-          </div>
-        ))}
+          </div>;
+        })}
         <div className="rack-patch-row rack-io-row">
           {outputs.map(({ id, mute }) => {
             const route = rack.routes[id - 1];

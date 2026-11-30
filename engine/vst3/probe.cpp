@@ -42,14 +42,32 @@ void json_string(std::ostream& out, const std::string& value)
     out << '"';
 }
 
-void write_catalog(const VST3::Hosting::ClassInfo& info, IEditController& controller)
+void write_buses(IComponent& component, BusDirection direction)
+{
+    std::cout << '[';
+    for (int32 index = 0; index < component.getBusCount(kAudio, direction); ++index) {
+        BusInfo bus{};
+        require(component.getBusInfo(kAudio, direction, index, bus) == kResultOk, "Cannot read VST3 audio bus");
+        if (index) std::cout << ',';
+        std::cout << "{\"name\":";
+        json_string(std::cout, StringConvert::convert(bus.name));
+        std::cout << ",\"channels\":" << bus.channelCount << '}';
+    }
+    std::cout << ']';
+}
+
+void write_catalog(const VST3::Hosting::ClassInfo& info, IComponent& component, IEditController& controller)
 {
     const auto layout = vst3::parameter_layout(controller);
     std::cout << "{\"id\":";
     json_string(std::cout, info.ID().toString());
     std::cout << ",\"name\":";
     json_string(std::cout, info.name());
-    std::cout << ",\"format\":\"vst3\",\"parameters\":[";
+    std::cout << ",\"format\":\"vst3\",\"inputs\":";
+    write_buses(component, kInput);
+    std::cout << ",\"outputs\":";
+    write_buses(component, kOutput);
+    std::cout << ",\"parameters\":[";
     for (unsigned index = 0; index < layout.size; ++index) {
         if (index) std::cout << ',';
         const auto& parameter = layout.entries[index];
@@ -197,7 +215,7 @@ int main(int argc, char** argv)
                     return run_vst3_stream(*component, *controller, rate);
                 if (verify)
                     verify_adelay(*component, *controller);
-                write_catalog(info, *controller);
+                write_catalog(info, *component, *controller);
                 if (mode == "--jack")
                     return run_vst3_jack(*component, *controller);
                 if (!scanning) return 0;

@@ -53,8 +53,9 @@ inline constexpr std::array plugins{
 
 struct ExternalPlugin {
     unsigned kind{};
-    int input_fd{-1}, output_fd{-1};
     std::string id, name;
+    std::string input_name, output_name;
+    unsigned input_channels{}, output_channels{};
     std::array<std::string, max_parameters> parameter_ids, parameter_names, units;
     Plugin definition{};
 };
@@ -77,8 +78,10 @@ inline void load_external(std::istream& catalog)
         std::istringstream input(line);
         auto& plugin = external_plugins.emplace_back();
         unsigned count;
-        if (!(input >> plugin.kind >> plugin.input_fd >> plugin.output_fd >> std::quoted(plugin.id)
-              >> std::quoted(plugin.name) >> count) || !is_external(plugin.kind) || count > max_parameters) {
+        if (!(input >> plugin.kind >> std::quoted(plugin.id) >> std::quoted(plugin.name)
+              >> std::quoted(plugin.input_name) >> plugin.input_channels
+              >> std::quoted(plugin.output_name) >> plugin.output_channels >> count)
+            || !is_external(plugin.kind) || count > max_parameters) {
             external_plugins.pop_back();
             continue;
         }
@@ -110,11 +113,17 @@ inline void load_external(std::istream& catalog)
 inline void write_catalog(std::ostream& json)
 {
     json << '[';
-    auto write_plugin = [&](unsigned kind, const Plugin& plugin) {
+    auto write_plugin = [&](unsigned kind, const Plugin& plugin, const ExternalPlugin* external = nullptr) {
         if (kind > 1) json << ',';
         json << "{\"kind\":" << kind << ",\"id\":" << std::quoted(plugin.id)
              << ",\"name\":" << std::quoted(plugin.name)
-             << ",\"format\":\"" << (is_external(kind) ? "vst3" : "internal") << "\",\"parameters\":[";
+             << ",\"format\":\"" << (external ? "vst3" : "internal") << '"';
+        if (external)
+            json << ",\"inputs\":[{\"name\":" << std::quoted(external->input_name)
+                 << ",\"channels\":" << external->input_channels << "}]"
+                 << ",\"outputs\":[{\"name\":" << std::quoted(external->output_name)
+                 << ",\"channels\":" << external->output_channels << "}]";
+        json << ",\"parameters\":[";
         for (unsigned i = 0; i < plugin.parameter_count; ++i) {
             if (i) json << ',';
             const auto& param = plugin.parameters[i];
@@ -126,7 +135,7 @@ inline void write_catalog(std::ostream& json)
         json << "]}";
     };
     for (unsigned kind = 1; kind < plugins.size(); ++kind) write_plugin(kind, plugins[kind]);
-    for (const auto& plugin : external_plugins) write_plugin(plugin.kind, plugin.definition);
+    for (const auto& plugin : external_plugins) write_plugin(plugin.kind, plugin.definition, &plugin);
     json << ']';
 }
 }

@@ -17,7 +17,7 @@ constexpr unsigned source_bit(unsigned source) noexcept {
 constexpr unsigned empty = 0;
 
 struct Slot {
-    unsigned kind{}, sources{}, bypass{}, parameter_count{};
+    unsigned kind{}, sources{}, bypass{}, parameter_count{}, worker{};
     internal_plugins::Values parameters{};
 };
 
@@ -30,12 +30,6 @@ struct Plan {
 struct Rack {
     std::array<Slot, count> slots{};
     std::array<unsigned, count> routes{};
-
-    unsigned vst_slot() const noexcept {
-        for (unsigned i = 0; i < count; ++i)
-            if (internal_plugins::is_external(slots[i].kind)) return i;
-        return count;
-    }
 
     bool valid_source(unsigned source) const noexcept {
         return source <= count || (source < disconnected && slots[source - count - 1].kind != empty);
@@ -63,13 +57,10 @@ struct Rack {
     }
 
     bool read(std::istream& stream) {
-        unsigned vst_instances = 0;
         for (auto& slot : slots) {
             if (!(stream >> slot.kind >> slot.sources >> slot.bypass >> slot.parameter_count)
                 || slot.parameter_count > internal_plugins::max_parameters || slot.bypass > 1
                 || slot.sources > source_mask || (slot.kind == empty && slot.sources != 0))
-                return false;
-            if (internal_plugins::is_external(slot.kind) && ++vst_instances > 1)
                 return false;
             const auto* plugin = internal_plugins::find(slot.kind);
             if (plugin && slot.parameter_count != plugin->parameter_count)
@@ -153,7 +144,7 @@ float render(const Rack& rack, const Plan& plan, unsigned route,
 // snapshot if a write overlaps the read, without spinning or waiting.
 class Exchange {
     struct AtomicSlot {
-        std::atomic<unsigned> kind{}, sources{}, bypass{}, parameter_count{};
+        std::atomic<unsigned> kind{}, sources{}, bypass{}, parameter_count{}, worker{};
         std::array<std::atomic<float>, internal_plugins::max_parameters> parameters{};
     };
     std::array<AtomicSlot, count> slots{};
@@ -167,6 +158,7 @@ public:
             slots[i].sources = rack.slots[i].sources;
             slots[i].bypass = rack.slots[i].bypass;
             slots[i].parameter_count = rack.slots[i].parameter_count;
+            slots[i].worker = rack.slots[i].worker;
             for (unsigned parameter = 0; parameter < internal_plugins::max_parameters; ++parameter)
                 slots[i].parameters[parameter] = rack.slots[i].parameters[parameter];
             routes[i] = rack.routes[i];
@@ -181,7 +173,7 @@ public:
         Rack snapshot;
         for (unsigned i = 0; i < count; ++i) {
             snapshot.slots[i] = {slots[i].kind.load(), slots[i].sources.load(),
-                slots[i].bypass.load(), slots[i].parameter_count.load(), {}};
+                slots[i].bypass.load(), slots[i].parameter_count.load(), slots[i].worker.load(), {}};
             for (unsigned parameter = 0; parameter < internal_plugins::max_parameters; ++parameter)
                 snapshot.slots[i].parameters[parameter] = slots[i].parameters[parameter].load();
             snapshot.routes[i] = routes[i].load();

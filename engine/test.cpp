@@ -1,7 +1,42 @@
 #include "dsp.hpp"
 #include "effects.hpp"
+#include "effect_rack.hpp"
 #include "equalizer.hpp"
 #include <cassert>
+#include <sstream>
+
+void test_effect_rack()
+{
+    using namespace effect_rack;
+    const std::string unused = " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0";
+    const std::string routes = " 10 10 17 0 0 0 0 0";
+    std::istringstream settings("1 3 0 3 2 9 0 2.5" + unused + routes);
+    Rack rack;
+    assert(rack.read(settings));
+    Chain chain;
+    assert(rack.resolve(rack.routes[0], chain));
+    assert(chain.input == 3 && chain.size == 2 && chain.slots[0] == 1 && chain.slots[1] == 0);
+    assert(rack.routes[1] == rack.routes[0] && rack.routes[2] == disconnected);
+    const float saturated = apply(saturation, .25f, 1.f, 3.f);
+    assert(apply(trim, saturated, 1.f, 2.5f) == saturated * .5f);
+    assert(apply(trim, saturated, 0.f, 2.5f) == saturated);
+
+    Rack next = rack;
+    next.slots[0].bypass = 1;
+    assert(rack.same_path(next, 0));
+    next.slots[0].source = 4;
+    assert(!rack.same_path(next, 0) && rack.same_path(next, 2));
+    Exchange exchange;
+    unsigned version = 0;
+    const unsigned published = exchange.publish(next);
+    exchange.read(rack, version);
+    assert(version == published && rack.same_path(next, 0) && rack.slots[0].bypass);
+
+    std::istringstream cycle("1 10 0 3 2 9 0 2.5" + unused + routes);
+    assert(!next.read(cycle));
+    std::istringstream missing("1 11 0 3 2 9 0 2.5" + unused + routes);
+    assert(!next.read(missing));
+}
 float test_tone_energy(float frequency, ThreeBandEqualizer::Gains gains)
 {
     constexpr unsigned sample_rate = 48000;
@@ -24,6 +59,7 @@ float test_tone_energy(float frequency, ThreeBandEqualizer::Gains gains)
 }
 
 int main() {
+    test_effect_rack();
     assert(apply_saturation(.25f, 1.f, 0.f) == .25f);
     assert(apply_saturation(.25f, 1.f, 1.f) > .5f);
     assert(apply_saturation(-.25f, 1.f, 1.f) == -apply_saturation(.25f, 1.f, 1.f));

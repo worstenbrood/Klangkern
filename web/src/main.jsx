@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CpuLoad } from './components/CpuLoad.jsx';
 import { EffectsRack } from './components/EffectsRack.jsx';
+import { EffectRackPanel } from './components/EffectRackPanel.jsx';
 import { AudioSettings } from './components/AudioSettings.jsx';
 import { GainKnob, RotaryKnob } from './components/GainKnob.jsx';
 import { LevelMeter } from './components/LevelMeter.jsx';
@@ -70,6 +71,7 @@ function App() {
   const [pending, setPending] = useState({});
   const [showPatch, setShowPatch] = useState(false);
   const [showEffectsPatch, setShowEffectsPatch] = useState(false);
+  const [rackBusy, setRackBusy] = useState(false);
   const [activeTab, setActiveTab] = useState('Mixer');
   const requests = React.useRef({});
 
@@ -161,6 +163,26 @@ function App() {
   const inputs = channels?.slice(0, data.capturePorts?.length ?? channels.length);
   const outputs = channels?.slice(0, data.playbackPorts?.length ?? channels.length);
 
+  async function saveRack(rack) {
+    setRackBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/effects/rack', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(rack),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw Error(result.detail ?? 'Could not change effects rack.');
+      setData(status => status?.deviceProfile === data.deviceProfile && status?.effectRack?.revision === rack.revision
+        ? { ...status, effectRack: { ...rack, revision: result.revision } } : status);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRackBusy(false);
+    }
+  }
+
   function navigateTabs(event) {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
@@ -201,8 +223,15 @@ function App() {
           <PatchToggle shown={showEffectsPatch} backLabel="Back to effects rack"
             onToggle={() => setShowEffectsPatch(current => !current)} />
         </div>
-        {activeTab === 'Effects' && channels && (showEffectsPatch
-          ? <Patchbay effects inputs={inputs} outputs={outputs} change={change} />
+        {activeTab === 'Effects' && channels && (data.effectRack ? (
+          <>
+            <EffectRackPanel key={data.deviceProfile} rack={data.effectRack} patch={showEffectsPatch}
+              inputs={inputs} outputs={outputs} change={change} save={saveRack} busy={rackBusy} />
+            {!showEffectsPatch && outputs.some(output => output.effect === 1) && (
+              <details><summary>Mixer output effects</summary><EffectsRack outputs={outputs} change={change} /></details>
+            )}
+          </>
+        ) : showEffectsPatch ? <Patchbay effects inputs={inputs} outputs={outputs} change={change} />
           : <EffectsRack outputs={outputs} change={change} />)}
       </div>
       <div id="panel-Mixer" role="tabpanel" aria-labelledby="tab-Mixer" hidden={activeTab !== 'Mixer'}>

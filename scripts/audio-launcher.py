@@ -59,6 +59,26 @@ def read_device():
         read_json("audio-device.json"))
 
 
+def effect_rack_settings(rack):
+    if not isinstance(rack, dict):
+        return ""
+    slots, routes = rack.get("slots"), rack.get("routes")
+    if not isinstance(slots, list) or not isinstance(routes, list) or len(slots) != 8 or len(routes) != 8:
+        return ""
+    values = []
+    for slot in slots:
+        if not isinstance(slot, dict):
+            return ""
+        kind, source, bypass, parameter = (slot.get(key) for key in ("kind", "source", "bypass", "parameter"))
+        if (type(kind) is not int or kind not in range(3) or type(source) is not int or source not in range(17)
+                or type(bypass) is not bool or type(parameter) not in (int, float) or not 0 <= parameter <= 10):
+            return ""
+        values.extend((kind, source, int(bypass), parameter))
+    if any(type(route) is not int or route not in range(18) for route in routes):
+        return ""
+    return " ".join(map(str, values + routes))
+
+
 def port_profile(device):
     configuration = read_json("audio-config.json")
     if configuration is None:
@@ -81,7 +101,8 @@ def port_profile(device):
     drive = [f"{output} {value}" for output, value in patchbays.get("effects", {}).get("outputDrive", {}).items()
              if output in ("1", "2", "3", "4", "5", "6", "7", "8") and type(value) in (int, float) and 0 <= value <= 10]
     return {"KLANGKERN_PORT_PROFILE": "\n".join(lines), "KLANGKERN_MIXER_PATCH": "\n".join(mixer),
-            "KLANGKERN_EFFECTS_PATCH": "\n".join(effects), "KLANGKERN_EFFECT_DRIVE": "\n".join(drive)}
+            "KLANGKERN_EFFECTS_PATCH": "\n".join(effects), "KLANGKERN_EFFECT_DRIVE": "\n".join(drive),
+            "KLANGKERN_EFFECT_RACK": effect_rack_settings(patchbays.get("effectRack"))}
 
 
 def write_settings(filename, contents):

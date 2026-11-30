@@ -144,6 +144,56 @@ internal sealed class AudioSettings(string directory)
         }
     }
 
+    /// <summary>Applies an entire rack and saves it in the active device's patchbays.</summary>
+    public async Task<IResult> SaveRackAsync(EngineClient engine, EffectRack rack, CancellationToken token)
+    {
+        await writes.WaitAsync(token);
+        try
+        {
+            var configuration = await LoadConfigurationAsync(token);
+            var runtime = await ReadAsync<AudioRuntime>("audio-runtime.json", token);
+            if (runtime is null)
+                return await MixerEndpoints.SendRouteAsync(engine, rack.Command(rack.Revision), token);
+
+            var status = await engine.SendAsync("status", token);
+            if (runtime.Active is not string active || active != configuration.Device?.Id
+                || status is null || !status.Value.TryGetProperty("deviceProfile", out var profile)
+                || profile.GetString() != active)
+                return Results.Problem("Wait until the selected audio device is active.", statusCode: 409);
+
+            if (!status.Value.TryGetProperty("effectRack", out var previous)
+                || previous.Deserialize<EffectRack>(JsonOptions) is not { } prior || !prior.IsValid())
+                return Results.Problem("This engine does not support the effects rack.", statusCode: 409);
+
+            var result = await engine.SendAsync(rack.Command(rack.Revision), CancellationToken.None);
+            if (result is not JsonElement reply || !reply.TryGetProperty("revision", out var revision))
+                return MixerEndpoints.RouteResult(result);
+
+            var patchbays = configuration.Patchbays ?? new();
+            if (!patchbays.TryGetValue(active, out var devicePatchbays))
+                patchbays[active] = devicePatchbays = new();
+            devicePatchbays["effectRack"] = JsonSerializer.SerializeToElement(new { rack.Slots, rack.Routes }, JsonOptions);
+            try
+            {
+                await WriteConfigurationAsync(configuration with { Patchbays = patchbays }, CancellationToken.None);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                await engine.SendAsync(prior.Command(revision.GetUInt32()), CancellationToken.None);
+                return Results.Problem("Could not save the effects rack on the Pi.", statusCode: 503);
+            }
+            return MixerEndpoints.RouteResult(result);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return Results.Problem("Could not read the audio configuration.", statusCode: 503);
+        }
+        finally
+        {
+            writes.Release();
+        }
+    }
+
     private async Task<AudioConfiguration> LoadConfigurationAsync(CancellationToken token)
     {
         try

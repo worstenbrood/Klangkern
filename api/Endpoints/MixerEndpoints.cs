@@ -27,6 +27,9 @@ internal static class MixerEndpoints
 
         app.MapGet("/api/status/ws", (HttpContext context) => statusStream.ConnectAsync(context));
         app.MapGet("/api/status", () => SendAsync(engine, "status"));
+        app.MapPut("/api/effects/rack", (EffectRack rack, CancellationToken token) =>
+            rack.IsValid() ? audioSettings.SaveRackAsync(engine, rack, token)
+                : Task.FromResult(Results.BadRequest()));
 
         var channels = app.MapGroup("/api/channels/{id:int}");
         channels.MapPut("/gain", (int id, Gain body) =>
@@ -122,6 +125,8 @@ internal static class MixerEndpoints
                 "hardware_settings_write_failed" => "Could not save the hardware port selection on the Pi.",
                 "capture_in_use" => "Mute all outputs fed by this input before changing its hardware port.",
                 "jack_connection_failed" => "JACK could not change the connection.",
+                "invalid_rack" => "Use existing jacks and avoid feedback loops.",
+                "stale_rack" => "The rack changed. Try again with the latest settings.",
                 _ => null
             };
             if (message is not null)

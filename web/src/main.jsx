@@ -35,6 +35,29 @@ function OutputChannel({ channel, change }) {
   );
 }
 
+function Patchbay({ channels, change }) {
+  return (
+    <section className="mixer-section" aria-labelledby="patch-heading">
+      <h2 id="patch-heading">Patchbay</h2>
+      <p className="patch-help">Mute an output to change its source.</p>
+      <div className="mixer-bank">
+        {channels.map(({ id, source, mute }) => (
+          <label key={id} className="channel patch-route">
+            <span>OUT {id}</span>
+            <select aria-label={`Source for output ${id}`}
+              value={source ?? ''} disabled={!mute || source === undefined}
+              onChange={event => change(id, 'source', Number(event.target.value))}>
+              {source === undefined && <option value="">Unavailable</option>}
+              <option value="0">Off</option>
+              {channels.map(input => <option key={input.id} value={input.id}>IN {input.id}</option>)}
+            </select>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -93,6 +116,7 @@ function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ value: sent }),
         });
+        if (response.status === 409 && key === 'source') throw Error('Mute the output before re-patching.');
         if (!response.ok || !(await response.json()).ok) throw Error('Command failed');
       } while (sent !== update.value);
       setData(status => status && ({
@@ -113,6 +137,7 @@ function App() {
     volume: pending[`${channel.id}/volume`] ?? channel.volume,
     mute: pending[`${channel.id}/mute`] ?? channel.mute,
     solo: pending[`${channel.id}/solo`] ?? channel.solo,
+    source: pending[`${channel.id}/source`] ?? channel.source,
   }));
 
   return (
@@ -133,6 +158,7 @@ function App() {
               {channels.map(channel => <OutputChannel key={channel.id} channel={channel} change={change} />)}
             </div>
           </section>
+          <Patchbay channels={channels} change={change} />
         </>
       )}
       <footer>Direct monitoring · plugins not yet enabled</footer>

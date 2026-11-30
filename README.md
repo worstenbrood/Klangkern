@@ -7,6 +7,8 @@ First hardware bring-up milestone: native JACK 8×8 direct monitoring, per-chann
 The mixer has independent gain (0–2×) and volume (0–100%) per channel. Volume starts at unity, mute is on and solo is off. If any channels are soloed, only those channels pass audio, subject to each channel's mute. Gain, volume, mute and solo changes ramp across one audio block.
 
 The browser receives mixer status over `/api/status/ws`. While clients are connected, the API reads one shared snapshot from the engine up to ten times per second over the Unix socket. The browser reconnects if the WebSocket closes. HTTP `GET /api/status` remains available for diagnostics.
+
+The patchbay lets each muted output select an input (1–8) or disconnect its source (0). An input can feed several outputs. Input gain applies to every route from that input. Routes reset to 1:1 when the engine starts, all outputs start muted, and physical JACK connections are made separately.
 Raspberry Pi OS Lite 64-bit, Pi 5, PiMIDI and Raspiaudio 8xIN8xOUT. Install the vendor drivers for your exact OS/kernel first, following https://blokas.io/pimidi/ and https://raspiaudio.com/product/8xin8xout/. No device-tree overlays are assumed by this project. Check coexistence before proceeding.
 
 ## Build

@@ -61,3 +61,16 @@ aside {
 .channel button:disabled { opacity: .5; cursor: default; }
 .channel button:focus-visible { outline: 2px solid #e9a365; outline-offset: 2px; }
 footer { margin-top: 14px; }
+.patch-help { color: #a2a6ae; font-size: .8rem; margin: 0 0 8px; }
+.patch-route { gap: 7px; font-size: .8rem; }
+.patch-route select {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 2px;
+  color: #e5e5e6;
+  background: #16181b;
+  border: 1px solid #555960;
+  border-radius: 3px;
+}
+.patch-route select:focus-visible { outline: 2px solid #e9a365; outline-offset: 2px; }
+.patch-route select:disabled { opacity: .65; }

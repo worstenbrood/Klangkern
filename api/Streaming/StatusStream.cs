@@ -2,27 +2,35 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading.Channels;
+using Klangkern.Api.Engine;
 
-sealed class StatusStream(EngineRequest request) : BackgroundService
+namespace Klangkern.Api.Streaming;
+
+/// <summary>Shares a single engine status poll across all connected mixer clients.</summary>
+internal sealed class StatusStream(EngineClient engine) : BackgroundService
 {
+    private const int PendingSnapshotLimit = 1;
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan SocketOperationTimeout = TimeSpan.FromSeconds(2);
     private static readonly byte[] Offline = "null"u8.ToArray();
     private readonly ConcurrentDictionary<Channel<byte[]>, byte> subscribers = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+        using var timer = new PeriodicTimer(PollInterval);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             if (subscribers.IsEmpty) continue;
 
-            var status = await request("status", stoppingToken);
+            var status = await engine.SendAsync("status", stoppingToken);
             var payload = status is null ? Offline : Encoding.UTF8.GetBytes(status.Value.GetRawText());
             foreach (var subscriber in subscribers.Keys)
                 subscriber.Writer.TryWrite(payload);
         }
     }
 
-    public async Task Connect(HttpContext context)
+    /// <summary>Streams the latest status snapshot to one client until either side disconnects.</summary>
+    public async Task ConnectAsync(HttpContext context)
     {
         if (!context.WebSockets.IsWebSocketRequest)
         {
@@ -40,7 +48,8 @@ sealed class StatusStream(EngineRequest request) : BackgroundService
 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        var queue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(1)
+        // Meter snapshots expire quickly. Slow clients only need the latest one.
+        var queue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(PendingSnapshotLimit)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
@@ -61,13 +70,25 @@ sealed class StatusStream(EngineRequest request) : BackgroundService
         {
             subscribers.TryRemove(queue, out _);
             await lifetime.CancelAsync();
-            try { await Task.WhenAll(receive, send); }
-            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException) { }
+            try
+            {
+                await Task.WhenAll(receive, send);
+            }
+            catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException)
+            {
+                // Socket shutdown can interrupt either outstanding operation.
+            }
             if (socket.State == WebSocketState.CloseReceived)
             {
-                using var closeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                try { await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, closeTimeout.Token); }
-                catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException) { }
+                using var closeTimeout = new CancellationTokenSource(SocketOperationTimeout);
+                try
+                {
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, closeTimeout.Token);
+                }
+                catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException)
+                {
+                    // The client may already have closed its side of the connection.
+                }
             }
         }
     }
@@ -77,7 +98,7 @@ sealed class StatusStream(EngineRequest request) : BackgroundService
         await foreach (var payload in queue.ReadAllAsync(token))
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            timeout.CancelAfter(SocketOperationTimeout);
             await socket.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
         }
     }

@@ -1,4 +1,12 @@
+#include "dsp.hpp"
+
 #include <jack/jack.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
 #include <array>
 #include <atomic>
 #include <csignal>
@@ -6,90 +14,270 @@
 #include <cstring>
 #include <sstream>
 #include <string>
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#include <poll.h>
-#include "dsp.hpp"
+
+namespace {
+
+constexpr unsigned channel_count = 8;
+constexpr int first_channel = 1;
+constexpr int disconnected_source = 0;
+constexpr float minimum_gain = 0.f;
+constexpr float maximum_gain = 2.f;
+constexpr float minimum_volume = 0.f;
+constexpr float maximum_volume = 1.f;
+constexpr float unity_gain = 1.f;
+constexpr float unity_volume = 1.f;
+constexpr auto jack_client_name = "klangkern";
+constexpr std::size_t command_limit = 128;
+constexpr int control_backlog = 8;
+constexpr int control_poll_interval_ms = 200;
+constexpr timeval control_peer_timeout{1, 0};
+constexpr mode_t control_socket_umask = S_IRWXG | S_IRWXO;
+
 static_assert(std::atomic<float>::is_always_lock_free);
 static_assert(std::atomic<unsigned>::is_always_lock_free);
-std::array<jack_port_t*,8> in{},out{};
-std::array<std::atomic<float>,8> gains{}, volumes{}, input_peaks{}, peaks{};
-std::array<float,8> levels{};
-std::array<std::atomic<unsigned>,8> sources{};
-std::array<unsigned,8> previous_sources{};
-std::array<std::atomic<bool>,8> mutes{};
+
+std::array<jack_port_t*, channel_count> inputs{}, outputs{};
+std::array<std::atomic<float>, channel_count> gains{}, volumes{}, input_peaks{}, output_peaks{};
+std::array<std::atomic<unsigned>, channel_count> sources{};
+std::array<std::atomic<bool>, channel_count> mutes{};
 std::atomic<unsigned> solo_mask{0};
 std::atomic<unsigned> xruns{0};
-volatile std::sig_atomic_t running=1;
-void stop(int){running=0;}
-int xrun(void*){++xruns;return 0;}
-void shutdown(void*){running=0;}
-int process(jack_nframes_t n,void*){
- const unsigned solo = solo_mask.load(std::memory_order_relaxed);
- std::array<const float*,8> inputs{};
- for(unsigned c=0;c<8;c++){
-  inputs[c]=static_cast<const float*>(jack_port_get_buffer(in[c],n));
-  float input_peak=0.f;
-  for(unsigned i=0;i<n;i++){
-   const float sample=inputs[c][i];
-   if(std::isfinite(sample)) input_peak=std::fmax(input_peak,std::fabs(sample));
-  }
-  input_peaks[c].store(input_peak,std::memory_order_relaxed);
- }
- for(unsigned c=0;c<8;c++){
- auto* b=static_cast<float*>(jack_port_get_buffer(out[c],n));
- const unsigned source=sources[c].load(std::memory_order_relaxed);
- const float* a=source ? inputs[source-1] : nullptr;
- const bool silent=!a || channel_is_silent(mutes[c].load(std::memory_order_relaxed),solo,c);
- const float target=silent ? 0.f : gains[source-1].load(std::memory_order_relaxed)*volumes[c].load(std::memory_order_relaxed);
- float level=source==previous_sources[c] ? levels[c] : 0.f;
- float output_peak=0;
- const float step=n ? (target-level)/n : 0.f;
- for(unsigned i=0;i<n;i++){
- level+=step;
- b[i]=a ? process_sample(a[i],level,false) : 0.f;
- output_peak=std::fmax(output_peak,std::fabs(b[i]));
- }
- levels[c]=target;
- previous_sources[c]=source;
- peaks[c].store(output_peak,std::memory_order_relaxed);
- }return 0;
+
+// Only the audio callback uses these values to carry the ramp between blocks.
+std::array<float, channel_count> levels{};
+std::array<unsigned, channel_count> previous_sources{};
+
+volatile std::sig_atomic_t running = 1;
+
+void stop(int)
+{
+    running = 0;
 }
-std::string command(const std::string& line,jack_client_t* client){
- std::istringstream s(line);std::string op,extra;int c;float v;s>>op;
- if(op=="status" && !(s>>extra)){
- std::ostringstream o;o<<"{\"sampleRate\":"<<jack_get_sample_rate(client)<<",\"bufferSize\":"<<jack_get_buffer_size(client)<<",\"xruns\":"<<xruns.load()<<",\"channels\":[";
- const unsigned solo = solo_mask.load(std::memory_order_relaxed);
- for(int i=0;i<8;i++){if(i)o<<',';o<<"{\"id\":"<<i+1<<",\"gain\":"<<gains[i].load()<<",\"volume\":"<<volumes[i].load()<<",\"mute\":"<<(mutes[i].load()?"true":"false")<<",\"solo\":"<<((solo & (1u << i))?"true":"false")<<",\"source\":"<<sources[i].load()<<",\"inputPeak\":"<<input_peaks[i].load()<<",\"peak\":"<<peaks[i].load()<<'}';}o<<"]}";return o.str();}
- if(op=="source"){
-  int source;
-  if(!(s>>c>>source) || (s>>extra) || c<1 || c>8 || source<0 || source>8)
-   return "{\"ok\":false}";
-  if(!mutes[c-1].load()) return "{\"ok\":false,\"reason\":\"output_active\"}";
-  sources[c-1].store(static_cast<unsigned>(source));
-  return "{\"ok\":true}";
- }
- if((op=="gain"||op=="volume"||op=="mute"||op=="solo") && (s>>c>>v) && !(s>>extra) && c>=1&&c<=8&&std::isfinite(v)){
- if(op=="gain"&&v>=0&&v<=2){gains[c-1]=v;return "{\"ok\":true}";}
- if(op=="volume"&&v>=0&&v<=1){volumes[c-1]=v;return "{\"ok\":true}";}
- if(op=="mute"&&(v==0||v==1)){mutes[c-1]=(v==1);return "{\"ok\":true}";}
- if(op=="solo"&&(v==0||v==1)){
- const unsigned bit=1u << (c-1);
- const unsigned solo=solo_mask.load(std::memory_order_relaxed);
- solo_mask.store(v==1 ? solo | bit : solo & ~bit,std::memory_order_relaxed);
- return "{\"ok\":true}";
- }}
- return "{\"ok\":false}";
+
+void shutdown(void*)
+{
+    running = 0;
 }
-int main(int argc,char**argv){
- if(argc!=2||strlen(argv[1])>=sizeof(sockaddr_un::sun_path))return 2;
- signal(SIGINT,stop);signal(SIGTERM,stop);signal(SIGPIPE,SIG_IGN);
- auto* client=jack_client_open("klangkern",JackNoStartServer,nullptr);if(!client){fprintf(stderr,"JACK unavailable\n");return 1;}
- for(int i=0;i<8;i++){gains[i]=1;volumes[i]=1;mutes[i]=true;sources[i]=i+1;in[i]=jack_port_register(client,("in_"+std::to_string(i+1)).c_str(),JACK_DEFAULT_AUDIO_TYPE,JackPortIsInput,0);out[i]=jack_port_register(client,("out_"+std::to_string(i+1)).c_str(),JACK_DEFAULT_AUDIO_TYPE,JackPortIsOutput,0);if(!in[i]||!out[i])return 1;}
- jack_set_process_callback(client,process,nullptr);jack_set_xrun_callback(client,xrun,nullptr);jack_on_shutdown(client,shutdown,nullptr);if(jack_activate(client))return 1;
- int fd=socket(AF_UNIX,SOCK_STREAM,0);sockaddr_un addr{};addr.sun_family=AF_UNIX;strcpy(addr.sun_path,argv[1]);umask(0077);unlink(argv[1]);if(fd<0||bind(fd,(sockaddr*)&addr,sizeof(addr))||listen(fd,8)){perror("socket");return 1;}
- while(running){pollfd p{fd,POLLIN,0};if(poll(&p,1,200)<=0)continue;int peer=accept(fd,nullptr,nullptr);if(peer<0)continue;timeval tv{1,0};setsockopt(peer,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv));setsockopt(peer,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));std::string line;char ch;while(line.size()<128&&read(peer,&ch,1)==1&&ch!='\n')line+=ch;auto response=command(line,client)+"\n";send(peer,response.data(),response.size(),MSG_NOSIGNAL);close(peer);}
- close(fd);unlink(argv[1]);jack_client_close(client);
+
+int xrun(void*)
+{
+    ++xruns;
+    return 0;
+}
+
+// JACK owns the buffers. The callback never allocates, performs IPC, or waits.
+int process(jack_nframes_t frame_count, void*)
+{
+    const unsigned solo = solo_mask.load(std::memory_order_relaxed);
+    std::array<const float*, channel_count> input_buffers{};
+
+    for (unsigned channel = 0; channel < channel_count; ++channel) {
+        const auto* input = static_cast<const float*>(jack_port_get_buffer(inputs[channel], frame_count));
+        input_buffers[channel] = input;
+        float peak = 0.f;
+
+        for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
+            const float sample = input[frame];
+            if (std::isfinite(sample))
+                peak = std::fmax(peak, std::fabs(sample));
+        }
+
+        input_peaks[channel].store(peak, std::memory_order_relaxed);
+    }
+
+    for (unsigned channel = 0; channel < channel_count; ++channel) {
+        auto* output = static_cast<float*>(jack_port_get_buffer(outputs[channel], frame_count));
+        const unsigned source = sources[channel].load(std::memory_order_relaxed);
+        const auto* input = source != disconnected_source ? input_buffers[source - first_channel] : nullptr;
+        const bool silent = !input || channel_is_silent(mutes[channel].load(std::memory_order_relaxed), solo, channel);
+        const float target = silent ? 0.f
+            : gains[source - first_channel].load(std::memory_order_relaxed) * volumes[channel].load(std::memory_order_relaxed);
+
+        // A newly patched source must start its ramp at zero.
+        float level = source == previous_sources[channel] ? levels[channel] : 0.f;
+        const float step = frame_count ? (target - level) / frame_count : 0.f;
+        float peak = 0.f;
+
+        for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
+            level += step;
+            output[frame] = input ? process_sample(input[frame], level, false) : 0.f;
+            peak = std::fmax(peak, std::fabs(output[frame]));
+        }
+
+        levels[channel] = target;
+        previous_sources[channel] = source;
+        output_peaks[channel].store(peak, std::memory_order_relaxed);
+    }
+
+    return 0;
+}
+
+std::string status_json(jack_client_t* client)
+{
+    std::ostringstream json;
+    json << "{\"sampleRate\":" << jack_get_sample_rate(client)
+         << ",\"bufferSize\":" << jack_get_buffer_size(client)
+         << ",\"xruns\":" << xruns.load()
+         << ",\"channels\":[";
+
+    const unsigned solo = solo_mask.load(std::memory_order_relaxed);
+    for (unsigned channel = 0; channel < channel_count; ++channel) {
+        if (channel != 0)
+            json << ',';
+
+        json << "{\"id\":" << channel + first_channel
+             << ",\"gain\":" << gains[channel].load()
+             << ",\"volume\":" << volumes[channel].load()
+             << ",\"mute\":" << (mutes[channel].load() ? "true" : "false")
+             << ",\"solo\":" << ((solo & (1u << channel)) ? "true" : "false")
+             << ",\"source\":" << sources[channel].load()
+             << ",\"inputPeak\":" << input_peaks[channel].load()
+             << ",\"peak\":" << output_peaks[channel].load() << '}';
+    }
+
+    json << "]}";
+    return json.str();
+}
+
+std::string handle_command(const std::string& line, jack_client_t* client)
+{
+    constexpr auto success = "{\"ok\":true}";
+    constexpr auto invalid = "{\"ok\":false}";
+
+    std::istringstream command(line);
+    std::string operation, extra;
+    command >> operation;
+
+    if (operation == "status")
+        return (command >> extra) ? invalid : status_json(client);
+
+    int id;
+    if (!(command >> id) || id < first_channel || id > static_cast<int>(channel_count))
+        return invalid;
+
+    const auto channel = static_cast<unsigned>(id - first_channel);
+    if (operation == "source") {
+        int source;
+        if (!(command >> source) || (command >> extra) || source < disconnected_source
+            || source > static_cast<int>(channel_count))
+            return invalid;
+        if (!mutes[channel].load())
+            return "{\"ok\":false,\"reason\":\"output_active\"}";
+
+        sources[channel].store(static_cast<unsigned>(source));
+        return success;
+    }
+
+    float value;
+    if (!(command >> value) || (command >> extra) || !std::isfinite(value))
+        return invalid;
+
+    if (operation == "gain" && value >= minimum_gain && value <= maximum_gain) {
+        gains[channel] = value;
+    } else if (operation == "volume" && value >= minimum_volume && value <= maximum_volume) {
+        volumes[channel] = value;
+    } else if (operation == "mute" && (value == 0 || value == 1)) {
+        mutes[channel] = value == 1;
+    } else if (operation == "solo" && (value == 0 || value == 1)) {
+        const unsigned bit = 1u << channel;
+        const unsigned solo = solo_mask.load(std::memory_order_relaxed);
+        solo_mask.store(value == 1 ? solo | bit : solo & ~bit, std::memory_order_relaxed);
+    } else {
+        return invalid;
+    }
+
+    return success;
+}
+
+bool register_ports(jack_client_t* client)
+{
+    for (unsigned channel = 0; channel < channel_count; ++channel) {
+        gains[channel] = unity_gain;
+        volumes[channel] = unity_volume;
+        mutes[channel] = true;
+        sources[channel] = channel + first_channel;
+
+        const auto suffix = std::to_string(channel + first_channel);
+        inputs[channel] = jack_port_register(client, ("in_" + suffix).c_str(), JACK_DEFAULT_AUDIO_TYPE, JackPortIsInput, 0);
+        outputs[channel] = jack_port_register(client, ("out_" + suffix).c_str(), JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput, 0);
+        if (!inputs[channel] || !outputs[channel])
+            return false;
+    }
+
+    return true;
+}
+
+// The control loop handles one request at a time outside the audio callback.
+int run_control_socket(const char* path, jack_client_t* client)
+{
+    const int listener = socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    std::strcpy(address.sun_path, path);
+    umask(control_socket_umask);
+    unlink(path);
+
+    if (listener < 0 || bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address))
+        || listen(listener, control_backlog)) {
+        std::perror("socket");
+        if (listener >= 0)
+            close(listener);
+        return 1;
+    }
+
+    while (running) {
+        pollfd poll_listener{listener, POLLIN, 0};
+        if (poll(&poll_listener, 1, control_poll_interval_ms) <= 0)
+            continue;
+
+        const int peer = accept(listener, nullptr, nullptr);
+        if (peer < 0)
+            continue;
+
+        setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &control_peer_timeout, sizeof(control_peer_timeout));
+        setsockopt(peer, SOL_SOCKET, SO_SNDTIMEO, &control_peer_timeout, sizeof(control_peer_timeout));
+
+        std::string line;
+        char character;
+        while (line.size() < command_limit && read(peer, &character, 1) == 1 && character != '\n')
+            line += character;
+
+        const auto response = handle_command(line, client) + "\n";
+        send(peer, response.data(), response.size(), MSG_NOSIGNAL);
+        close(peer);
+    }
+
+    close(listener);
+    unlink(path);
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    if (argc != 2 || std::strlen(argv[1]) >= sizeof(sockaddr_un::sun_path))
+        return 2;
+
+    std::signal(SIGINT, stop);
+    std::signal(SIGTERM, stop);
+    std::signal(SIGPIPE, SIG_IGN);
+
+    auto* client = jack_client_open(jack_client_name, JackNoStartServer, nullptr);
+    if (!client) {
+        std::fprintf(stderr, "JACK unavailable\n");
+        return 1;
+    }
+
+    if (!register_ports(client)) {
+        jack_client_close(client);
+        return 1;
+    }
+
+    jack_set_process_callback(client, process, nullptr);
+    jack_set_xrun_callback(client, xrun, nullptr);
+    jack_on_shutdown(client, shutdown, nullptr);
+    const int result = jack_activate(client) ? 1 : run_control_socket(argv[1], client);
+    jack_client_close(client);
+    return result;
 }

@@ -11,6 +11,13 @@ main { max-width: 960px; margin: auto; padding: clamp(12px, 3vw, 28px); }
 h1 { margin: 0; color: #e9a365; letter-spacing: .12em; font-size: clamp(1.25rem, 4vw, 1.8rem); }
 h1 span { color: #a2a6ae; font-size: .75rem; }
 header p, footer { color: #a2a6ae; font-size: .8rem; }
+.mixer-header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px 16px; }
+.cpu-load { width: clamp(86px, 22vw, 170px); padding-top: 6px; margin-left: auto; }
+.cpu-load-track { height: 9px; overflow: hidden; border-radius: 2px; background: #0b0c0e; }
+.cpu-load-fill { height: 100%; background: #61ac83; }
+.cpu-load-fill[data-state="warning"] { background: #e9a365; }
+.cpu-load-fill[data-state="critical"] { background: #eb6868; }
+.cpu-load-value { display: block; margin-top: 5px; text-align: center; color: #b9bdc5; font-size: .75rem; font-variant-numeric: tabular-nums; }
 aside {
   margin: 16px 0 10px;
   padding: 9px 12px;

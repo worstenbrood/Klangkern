@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { CpuLoad } from './components/CpuLoad.jsx';
 import { GainKnob } from './components/GainKnob.jsx';
 import { LevelMeter } from './components/LevelMeter.jsx';
 import { VolumeFader } from './components/VolumeFader.jsx';
@@ -142,7 +143,13 @@ function App() {
 
   return (
     <main>
-      <header><h1>KLANGKERN<span> / ENGINE 0.1</span></h1><p>8 × 8 AUDIO · REALTIME DSP</p></header>
+      <header className="mixer-header">
+        <div>
+          <h1>KLANGKERN<span> / ENGINE 0.1</span></h1>
+          <p>8 × 8 AUDIO · REALTIME DSP</p>
+        </div>
+        <CpuLoad percent={data?.cpuLoadPercent} />
+      </header>
       <aside>{data ? `${data.sampleRate} Hz / ${data.bufferSize} samples / ${data.xruns} XRUNs` : connectionStatus} {error}</aside>
       {channels && (
         <>

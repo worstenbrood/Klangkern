@@ -1,37 +1,59 @@
-*{box-sizing:border-box}body{margin:0;background:#111317;color:#e5e7eb;font:15px system-ui}main{max-width:1100px;margin:auto;padding:28px}h1{letter-spacing:.13em;color:#ff8844}h1 span{font-size:12px;color:#8b929c}header p,footer{color:#8b929c;letter-spacing:.1em}aside{padding:16px;background:#20242a;margin:24px 0}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}article{background:#20242a;padding:14px;display:grid;gap:14px;border:1px solid #383e48}h2{font-size:14px}meter,input{width:100%;accent-color:#ff8844}button{background:#373e48;border:1px solid #68717e;color:white;padding:10px;cursor:pointer}footer{margin-top:24px}
+:root {
+  color-scheme: dark;
+  font: 14px system-ui, sans-serif;
+  color: #e5e5e6;
+  background: #16181b;
+}
 
-.channel { justify-items: center; text-align: center; }
-.channel h2 { margin: 0; }
-.channel button { width: 100%; }
-.channel button[aria-pressed="false"] { color: #111317; background: #ff8844; }
-.gain-control, .volume-control { display: grid; justify-items: center; gap: 8px; color: #c5cad2; }
-.channel output { font-variant-numeric: tabular-nums; font-size: .85rem; }
-.knob {
-  position: relative;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  border: 2px solid #68717e;
-  background: linear-gradient(145deg,#505761,#252930);
-  box-shadow: 0 3px 5px #111317;
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 960px; margin: auto; padding: clamp(12px, 3vw, 28px); }
+h1 { margin: 0; color: #e9a365; letter-spacing: .12em; font-size: clamp(1.25rem, 4vw, 1.8rem); }
+h1 span { color: #a2a6ae; font-size: .75rem; }
+header p, footer { color: #a2a6ae; font-size: .8rem; }
+aside {
+  margin: 16px 0 10px;
+  padding: 9px 12px;
+  border: 1px solid #363a41;
+  border-radius: 4px;
+  background: #22252a;
+  font-variant-numeric: tabular-nums;
 }
-.knob::after {
-  content: '';
-  position: absolute;
-  left: calc(50% - 1px);
-  top: 4px;
-  width: 2px;
-  height: 10px;
-  background: #ff8844;
-  transform: rotate(var(--angle));
-  transform-origin: 1px 17px;
-  pointer-events: none;
+
+.mixer-bank {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(74px, 1fr));
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 6px;
 }
-.knob input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ns-resize; }
-.knob:focus-within, .fader input:focus-visible { outline: 2px solid #ff8844; outline-offset: 3px; }
-.knob input, .fader input { writing-mode: vertical-lr; direction: rtl; }
-.fader { display: flex; align-items: center; gap: 8px; height: 136px; }
-.fader input { appearance: none; width: 28px; height: 100%; margin: 0; background: linear-gradient(#111317,#111317) center/4px 100% no-repeat; cursor: ns-resize; }
-.fader input::-webkit-slider-thumb { appearance: none; width: 28px; height: 13px; border: 1px solid #89919d; border-radius: 2px; background: linear-gradient(#626b78 45%,#ff8844 45% 58%,#373e48 58%); }
-.fader input::-moz-range-thumb { width: 26px; height: 11px; border: 1px solid #89919d; border-radius: 2px; background: linear-gradient(#626b78 45%,#ff8844 45% 58%,#373e48 58%); }
-.fader meter { width: 7px; height: 100%; writing-mode: vertical-lr; direction: rtl; }
+
+.channel {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 12px;
+  padding: 11px 6px 9px;
+  background: #22252a;
+  border: 1px solid #363a41;
+  border-radius: 4px;
+  text-align: center;
+}
+
+.channel h2 { margin: 0; padding-bottom: 8px; width: 100%; border-bottom: 1px solid #363a41; font-size: .8rem; }
+.channel-buttons { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.channel button {
+  width: 100%;
+  min-height: 30px;
+  background: #373a40;
+  color: #eee;
+  border: 1px solid #555960;
+  border-radius: 3px;
+  font: 600 .7rem system-ui, sans-serif;
+  cursor: pointer;
+}
+.channel button[aria-pressed="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
+.channel .solo-button[aria-pressed="true"] { background: #51471f; border-color: #948044; color: #ffe18d; }
+.channel button:disabled { opacity: .5; cursor: default; }
+.channel button:focus-visible { outline: 2px solid #e9a365; outline-offset: 2px; }
+footer { margin-top: 14px; }

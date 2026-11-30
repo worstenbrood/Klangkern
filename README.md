@@ -4,7 +4,7 @@ First hardware bring-up milestone: native JACK 8×8 direct monitoring, per-chann
 
 ## Target
 
-The mixer has independent gain (0–2×) and volume (0–100%) per channel. Volume starts at unity and the channel starts muted. Gain, volume and mute changes ramp across one audio block.
+The mixer has independent gain (0–2×) and volume (0–100%) per channel. Volume starts at unity, mute is on and solo is off. If any channels are soloed, only those channels pass audio, subject to each channel's mute. Gain, volume, mute and solo changes ramp across one audio block.
 Raspberry Pi OS Lite 64-bit, Pi 5, PiMIDI and Raspiaudio 8xIN8xOUT. Install the vendor drivers for your exact OS/kernel first, following https://blokas.io/pimidi/ and https://raspiaudio.com/product/8xin8xout/. No device-tree overlays are assumed by this project. Check coexistence before proceeding.
 
 ## Build

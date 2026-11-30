@@ -13,20 +13,23 @@
 #include <poll.h>
 #include "dsp.hpp"
 static_assert(std::atomic<float>::is_always_lock_free);
+static_assert(std::atomic<unsigned>::is_always_lock_free);
 std::array<jack_port_t*,8> in{},out{};
 std::array<std::atomic<float>,8> gains{}, volumes{}, peaks{};
 std::array<float,8> levels{};
 std::array<std::atomic<bool>,8> mutes{};
+std::atomic<unsigned> solo_mask{0};
 std::atomic<unsigned> xruns{0};
 volatile std::sig_atomic_t running=1;
 void stop(int){running=0;}
 int xrun(void*){++xruns;return 0;}
 void shutdown(void*){running=0;}
 int process(jack_nframes_t n,void*){
+ const unsigned solo = solo_mask.load(std::memory_order_relaxed);
  for(unsigned c=0;c<8;c++){
  auto* a=(float*)jack_port_get_buffer(in[c],n); auto* b=(float*)jack_port_get_buffer(out[c],n);
- const bool muted=mutes[c].load(std::memory_order_relaxed);
- const float target=muted ? 0.f : gains[c].load(std::memory_order_relaxed)*volumes[c].load(std::memory_order_relaxed);
+ const bool silent=channel_is_silent(mutes[c].load(std::memory_order_relaxed),solo,c);
+ const float target=silent ? 0.f : gains[c].load(std::memory_order_relaxed)*volumes[c].load(std::memory_order_relaxed);
  float level=levels[c], p=0;
  const float step=n ? (target-level)/n : 0.f;
  for(unsigned i=0;i<n;i++){
@@ -42,11 +45,18 @@ std::string command(const std::string& line,jack_client_t* client){
  std::istringstream s(line);std::string op,extra;int c;float v;s>>op;
  if(op=="status" && !(s>>extra)){
  std::ostringstream o;o<<"{\"sampleRate\":"<<jack_get_sample_rate(client)<<",\"bufferSize\":"<<jack_get_buffer_size(client)<<",\"xruns\":"<<xruns.load()<<",\"channels\":[";
- for(int i=0;i<8;i++){if(i)o<<',';o<<"{\"id\":"<<i+1<<",\"gain\":"<<gains[i].load()<<",\"volume\":"<<volumes[i].load()<<",\"mute\":"<<(mutes[i].load()?"true":"false")<<",\"peak\":"<<peaks[i].load()<<'}';}o<<"]}";return o.str();}
- if((op=="gain"||op=="volume"||op=="mute") && (s>>c>>v) && !(s>>extra) && c>=1&&c<=8&&std::isfinite(v)){
+ const unsigned solo = solo_mask.load(std::memory_order_relaxed);
+ for(int i=0;i<8;i++){if(i)o<<',';o<<"{\"id\":"<<i+1<<",\"gain\":"<<gains[i].load()<<",\"volume\":"<<volumes[i].load()<<",\"mute\":"<<(mutes[i].load()?"true":"false")<<",\"solo\":"<<((solo & (1u << i))?"true":"false")<<",\"peak\":"<<peaks[i].load()<<'}';}o<<"]}";return o.str();}
+ if((op=="gain"||op=="volume"||op=="mute"||op=="solo") && (s>>c>>v) && !(s>>extra) && c>=1&&c<=8&&std::isfinite(v)){
  if(op=="gain"&&v>=0&&v<=2){gains[c-1]=v;return "{\"ok\":true}";}
  if(op=="volume"&&v>=0&&v<=1){volumes[c-1]=v;return "{\"ok\":true}";}
- if(op=="mute"&&(v==0||v==1)){mutes[c-1]=(v==1);return "{\"ok\":true}";}}
+ if(op=="mute"&&(v==0||v==1)){mutes[c-1]=(v==1);return "{\"ok\":true}";}
+ if(op=="solo"&&(v==0||v==1)){
+ const unsigned bit=1u << (c-1);
+ const unsigned solo=solo_mask.load(std::memory_order_relaxed);
+ solo_mask.store(v==1 ? solo | bit : solo & ~bit,std::memory_order_relaxed);
+ return "{\"ok\":true}";
+ }}
  return "{\"ok\":false}";
 }
 int main(int argc,char**argv){

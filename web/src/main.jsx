@@ -1,32 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { GainKnob } from './components/GainKnob.jsx';
+import { VolumeFader } from './components/VolumeFader.jsx';
 import './style.css';
 
 function Channel({ channel, change }) {
-  const { id, gain, volume, peak, mute } = channel;
+  const { id, gain, volume, peak, mute, solo } = channel;
   return (
     <article className="channel">
       <h2>CH {id}</h2>
-      <label className="gain-control">
-        <span>Gain</span>
-        <span className="knob" style={{ '--angle': `${gain * 135 - 135}deg` }}>
-          <input aria-label={`Gain channel ${id}`} type="range" min="0" max="2"
-            step="0.01" value={gain} onChange={e => change(id, 'gain', Number(e.target.value))} />
-        </span>
-        <output>{gain.toFixed(2)}×</output>
-      </label>
-      <label className="volume-control">
-        <span>Volume</span>
-        <span className="fader">
-          <input aria-label={`Volume channel ${id}`} type="range" min="0" max="1"
-            step="0.01" value={volume ?? 1} disabled={volume === undefined}
-            onChange={e => change(id, 'volume', Number(e.target.value))} />
-          <meter aria-label={`Output level channel ${id}`} min="0" max="1" value={Math.min(1, peak)} />
-        </span>
-        <output>{Math.round((volume ?? 1) * 100)}%</output>
-      </label>
-      <button aria-pressed={mute} aria-label={`Mute channel ${id}`}
-        onClick={() => change(id, 'mute', !mute)}>{mute ? 'MUTED' : 'ACTIVE'}</button>
+      <GainKnob value={gain} accessibleLabel={`Gain channel ${id}`}
+        onChange={value => change(id, 'gain', value)} />
+      <VolumeFader value={volume ?? 1} accessibleLabel={`Volume channel ${id}`}
+        disabled={volume === undefined} peak={peak} meterLabel={`Output level channel ${id}`}
+        onChange={value => change(id, 'volume', value)} />
+      <div className="channel-buttons">
+        <button aria-pressed={mute} aria-label={`Mute channel ${id}`}
+          onClick={() => change(id, 'mute', !mute)}>M</button>
+        <button className="solo-button" aria-pressed={solo ?? false} aria-label={`Solo channel ${id}`}
+          disabled={solo === undefined} onClick={() => change(id, 'solo', !solo)}>S</button>
+      </div>
     </article>
   );
 }
@@ -101,12 +94,13 @@ function App() {
     <main>
       <header><h1>KLANGKERN<span> / ENGINE 0.1</span></h1><p>8 × 8 AUDIO · REALTIME DSP</p></header>
       <aside>{data ? `${data.sampleRate} Hz / ${data.bufferSize} samples / ${data.xruns} XRUNs` : 'OFFLINE'} {error}</aside>
-      <section>{data?.channels.map(channel => (
+      <section className="mixer-bank" aria-label="Mixer channels">{data?.channels.map(channel => (
         <Channel key={channel.id} change={change} channel={{
           ...channel,
           gain: pending[`${channel.id}/gain`] ?? channel.gain,
           volume: pending[`${channel.id}/volume`] ?? channel.volume,
           mute: pending[`${channel.id}/mute`] ?? channel.mute,
+          solo: pending[`${channel.id}/solo`] ?? channel.solo,
         }} />
       ))}</section>
       <footer>Direct monitoring · plugins not yet enabled</footer>

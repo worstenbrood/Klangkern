@@ -1,0 +1,79 @@
+.gain-control, .volume-control {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  color: #b9bdc5;
+  font-size: .75rem;
+}
+.gain-control output, .volume-control output { font-variant-numeric: tabular-nums; }
+
+.knob {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid #62666b;
+  background: #15171b;
+  box-shadow: 0 2px 3px #111317;
+}
+.knob::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 1px);
+  top: 3px;
+  width: 2px;
+  height: 8px;
+  background: #e9a365;
+  transform: rotate(var(--angle));
+  transform-origin: 1px 13px;
+  pointer-events: none;
+}
+.knob input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ns-resize; }
+.knob:focus-within, .fader input:focus-visible { outline: 2px solid #e9a365; outline-offset: 3px; }
+.knob input, .fader input { writing-mode: vertical-lr; direction: rtl; }
+
+.fader { display: flex; align-items: stretch; gap: 7px; height: clamp(145px, 29vh, 230px); }
+.fader input {
+  appearance: none;
+  width: 28px;
+  height: 100%;
+  margin: 0;
+  background: linear-gradient(#0b0c0e, #0b0c0e) center / 4px 100% no-repeat;
+  cursor: ns-resize;
+}
+.fader input:disabled { opacity: .55; cursor: default; }
+.fader input::-webkit-slider-thumb {
+  appearance: none;
+  width: 27px;
+  height: 26px;
+  border: 1px solid #777;
+  border-radius: 4px;
+  background: linear-gradient(#c6c7c9 46%, #555 46% 54%, #aeb0b3 54%);
+}
+.fader input::-moz-range-thumb {
+  width: 25px;
+  height: 24px;
+  border: 1px solid #777;
+  border-radius: 4px;
+  background: linear-gradient(#c6c7c9 46%, #555 46% 54%, #aeb0b3 54%);
+}
+
+.level-meter {
+  position: relative;
+  width: 9px;
+  border-radius: 2px;
+  background: #0b0c0e;
+}
+.level-meter meter { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.level-meter::before, .level-meter::after {
+  content: '';
+  position: absolute;
+  inset: 2px 1px;
+  mask-image: repeating-linear-gradient(to top, #000 0 76%, transparent 76% 100%);
+  mask-size: 100% calc(100% / 15);
+}
+.level-meter::before { background: #363d39; }
+.level-meter::after {
+  background: linear-gradient(to top, #61ac83 0 73.33%, #d6b04a 73.33% 93.33%, #e17765 93.33%);
+  clip-path: inset(calc(100% - var(--level)) 0 0);
+}

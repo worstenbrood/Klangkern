@@ -18,6 +18,18 @@ POLL_INTERVAL = 0.25
 DEFAULT_SAMPLE_RATE = 48000
 DEFAULT_BUFFER_SIZE = 256
 PERIOD_COUNT = 3
+AUDIO_CONFIG = "audio-config.json"
+SAMPLE_RATES = (44100, 48000, 88200, 96000, 176400, 192000)
+BUFFER_SIZES = (64, 128, 256, 512, 1024, 2048)
+BIT_DEPTHS = (0, 16, 32)
+CHANNEL_CAPACITY = 8
+MIXER_CHANNEL_IDS = frozenset(str(channel) for channel in range(1, CHANNEL_CAPACITY + 1))
+RACK_SOURCE_CAPACITY = CHANNEL_CAPACITY * 2
+RACK_PARAMETER_CAPACITY = 4
+RACK_DISCONNECTED = RACK_SOURCE_CAPACITY + 1
+LEGACY_MAX_DRIVE = 10
+LEGACY_TRIM_SCALE = 5
+MAX_FLOAT32 = 3.4028234663852886e38
 SETTINGS = Path.home() / ".klangkern"
 
 
@@ -34,11 +46,11 @@ def validate_device(device):
             return None
         device = dict(sampleRate=DEFAULT_SAMPLE_RATE, bufferSize=DEFAULT_BUFFER_SIZE, bitDepth=0) | device
         rate, frames, bits = device["sampleRate"], device["bufferSize"], device["bitDepth"]
-        if type(rate) is not int or rate not in (44100, 48000, 88200, 96000, 176400, 192000):
+        if type(rate) is not int or rate not in SAMPLE_RATES:
             return None
-        if type(frames) is not int or frames not in (64, 128, 256, 512, 1024, 2048):
+        if type(frames) is not int or frames not in BUFFER_SIZES:
             return None
-        if type(bits) is not int or bits not in (0, 16, 32):
+        if type(bits) is not int or bits not in BIT_DEPTHS:
             return None
         return device
     except TypeError:
@@ -54,7 +66,7 @@ def read_json(filename):
 
 
 def read_device():
-    configuration = read_json("audio-config.json")
+    configuration = read_json(AUDIO_CONFIG)
     return validate_device(configuration.get("device")) if configuration is not None else validate_device(
         read_json("audio-device.json"))
 
@@ -63,46 +75,60 @@ def effect_rack_settings(rack):
     if not isinstance(rack, dict):
         return ""
     slots, routes = rack.get("slots"), rack.get("routes")
-    if not isinstance(slots, list) or not isinstance(routes, list) or len(slots) != 8 or len(routes) != 8:
+    if (not isinstance(slots, list) or not isinstance(routes, list)
+            or len(slots) != CHANNEL_CAPACITY or len(routes) != CHANNEL_CAPACITY):
         return ""
     values = []
     for slot in slots:
         if not isinstance(slot, dict):
             return ""
-        kind, source, bypass, parameter = (slot.get(key) for key in ("kind", "source", "bypass", "parameter"))
-        if (type(kind) is not int or kind not in range(3) or type(source) is not int or source not in range(17)
-                or type(bypass) is not bool or type(parameter) not in (int, float) or not 0 <= parameter <= 10):
+        kind, bypass = (slot.get(key) for key in ("kind", "bypass"))
+        sources = slot.get("sources")
+        if "sources" not in slot:
+            source = slot.get("source")
+            if type(source) is not int or not 0 <= source <= RACK_SOURCE_CAPACITY:
+                return ""
+            sources = 1 << (source - 1) if source else 0
+        parameters = slot.get("parameters")
+        if "parameters" not in slot:
+            parameter = slot.get("parameter")
+            if type(parameter) not in (int, float) or not 0 <= parameter <= LEGACY_MAX_DRIVE or kind not in (0, 1, 2):
+                return ""
+            parameters = [] if kind == 0 else [parameter / LEGACY_TRIM_SCALE if kind == 2 else parameter]
+        if (type(kind) is not int or kind < 0 or type(sources) is not int or not 0 <= sources < (1 << RACK_SOURCE_CAPACITY)
+                or type(bypass) is not bool or not isinstance(parameters, list) or len(parameters) > RACK_PARAMETER_CAPACITY
+                or any(type(value) not in (int, float) or not -MAX_FLOAT32 <= value <= MAX_FLOAT32 for value in parameters)):
             return ""
-        values.extend((kind, source, int(bypass), parameter))
-    if any(type(route) is not int or route not in range(18) for route in routes):
+        values.extend((kind, sources, int(bypass), len(parameters), *parameters))
+    if any(type(route) is not int or not 0 <= route <= RACK_DISCONNECTED for route in routes):
         return ""
     return " ".join(map(str, values + routes))
 
 
 def port_profile(device):
-    configuration = read_json("audio-config.json")
+    configuration = read_json(AUDIO_CONFIG)
     if configuration is None:
         return {}
     profile = (configuration.get("portProfiles") or {}).get(device["id"], {})
     lines = []
     for direction in ("capture", "playback"):
         for channel, port in profile.get(direction, {}).items():
-            if channel in ("1", "2", "3", "4", "5", "6", "7", "8") and isinstance(port, str) and not any(
+            if channel in MIXER_CHANNEL_IDS and isinstance(port, str) and not any(
                 ord(character) < 32 for character in port
             ):
                 lines.append(f"{direction} {channel} {json.dumps(port, ensure_ascii=False)}")
     patchbays = (configuration.get("patchbays") or {}).get(device["id"], {})
     routes = patchbays.get("mixer", {}).get("outputSources", {})
     mixer = [f"{output} {source}" for output, source in routes.items()
-             if output in ("1", "2", "3", "4", "5", "6", "7", "8") and type(source) is int and 0 <= source <= 8]
+             if output in MIXER_CHANNEL_IDS and type(source) is int and 0 <= source <= CHANNEL_CAPACITY]
     selections = patchbays.get("effects", {}).get("outputEffects", {})
     effects = [f"{output} {effect}" for output, effect in selections.items()
-               if output in ("1", "2", "3", "4", "5", "6", "7", "8") and type(effect) is int and effect in (0, 1)]
+               if output in MIXER_CHANNEL_IDS and type(effect) is int and effect in (0, 1)]
     drive = [f"{output} {value}" for output, value in patchbays.get("effects", {}).get("outputDrive", {}).items()
-             if output in ("1", "2", "3", "4", "5", "6", "7", "8") and type(value) in (int, float) and 0 <= value <= 10]
+             if output in MIXER_CHANNEL_IDS and type(value) in (int, float) and 0 <= value <= LEGACY_MAX_DRIVE]
     return {"KLANGKERN_PORT_PROFILE": "\n".join(lines), "KLANGKERN_MIXER_PATCH": "\n".join(mixer),
             "KLANGKERN_EFFECTS_PATCH": "\n".join(effects), "KLANGKERN_EFFECT_DRIVE": "\n".join(drive),
-            "KLANGKERN_EFFECT_RACK": effect_rack_settings(patchbays.get("effectRack"))}
+            "KLANGKERN_EFFECT_RACK_PLUGINS": effect_rack_settings(patchbays.get("effectRack"))}
 
 
 def write_settings(filename, contents):

@@ -85,6 +85,8 @@ internal sealed class AudioSettings(string directory)
                 return Results.Problem("The audio device is changing. Try again.", statusCode: 409);
 
             var channels = status.Value.GetProperty("channels");
+            if (id < 1 || id > channels.GetArrayLength())
+                return Results.BadRequest();
             if (!channels[id - 1].TryGetProperty(command, out var previous))
                 return Results.Problem("This engine does not support the requested route.", statusCode: 409);
             var patchCommand = command is "source" or "effect" or "effectDrive";

@@ -8,7 +8,6 @@ namespace Klangkern.Api.Endpoints;
 internal static class MixerEndpoints
 {
     private const int FirstChannel = 1;
-    private const int ChannelCount = 8;
     private const int DisconnectedSource = 0;
     private const float MinimumGain = 0f;
     private const float MaximumGain = 2f;
@@ -33,39 +32,39 @@ internal static class MixerEndpoints
 
         var channels = app.MapGroup("/api/channels/{id:int}");
         channels.MapPut("/gain", (int id, Gain body) =>
-            IsChannel(id) && float.IsFinite(body.Value) && body.Value is >= MinimumGain and <= MaximumGain
+            HasChannelId(id) && float.IsFinite(body.Value) && body.Value is >= MinimumGain and <= MaximumGain
                 ? SendAsync(engine, $"gain {id} {body.Value.ToString(CultureInfo.InvariantCulture)}")
                 : Task.FromResult(Results.BadRequest()));
 
         channels.MapPut("/volume", (int id, Volume body) =>
-            IsChannel(id) && float.IsFinite(body.Value) && body.Value is >= MinimumVolume and <= MaximumVolume
+            HasChannelId(id) && float.IsFinite(body.Value) && body.Value is >= MinimumVolume and <= MaximumVolume
                 ? SendAsync(engine, $"volume {id} {body.Value.ToString(CultureInfo.InvariantCulture)}")
                 : Task.FromResult(Results.BadRequest()));
 
         channels.MapPut("/mute", (int id, Mute body) =>
-            IsChannel(id)
+            HasChannelId(id)
                 ? SendAsync(engine, $"mute {id} {(body.Value ? 1 : 0)}")
                 : Task.FromResult(Results.BadRequest()));
 
         channels.MapPut("/solo", (int id, Solo body) =>
-            IsChannel(id) && body.Value is bool value
+            HasChannelId(id) && body.Value is bool value
                 ? SendAsync(engine, $"solo {id} {(value ? 1 : 0)}")
                 : Task.FromResult(Results.BadRequest()));
 
         channels.MapPut("/source", (int id, Source body, CancellationToken token) =>
             SetSourceAsync(audioSettings, engine, id, body, token));
         channels.MapPut("/effect", (int id, Effect body, CancellationToken token) =>
-            IsChannel(id) && body.Value is 0 or 1
+            HasChannelId(id) && body.Value is 0 or 1
                 ? audioSettings.SaveRouteAsync(engine, id, "effect",
                     body.Value.Value.ToString(CultureInfo.InvariantCulture), token)
                 : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/effectDrive", (int id, EffectDrive body, CancellationToken token) =>
-            IsChannel(id) && body.Value is >= 0 and <= 10
+            HasChannelId(id) && body.Value is >= 0 and <= 10
                 ? audioSettings.SaveRouteAsync(engine, id, "effectDrive",
                     body.Value.Value.ToString(CultureInfo.InvariantCulture), token)
                 : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/physicalConnected", (int id, PhysicalConnection body, CancellationToken token) =>
-            IsChannel(id) && body.Value is bool connected
+            HasChannelId(id) && body.Value is bool connected
                 ? SendRouteAsync(engine, $"physical {id} {(connected ? 1 : 0)}", token)
                 : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/capturePort", (int id, HardwarePort body, CancellationToken token) =>
@@ -76,22 +75,20 @@ internal static class MixerEndpoints
         foreach (var band in EqBands)
         {
             channels.MapPut($"/{band}", (int id, Eq body) =>
-                IsChannel(id) && body.Value is >= MinimumEqDb and <= MaximumEqDb
+                HasChannelId(id) && body.Value is >= MinimumEqDb and <= MaximumEqDb
                     ? SendAsync(engine, $"{band} {id} {body.Value.Value.ToString(CultureInfo.InvariantCulture)}")
                     : Task.FromResult(Results.BadRequest()));
         }
     }
 
-    private static bool IsChannel(int id) => id is >= FirstChannel and <= ChannelCount;
+    private static bool HasChannelId(int id) => id >= FirstChannel;
 
     private static async Task<IResult> SendAsync(EngineClient engine, string command) =>
-        await engine.SendAsync(command, CancellationToken.None) is JsonElement result
-            ? Results.Json(result)
-            : EngineUnavailable();
+        RouteResult(await engine.SendAsync(command, CancellationToken.None));
 
     private static Task<IResult> SetSourceAsync(
         AudioSettings audioSettings, EngineClient engine, int id, Source body, CancellationToken token) =>
-        IsChannel(id) && body.Value is int source && source is >= DisconnectedSource and <= ChannelCount
+        HasChannelId(id) && body.Value is int source && source >= DisconnectedSource
             ? audioSettings.SaveRouteAsync(engine, id, "source", source.ToString(CultureInfo.InvariantCulture), token)
             : Task.FromResult(Results.BadRequest());
 
@@ -99,7 +96,7 @@ internal static class MixerEndpoints
         AudioSettings audioSettings, EngineClient engine, int id, string command, HardwarePort body, CancellationToken token)
     {
         const int maximumPortNameBytes = 512;
-        if (!IsChannel(id) || body.Value is not string port || port.Any(char.IsControl)
+        if (!HasChannelId(id) || body.Value is not string port || port.Any(char.IsControl)
             || System.Text.Encoding.UTF8.GetByteCount(port) > maximumPortNameBytes)
             return Task.FromResult(Results.BadRequest());
 
@@ -116,7 +113,10 @@ internal static class MixerEndpoints
 
         if (result.Value.TryGetProperty("reason", out var reason))
         {
-            var message = reason.GetString() switch
+            var code = reason.GetString();
+            if (code == "channel_unavailable")
+                return Results.Problem("This channel is unavailable on the active audio device.", statusCode: 400);
+            var message = code switch
             {
                 OutputActiveReason => "Mute this output before changing its routing.",
                 "mute_pending" => "The output is still ramping to silence. Try again.",
@@ -125,7 +125,7 @@ internal static class MixerEndpoints
                 "hardware_settings_write_failed" => "Could not save the hardware port selection on the Pi.",
                 "capture_in_use" => "Mute all outputs fed by this input before changing its hardware port.",
                 "jack_connection_failed" => "JACK could not change the connection.",
-                "invalid_rack" => "Use existing jacks and avoid feedback loops.",
+                "invalid_rack" => "Check plugin parameters, use existing jacks and avoid feedback loops.",
                 "stale_rack" => "The rack changed. Try again with the latest settings.",
                 _ => null
             };

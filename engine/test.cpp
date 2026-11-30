@@ -10,21 +10,31 @@ void test_effect_rack()
     using namespace effect_rack;
     const std::string unused = " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0";
     const std::string routes = " 10 10 17 0 0 0 0 0";
-    std::istringstream settings("1 3 0 3 2 9 0 2.5" + unused + routes);
+    std::istringstream settings("1 5 0 1 3 2 256 0 1 .5" + unused + routes);
     Rack rack;
     assert(rack.read(settings));
-    Chain chain;
-    assert(rack.resolve(rack.routes[0], chain));
-    assert(chain.input == 3 && chain.size == 2 && chain.slots[0] == 1 && chain.slots[1] == 0);
+    Plan plan;
+    assert(rack.resolve(rack.routes[0], plan));
+    assert(plan.inputs == (source_bit(1) | source_bit(3))
+        && plan.size == 2 && plan.slots[0] == 0 && plan.slots[1] == 1);
     assert(rack.routes[1] == rack.routes[0] && rack.routes[2] == disconnected);
-    const float saturated = apply(saturation, .25f, 1.f, 3.f);
-    assert(apply(trim, saturated, 1.f, 2.5f) == saturated * .5f);
-    assert(apply(trim, saturated, 0.f, 2.5f) == saturated);
+    const auto& saturation = internal_plugins::plugins[1];
+    const auto& trim = internal_plugins::plugins[2];
+    const float saturated = saturation.process(.25f, 1.f, {3.f});
+    assert(trim.process(saturated, 1.f, {.5f}) == saturated * .5f);
+    assert(trim.process(saturated, 0.f, {.5f}) == saturated);
+    const float mixed = render(rack, plan, rack.routes[0],
+        [](unsigned input) { return input == 0 ? .125f : .25f; },
+        [&](unsigned slot, float sum) {
+            const auto& effect = rack.slots[slot];
+            return internal_plugins::plugins[effect.kind].process(sum, 1.f, effect.parameters);
+        });
+    assert(mixed == saturation.process(.375f, 1.f, {3.f}) * .5f);
 
     Rack next = rack;
     next.slots[0].bypass = 1;
     assert(rack.same_path(next, 0));
-    next.slots[0].source = 4;
+    next.slots[0].sources &= ~source_bit(1);
     assert(!rack.same_path(next, 0) && rack.same_path(next, 2));
     Exchange exchange;
     unsigned version = 0;
@@ -32,10 +42,14 @@ void test_effect_rack()
     exchange.read(rack, version);
     assert(version == published && rack.same_path(next, 0) && rack.slots[0].bypass);
 
-    std::istringstream cycle("1 10 0 3 2 9 0 2.5" + unused + routes);
+    std::istringstream cycle("1 517 0 1 3 2 256 0 1 .5" + unused + routes);
     assert(!next.read(cycle));
-    std::istringstream missing("1 11 0 3 2 9 0 2.5" + unused + routes);
+    std::istringstream missing("1 1024 0 1 3 2 256 0 1 .5" + unused + routes);
     assert(!next.read(missing));
+    std::istringstream outside_range("1 5 0 1 3 2 256 0 1 2.1" + unused + routes);
+    assert(!next.read(outside_range));
+    std::istringstream wrong_count("1 5 0 0 2 256 0 1 .5" + unused + routes);
+    assert(!next.read(wrong_count));
 }
 float test_tone_energy(float frequency, ThreeBandEqualizer::Gains gains)
 {

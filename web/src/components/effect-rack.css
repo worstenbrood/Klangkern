@@ -1,5 +1,6 @@
 .rack-add { display: flex; align-items: center; gap: .65rem; margin-bottom: .4rem; }
-.effects-rack > .effect-unit:has(.rack-parameter) { grid-template-columns: minmax(0, 1fr) repeat(3, auto); }
+.effects-rack > .effect-unit:has(.rack-parameters) { grid-template-columns: minmax(0, 1fr) minmax(0, auto) repeat(2, auto); }
+.rack-parameters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .rack-add select, .rack-io-row select {
   color: inherit;
   background: #17191d;
@@ -35,5 +36,5 @@
 .rack-cable:focus-within .rack-cable-line,
 .rack-cable[data-selected="true"] .rack-cable-line { stroke: #ffe2bd; stroke-width: 4; opacity: 1; }
 @media (max-width: 520px) {
-  .effects-rack > .effect-unit:has(.rack-parameter) { grid-template-columns: 1fr 1fr; }
+  .effects-rack > .effect-unit:has(.rack-parameters) { grid-template-columns: 1fr 1fr; }
 }

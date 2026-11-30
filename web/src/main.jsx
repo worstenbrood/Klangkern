@@ -223,9 +223,9 @@ function App() {
           <PatchToggle shown={showEffectsPatch} backLabel="Back to effects rack"
             onToggle={() => setShowEffectsPatch(current => !current)} />
         </div>
-        {activeTab === 'Effects' && channels && (data.effectRack ? (
+        {activeTab === 'Effects' && channels && (data.effectRack && data.effectPlugins ? (
           <>
-            <EffectRackPanel key={data.deviceProfile} rack={data.effectRack} patch={showEffectsPatch}
+            <EffectRackPanel key={data.deviceProfile} rack={data.effectRack} plugins={data.effectPlugins} patch={showEffectsPatch}
               inputs={inputs} outputs={outputs} change={change} save={saveRack} busy={rackBusy} />
             {!showEffectsPatch && outputs.some(output => output.effect === 1) && (
               <details><summary>Mixer output effects</summary><EffectsRack outputs={outputs} change={change} /></details>

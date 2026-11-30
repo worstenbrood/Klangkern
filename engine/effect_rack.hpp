@@ -1,6 +1,6 @@
 #pragma once
 
-#include "effects.hpp"
+#include "internal_plugins.hpp"
 #include <array>
 #include <atomic>
 #include <istream>
@@ -10,15 +10,19 @@
 namespace effect_rack {
 constexpr unsigned count = 8;
 constexpr unsigned disconnected = 2 * count + 1;
-enum Kind : unsigned { empty, saturation, trim };
+constexpr unsigned source_mask = (1u << (2 * count)) - 1;
+constexpr unsigned source_bit(unsigned source) noexcept {
+    return source > 0 && source < disconnected ? 1u << (source - 1) : 0;
+}
+constexpr unsigned empty = 0;
 
 struct Slot {
-    unsigned kind{}, source{}, bypass{};
-    float parameter{};
+    unsigned kind{}, sources{}, bypass{};
+    internal_plugins::Values parameters{};
 };
 
-struct Chain {
-    unsigned input{};
+struct Plan {
+    unsigned inputs{}, visited{};
     std::array<unsigned, count> slots{};
     unsigned size{};
 };
@@ -31,28 +35,44 @@ struct Rack {
         return source <= count || (source < disconnected && slots[source - count - 1].kind != empty);
     }
 
-    bool resolve(unsigned source, Chain& chain) const noexcept {
-        while (source > count) {
-            if (!valid_source(source) || chain.size == count)
-                return false;
-            const unsigned slot = source - count - 1;
-            chain.slots[chain.size++] = slot;
-            source = slots[slot].source;
+    bool resolve(unsigned source, Plan& plan, unsigned ancestors = 0) const noexcept {
+        if (!valid_source(source))
+            return false;
+        const unsigned bit = source_bit(source);
+        if (source <= count) {
+            plan.inputs |= bit;
+            return true;
         }
-        chain.input = source;
+        if (ancestors & bit)
+            return false;
+        if (plan.visited & bit)
+            return true;
+        const unsigned slot = source - count - 1;
+        for (unsigned upstream = slots[slot].sources; upstream; upstream &= upstream - 1)
+            if (!resolve(__builtin_ctz(upstream) + 1, plan, ancestors | bit))
+                return false;
+        plan.slots[plan.size++] = slot;
+        plan.visited |= bit;
         return true;
     }
 
     bool read(std::istream& stream) {
-        for (auto& slot : slots)
-            if (!(stream >> slot.kind >> slot.source >> slot.bypass >> slot.parameter)
-                || slot.kind > trim || slot.bypass > 1 || !std::isfinite(slot.parameter)
-                || slot.parameter < 0.f || slot.parameter > max_saturation_drive
-                || (slot.kind == empty && slot.source != 0))
+        for (auto& slot : slots) {
+            unsigned parameter_count;
+            if (!(stream >> slot.kind >> slot.sources >> slot.bypass >> parameter_count)
+                || slot.kind >= internal_plugins::plugins.size() || slot.bypass > 1
+                || slot.sources > source_mask || (slot.kind == empty && slot.sources != 0))
                 return false;
-        for (const auto& slot : slots) {
-            Chain chain;
-            if (!resolve(slot.source, chain))
+            const auto& plugin = internal_plugins::plugins[slot.kind];
+            if (parameter_count != plugin.parameter_count)
+                return false;
+            for (unsigned i = 0; i < parameter_count; ++i)
+                if (!(stream >> slot.parameters[i]) || !plugin.parameters[i].accepts(slot.parameters[i]))
+                    return false;
+        }
+        Plan plan;
+        for (unsigned i = 0; i < count; ++i) {
+            if (slots[i].kind != empty && !resolve(count + i + 1, plan))
                 return false;
         }
         for (auto& route : routes)
@@ -65,13 +85,14 @@ struct Rack {
     bool same_path(const Rack& other, unsigned output) const noexcept {
         if (routes[output] != other.routes[output])
             return false;
-        unsigned source = routes[output];
-        while (source > count && source < disconnected) {
-            const auto& a = slots[source - count - 1];
-            const auto& b = other.slots[source - count - 1];
-            if (a.kind != b.kind || a.source != b.source)
+        if (routes[output] <= count || routes[output] == disconnected)
+            return true;
+        Plan plan;
+        resolve(routes[output], plan);
+        for (unsigned i = 0; i < plan.size; ++i) {
+            const auto index = plan.slots[i];
+            if (slots[index].kind != other.slots[index].kind || slots[index].sources != other.slots[index].sources)
                 return false;
-            source = a.source;
         }
         return true;
     }
@@ -81,9 +102,14 @@ struct Rack {
         for (unsigned i = 0; i < count; ++i) {
             const auto& slot = slots[i];
             if (i) json << ',';
-            json << "{\"kind\":" << slot.kind << ",\"source\":" << slot.source
+            json << "{\"kind\":" << slot.kind << ",\"sources\":" << slot.sources
                  << ",\"bypass\":" << (slot.bypass ? "true" : "false")
-                 << ",\"parameter\":" << slot.parameter << '}';
+                 << ",\"parameters\":[";
+            for (unsigned parameter = 0; parameter < internal_plugins::plugins[slot.kind].parameter_count; ++parameter) {
+                if (parameter) json << ',';
+                json << slot.parameters[parameter];
+            }
+            json << "]}";
         }
         json << "],\"routes\":[";
         for (unsigned i = 0; i < count; ++i) {
@@ -94,12 +120,32 @@ struct Rack {
     }
 };
 
+template<class ReadInput, class ProcessEffect>
+float render(const Rack& rack, const Plan& plan, unsigned route,
+    ReadInput read_input, ProcessEffect process_effect) noexcept
+{
+    std::array<float, 2 * count> samples{};
+    for (unsigned inputs = plan.inputs; inputs; inputs &= inputs - 1) {
+        const unsigned input = __builtin_ctz(inputs);
+        samples[input] = read_input(input);
+    }
+    for (unsigned i = 0; i < plan.size; ++i) {
+        const unsigned slot = plan.slots[i];
+        float sum = 0.f;
+        for (unsigned upstream = rack.slots[slot].sources; upstream; upstream &= upstream - 1)
+            sum += samples[__builtin_ctz(upstream)];
+        const float sample = process_effect(slot, std::isfinite(sum) ? sum : 0.f);
+        samples[count + slot] = std::isfinite(sample) ? sample : 0.f;
+    }
+    return samples[route - 1];
+}
+
 // The control thread publishes one snapshot. Audio keeps its previous block's
 // snapshot if a write overlaps the read, without spinning or waiting.
 class Exchange {
     struct AtomicSlot {
-        std::atomic<unsigned> kind{}, source{}, bypass{};
-        std::atomic<float> parameter{};
+        std::atomic<unsigned> kind{}, sources{}, bypass{};
+        std::array<std::atomic<float>, internal_plugins::max_parameters> parameters{};
     };
     std::array<AtomicSlot, count> slots{};
     std::array<std::atomic<unsigned>, count> routes{};
@@ -109,34 +155,33 @@ public:
         ++sequence;
         for (unsigned i = 0; i < count; ++i) {
             slots[i].kind = rack.slots[i].kind;
-            slots[i].source = rack.slots[i].source;
+            slots[i].sources = rack.slots[i].sources;
             slots[i].bypass = rack.slots[i].bypass;
-            slots[i].parameter = rack.slots[i].parameter;
+            for (unsigned parameter = 0; parameter < internal_plugins::max_parameters; ++parameter)
+                slots[i].parameters[parameter] = rack.slots[i].parameters[parameter];
             routes[i] = rack.routes[i];
         }
         return ++sequence;
     }
 
-    void read(Rack& rack, unsigned& version) const noexcept {
+    bool read(Rack& rack, unsigned& version) const noexcept {
         const unsigned before = sequence.load();
         if (before == version || before % 2)
-            return;
+            return false;
         Rack snapshot;
         for (unsigned i = 0; i < count; ++i) {
-            snapshot.slots[i] = {slots[i].kind.load(), slots[i].source.load(),
-                slots[i].bypass.load(), slots[i].parameter.load()};
+            snapshot.slots[i] = {slots[i].kind.load(), slots[i].sources.load(),
+                slots[i].bypass.load(), {}};
+            for (unsigned parameter = 0; parameter < internal_plugins::max_parameters; ++parameter)
+                snapshot.slots[i].parameters[parameter] = slots[i].parameters[parameter].load();
             snapshot.routes[i] = routes[i].load();
         }
-        if (sequence.load() == before) {
-            rack = snapshot;
-            version = before;
-        }
+        if (sequence.load() != before)
+            return false;
+        rack = snapshot;
+        version = before;
+        return true;
     }
 };
 
-inline float apply(unsigned kind, float sample, float mix, float parameter) noexcept {
-    if (kind == trim)
-        return sample * (1.f + mix * (parameter / 5.f - 1.f));
-    return apply_saturation(sample, 1.f, mix, parameter);
-}
 }

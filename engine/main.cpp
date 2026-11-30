@@ -21,8 +21,7 @@
 
 namespace {
 
-constexpr unsigned channel_count = 8;
-static_assert(channel_count == effect_rack::count);
+constexpr unsigned channel_count = effect_rack::count;
 constexpr int first_channel = 1;
 constexpr int disconnected_source = 0;
 constexpr float minimum_gain = 0.f;
@@ -65,8 +64,10 @@ std::array<float, channel_count> applied_drive{};
 std::array<unsigned, channel_count> previous_sources{};
 std::array<ThreeBandEqualizer, channel_count> equalizers{};
 effect_rack::Rack audio_rack;
+std::array<effect_rack::Plan, channel_count> rack_plans{};
 unsigned audio_rack_version{};
-std::array<float, effect_rack::count> rack_mix{}, rack_parameter{};
+std::array<float, effect_rack::count> rack_mix{};
+std::array<internal_plugins::Values, effect_rack::count> rack_parameters{};
 
 volatile std::sig_atomic_t running = 1;
 
@@ -92,14 +93,29 @@ int process(jack_nframes_t frame_count, void*)
     const unsigned solo = solo_mask.load(std::memory_order_relaxed);
     std::array<const float*, channel_count> input_buffers{};
     std::array<float, channel_count> input_gains{};
-    rack_exchange.read(audio_rack, audio_rack_version);
-    std::array<float, effect_rack::count> mix_step{}, parameter_step{}, mix_target{};
+    if (rack_exchange.read(audio_rack, audio_rack_version)) {
+        for (unsigned output = 0; output < channel_count; ++output) {
+            auto& plan = rack_plans[output];
+            plan = {};
+            const auto route = audio_rack.routes[output];
+            if (route && route != effect_rack::disconnected)
+                audio_rack.resolve(route, plan);
+        }
+    }
+    std::array<float, effect_rack::count> mix_step{}, mix_target{};
+    std::array<internal_plugins::Values, effect_rack::count> parameter_step{};
     for (unsigned i = 0; i < effect_rack::count; ++i) {
         const auto& slot = audio_rack.slots[i];
         mix_target[i] = slot.kind && !slot.bypass ? 1.f : 0.f;
         if (frame_count) {
             mix_step[i] = (mix_target[i] - rack_mix[i]) / frame_count;
-            parameter_step[i] = (slot.parameter - rack_parameter[i]) / frame_count;
+            const auto& plugin = internal_plugins::plugins[slot.kind];
+            for (unsigned parameter = 0; parameter < plugin.parameter_count; ++parameter) {
+                if (plugin.parameters[parameter].type == internal_plugins::Type::Float)
+                    parameter_step[i][parameter] = (slot.parameters[parameter] - rack_parameters[i][parameter]) / frame_count;
+                else
+                    rack_parameters[i][parameter] = slot.parameters[parameter];
+            }
         }
     }
 
@@ -121,20 +137,19 @@ int process(jack_nframes_t frame_count, void*)
     for (unsigned channel = 0; channel < channel_count; ++channel) {
         auto* output = static_cast<float*>(jack_port_get_buffer(outputs[channel], frame_count));
         const unsigned route = audio_rack.routes[channel];
-        effect_rack::Chain chain;
-        if (route != effect_rack::disconnected)
-            audio_rack.resolve(route, chain);
-        const unsigned source = route ? chain.input : sources[channel].load(std::memory_order_relaxed);
+        const auto& plan = rack_plans[channel];
+        const unsigned source = route ? 0 : sources[channel].load(std::memory_order_relaxed);
         const auto* input = source != disconnected_source ? input_buffers[source - first_channel] : nullptr;
         const unsigned mute_generation = mute_generations[channel].load(std::memory_order_acquire);
         const bool muted = mutes[channel].load(std::memory_order_acquire);
         const bool stale_path = static_cast<int>(audio_rack_version - topology_versions[channel].load()) < 0;
-        const bool silent = !input || stale_path || channel_is_silent(muted, solo, channel);
+        const bool silent = !(input || plan.inputs) || stale_path || channel_is_silent(muted, solo, channel);
         const float target = silent ? 0.f
             : (route ? 1.f : input_gains[source - first_channel]) * volumes[channel].load(std::memory_order_relaxed);
 
         // A newly patched source must start its ramp at zero.
-        const bool source_changed = source != previous_sources[channel];
+        const unsigned path = route ? effect_rack::disconnected + route : source;
+        const bool source_changed = path != previous_sources[channel];
         float level = source_changed ? 0.f : levels[channel];
         const float step = frame_count ? (target - level) / frame_count : 0.f;
         float peak = 0.f;
@@ -156,21 +171,20 @@ int process(jack_nframes_t frame_count, void*)
             effect_mix += effect_step;
             drive += drive_step;
             float sample = 0.f;
-            if (input) {
-                if (route) {
-                    sample = process_sample(input[frame], input_gain, false);
-                    for (unsigned i = chain.size; i > 0; --i) {
-                        const unsigned slot = chain.slots[i - 1];
-                        sample = effect_rack::apply(audio_rack.slots[slot].kind, sample,
-                            rack_mix[slot] + mix_step[slot] * (frame + 1),
-                            rack_parameter[slot] + parameter_step[slot] * (frame + 1));
-                        if (!std::isfinite(sample)) sample = 0.f;
-                    }
-                    sample = equalizer.process(sample);
-                } else {
-                    sample = apply_saturation(equalizer.process(process_sample(input[frame], 1.f, false)),
-                        input_gain, effect_mix, drive);
-                }
+            if (plan.inputs) {
+                sample = effect_rack::render(audio_rack, plan, route,
+                    [&](unsigned index) { return process_sample(input_buffers[index][frame], input_gains[index], false); },
+                    [&](unsigned slot, float sum) {
+                        const auto& plugin = internal_plugins::plugins[audio_rack.slots[slot].kind];
+                        internal_plugins::Values values{};
+                        for (unsigned i = 0; i < plugin.parameter_count; ++i)
+                            values[i] = rack_parameters[slot][i] + parameter_step[slot][i] * (frame + 1);
+                        return plugin.process(sum, rack_mix[slot] + mix_step[slot] * (frame + 1), values);
+                    });
+                sample = equalizer.process(sample);
+            } else if (input) {
+                sample = apply_saturation(equalizer.process(process_sample(input[frame], 1.f, false)),
+                    input_gain, effect_mix, drive);
             }
             output[frame] = process_sample(sample, level, false);
             peak = std::fmax(peak, std::fabs(output[frame]));
@@ -180,7 +194,7 @@ int process(jack_nframes_t frame_count, void*)
         levels[channel] = target;
         saturation_mix[channel] = effect_target;
         applied_drive[channel] = drive_target;
-        previous_sources[channel] = source;
+        previous_sources[channel] = path;
         output_peaks[channel].store(peak, std::memory_order_relaxed);
         // A hardware connection must wait until the mute ramp has completed.
         if (muted)
@@ -189,7 +203,7 @@ int process(jack_nframes_t frame_count, void*)
 
     rack_mix = mix_target;
     for (unsigned i = 0; i < effect_rack::count; ++i)
-        rack_parameter[i] = audio_rack.slots[i].parameter;
+        rack_parameters[i] = audio_rack.slots[i].parameters;
     return 0;
 }
 
@@ -336,6 +350,13 @@ std::string status_json(jack_client_t* client)
 
     json << "],\"effectRack\":";
     rack.write(json, rack_revision);
+    json << ",\"effectPlugins\":";
+    static const std::string plugin_catalog = [] {
+        std::ostringstream catalog;
+        internal_plugins::write_catalog(catalog);
+        return catalog.str();
+    }();
+    json << plugin_catalog;
     json << '}';
     return json.str();
 }
@@ -350,6 +371,7 @@ std::string handle_command(const std::string& line, jack_client_t* client)
 {
     constexpr auto success = "{\"ok\":true}";
     constexpr auto invalid = "{\"ok\":false}";
+    constexpr auto unavailable = "{\"ok\":false,\"reason\":\"channel_unavailable\"}";
 
     std::istringstream command(line);
     std::string operation, extra;
@@ -358,7 +380,7 @@ std::string handle_command(const std::string& line, jack_client_t* client)
     if (operation == "status")
         return (command >> extra) ? invalid : status_json(client);
 
-    if (operation == "rack") {
+    if (operation == "rackPlugins") {
         unsigned revision;
         effect_rack::Rack next;
         if (!(command >> revision) || !next.read(command))
@@ -380,8 +402,12 @@ std::string handle_command(const std::string& line, jack_client_t* client)
     }
 
     int id;
-    if (!(command >> id) || id < first_channel || id > static_cast<int>(channel_count))
+    if (!(command >> id))
         return invalid;
+    const bool input_control = operation == "gain" || operation == "capturePort";
+    if (id < first_channel || id > static_cast<int>(channel_count)
+        || !hardware_ports::has_channel(client, input_control ? JackPortIsOutput : JackPortIsInput, id))
+        return unavailable;
 
     const auto channel = static_cast<unsigned>(id - first_channel);
     if (operation == "capturePort" || operation == "playbackPort") {
@@ -390,10 +416,10 @@ std::string handle_command(const std::string& line, jack_client_t* client)
             for (unsigned output = 0; output < channel_count; ++output) {
                 if ([&] {
                     const auto route = rack.routes[output];
-                    effect_rack::Chain chain;
+                    effect_rack::Plan plan;
                     if (route == effect_rack::disconnected) return false;
                     if (route == 0) return sources[output].load() == channel + first_channel;
-                    return rack.resolve(route, chain) && chain.input == channel + first_channel;
+                    return rack.resolve(route, plan) && (plan.inputs & effect_rack::source_bit(channel + first_channel));
                 }() && !output_is_settled_muted(output))
                     return "{\"ok\":false,\"reason\":\"capture_in_use\"}";
             }
@@ -412,9 +438,11 @@ std::string handle_command(const std::string& line, jack_client_t* client)
     }
     if (operation == "source") {
         int source;
-        if (!(command >> source) || (command >> extra) || source < disconnected_source
-            || source > static_cast<int>(channel_count))
+        if (!(command >> source) || (command >> extra))
             return invalid;
+        if (source < disconnected_source || source > static_cast<int>(channel_count)
+            || (source != disconnected_source && !hardware_ports::has_channel(client, JackPortIsOutput, source)))
+            return unavailable;
         if (!mutes[channel].load())
             return "{\"ok\":false,\"reason\":\"output_active\"}";
 
@@ -559,7 +587,7 @@ int main(int argc, char** argv)
             applied_drive[channel] = drive;
         }
     });
-    if (const auto* saved_rack = std::getenv("KLANGKERN_EFFECT_RACK")) {
+    if (const auto* saved_rack = std::getenv("KLANGKERN_EFFECT_RACK_PLUGINS")) {
         std::istringstream settings(saved_rack);
         effect_rack::Rack restored;
         if (restored.read(settings)) {

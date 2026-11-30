@@ -16,6 +16,16 @@ inline bool matches(jack_client_t* client, const std::string& name, unsigned dir
         && std::string(jack_port_type(port)) == JACK_DEFAULT_AUDIO_TYPE;
 }
 
+inline bool has_channel(jack_client_t* client, unsigned direction, unsigned id)
+{
+    const auto** ports = jack_get_ports(client, nullptr, JACK_DEFAULT_AUDIO_TYPE, direction | JackPortIsPhysical);
+    unsigned count = 0;
+    while (ports && count < id && ports[count])
+        ++count;
+    jack_free(ports);
+    return count == id;
+}
+
 inline void write_name(std::ostream& json, const std::string& name)
 {
     constexpr char hex[] = "0123456789abcdef";

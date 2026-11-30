@@ -85,21 +85,35 @@ internal sealed class AudioSettings(string directory)
                 return Results.Problem("The audio device is changing. Try again.", statusCode: 409);
 
             var channels = status.Value.GetProperty("channels");
-            var previous = channels[id - 1].GetProperty(command);
-            var prior = command == "source" ? previous.GetRawText() : previous.GetString() ?? "";
+            if (!channels[id - 1].TryGetProperty(command, out var previous))
+                return Results.Problem("This engine does not support the requested route.", statusCode: 409);
+            var patchCommand = command is "source" or "effect" or "effectDrive";
+            var prior = patchCommand ? previous.GetRawText() : previous.GetString() ?? "";
             var result = await engine.SendAsync($"{command} {id} {value}", CancellationToken.None);
             if (result is null || !result.Value.TryGetProperty("ok", out var accepted) || accepted.ValueKind != JsonValueKind.True)
                 return MixerEndpoints.RouteResult(result);
 
-            if (command == "source")
+            if (patchCommand)
             {
                 var patchbays = configuration.Patchbays ?? new();
                 if (!patchbays.TryGetValue(active, out var devicePatchbays))
                     patchbays[active] = devicePatchbays = new();
-                var outputSources = channels.EnumerateArray().ToDictionary(
-                    channel => channel.GetProperty("id").GetInt32(), channel => channel.GetProperty("source").GetInt32());
-                outputSources[id] = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
-                devicePatchbays["mixer"] = JsonSerializer.SerializeToElement(new MixerPatchbay(outputSources), JsonOptions);
+                var routing = channels.EnumerateArray().ToDictionary(
+                    channel => channel.GetProperty("id").GetInt32(), channel => channel.GetProperty(command));
+                using var numericValue = JsonDocument.Parse(value);
+                routing[id] = numericValue.RootElement;
+                if (command == "source")
+                    devicePatchbays["mixer"] = JsonSerializer.SerializeToElement(new MixerPatchbay(routing), JsonOptions);
+                else
+                {
+                    var effectSettings = devicePatchbays.TryGetValue("effects", out var existing)
+                        && existing.ValueKind == JsonValueKind.Object
+                        ? existing.EnumerateObject().ToDictionary(property => property.Name, property => property.Value)
+                        : new Dictionary<string, JsonElement>();
+                    effectSettings[command == "effect" ? "outputEffects" : "outputDrive"] =
+                        JsonSerializer.SerializeToElement(routing, JsonOptions);
+                    devicePatchbays["effects"] = JsonSerializer.SerializeToElement(effectSettings, JsonOptions);
+                }
                 configuration = configuration with { Patchbays = patchbays };
             }
             else
@@ -228,5 +242,5 @@ internal sealed class AudioSettings(string directory)
     private sealed record AudioConfiguration(AudioDevice? Device, Dictionary<string, PortProfile> PortProfiles,
         Dictionary<string, Dictionary<string, JsonElement>>? Patchbays = null);
     private sealed record PortProfile(Dictionary<int, string> Capture, Dictionary<int, string> Playback);
-    private sealed record MixerPatchbay(Dictionary<int, int> OutputSources);
+    private sealed record MixerPatchbay(Dictionary<int, JsonElement> OutputSources);
 }

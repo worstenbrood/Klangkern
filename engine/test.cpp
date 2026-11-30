@@ -1,4 +1,5 @@
 #include "dsp.hpp"
+#include "effects.hpp"
 #include "equalizer.hpp"
 #include <cassert>
 float test_tone_energy(float frequency, ThreeBandEqualizer::Gains gains)
@@ -23,6 +24,9 @@ float test_tone_energy(float frequency, ThreeBandEqualizer::Gains gains)
 }
 
 int main() {
+    assert(apply_saturation(.25f, 1.f, 0.f) == .25f);
+    assert(apply_saturation(.25f, 1.f, 1.f) > .5f);
+    assert(apply_saturation(-.25f, 1.f, 1.f) == -apply_saturation(.25f, 1.f, 1.f));
     assert(process_sample(.5f, 2, false) == 1);
     assert(process_sample(-.5f, .5f, false) == -.25f);
     assert(process_sample(1, 2, true) == 0);

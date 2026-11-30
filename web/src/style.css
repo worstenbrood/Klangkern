@@ -87,3 +87,8 @@ footer { margin-top: 14px; }
 .audio-settings select { min-width: 0; max-width: 100%; padding: 6px; background: #16181b; color: inherit; }
 .settings-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .settings-actions button { padding-inline: 10px; }
+.effects-rack { display: grid; gap: var(--channel-gap); margin-top: 8px; }
+.effect-unit { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #474049; border-radius: 4px; background: #22252a; }
+.effect-unit h2 { margin: 0 0 4px; color: #e9a365; font-size: .9rem; }
+.effect-unit header span { color: #b9bdc5; font-size: .75rem; }
+.effect-bypass { min-width: 62px; }

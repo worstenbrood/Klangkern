@@ -51,6 +51,16 @@ internal static class MixerEndpoints
 
         channels.MapPut("/source", (int id, Source body, CancellationToken token) =>
             SetSourceAsync(audioSettings, engine, id, body, token));
+        channels.MapPut("/effect", (int id, Effect body, CancellationToken token) =>
+            IsChannel(id) && body.Value is 0 or 1
+                ? audioSettings.SaveRouteAsync(engine, id, "effect",
+                    body.Value.Value.ToString(CultureInfo.InvariantCulture), token)
+                : Task.FromResult(Results.BadRequest()));
+        channels.MapPut("/effectDrive", (int id, EffectDrive body, CancellationToken token) =>
+            IsChannel(id) && body.Value is >= 0 and <= 10
+                ? audioSettings.SaveRouteAsync(engine, id, "effectDrive",
+                    body.Value.Value.ToString(CultureInfo.InvariantCulture), token)
+                : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/physicalConnected", (int id, PhysicalConnection body, CancellationToken token) =>
             IsChannel(id) && body.Value is bool connected
                 ? SendRouteAsync(engine, $"physical {id} {(connected ? 1 : 0)}", token)
@@ -129,6 +139,8 @@ internal static class MixerEndpoints
     private sealed record Mute(bool Value);
     private sealed record Solo(bool? Value);
     private sealed record Source(int? Value);
+    private sealed record Effect(int? Value);
+    private sealed record EffectDrive(float? Value);
     private sealed record PhysicalConnection(bool? Value);
     private sealed record HardwarePort(string? Value);
     private sealed record Eq(float? Value);

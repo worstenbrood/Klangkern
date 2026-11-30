@@ -1,16 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CpuLoad } from './components/CpuLoad.jsx';
+import { EffectsRack } from './components/EffectsRack.jsx';
 import { AudioSettings } from './components/AudioSettings.jsx';
 import { GainKnob, RotaryKnob } from './components/GainKnob.jsx';
 import { LevelMeter } from './components/LevelMeter.jsx';
 import { Patchbay } from './components/Patchbay.jsx';
+import { PatchToggle } from './components/PatchToggle.jsx';
 import { VolumeFader } from './components/VolumeFader.jsx';
 import './style.css';
 
 const eqBands = ['High', 'Mid', 'Low'];
 const eqDragSensitivity = { normal: 0.05, fine: 0.01 };
-const tabs = ['Mixer', 'Settings'];
+const tabs = ['Mixer', 'Effects', 'Settings'];
 
 function audioStatus({ sampleRate, bufferSize, captureBits, playbackBits, xruns }) {
   const bits = captureBits && playbackBits && captureBits !== playbackBits
@@ -67,6 +69,7 @@ function App() {
   const [connectionStatus, setConnectionStatus] = useState('Connecting');
   const [pending, setPending] = useState({});
   const [showPatch, setShowPatch] = useState(false);
+  const [showEffectsPatch, setShowEffectsPatch] = useState(false);
   const [activeTab, setActiveTab] = useState('Mixer');
   const requests = React.useRef({});
 
@@ -121,7 +124,8 @@ function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ value: sent }),
         });
-        if (response.status === 409 && (key === 'source' || key === 'capturePort' || key === 'playbackPort')) {
+        if (response.status === 409 && (key === 'source' || key === 'effect' || key === 'effectDrive'
+          || key === 'capturePort' || key === 'playbackPort')) {
           const problem = await response.json();
           throw Error(problem.detail ?? 'Could not change output routing.');
         }
@@ -146,6 +150,8 @@ function App() {
     mute: pending[`${channel.id}/mute`] ?? channel.mute,
     solo: pending[`${channel.id}/solo`] ?? channel.solo,
     source: pending[`${channel.id}/source`] ?? channel.source,
+    effect: pending[`${channel.id}/effect`] ?? channel.effect,
+    effectDrive: pending[`${channel.id}/effectDrive`] ?? channel.effectDrive,
     capturePort: pending[`${channel.id}/capturePort`] ?? channel.capturePort,
     playbackPort: pending[`${channel.id}/playbackPort`] ?? channel.playbackPort,
     high: pending[`${channel.id}/high`] ?? channel.high,
@@ -190,19 +196,18 @@ function App() {
       <div id="panel-Settings" role="tabpanel" aria-labelledby="tab-Settings" hidden={activeTab !== 'Settings'}>
         {activeTab === 'Settings' && <AudioSettings />}
       </div>
+      <div id="panel-Effects" role="tabpanel" aria-labelledby="tab-Effects" hidden={activeTab !== 'Effects'}>
+        <div className="mixer-toolbar">
+          <PatchToggle shown={showEffectsPatch} backLabel="Back to effects rack"
+            onToggle={() => setShowEffectsPatch(current => !current)} />
+        </div>
+        {activeTab === 'Effects' && channels && (showEffectsPatch
+          ? <Patchbay effects inputs={inputs} outputs={outputs} change={change} />
+          : <EffectsRack outputs={outputs} change={change} />)}
+      </div>
       <div id="panel-Mixer" role="tabpanel" aria-labelledby="tab-Mixer" hidden={activeTab !== 'Mixer'}>
         <div className="mixer-toolbar">
-          <button type="button" className="mixer-button patch-toggle" data-active={showPatch}
-            aria-label={showPatch ? 'Back to mixer' : 'Open patchbay'}
-            title={showPatch ? 'Back to mixer' : 'Open patchbay'}
-            onClick={() => setShowPatch(current => !current)}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              {showPatch
-                ? <path d="M5 3v6m0 4v8m7-18v11m0 4v3m7-18v3m0 4v11M3 9h4v4H3zm7 5h4v4h-4zm7-8h4v4h-4z" />
-                : <path d="M5 3v2m4-2v2M4 5h6v3a3 3 0 0 1-3 3 3 3 0 0 1-3-3zm3 6v4a4 4 0 0 0 8 0v-2m-2 0h4V9h-4zm1-4V7m2 2V7" />}
-            </svg>
-          </button>
+          <PatchToggle shown={showPatch} onToggle={() => setShowPatch(current => !current)} />
         </div>
         {channels && (showPatch ? <Patchbay inputs={inputs} outputs={outputs} capturePorts={data.capturePorts}
           playbackPorts={data.playbackPorts} change={change} /> : (
@@ -220,7 +225,6 @@ function App() {
           </div>
         ))}
       </div>
-      <footer>Direct monitoring · plugins not yet enabled</footer>
     </main>
   );
 }

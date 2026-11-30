@@ -1,5 +1,6 @@
 #include "control_socket.hpp"
 #include "dsp.hpp"
+#include "effects.hpp"
 #include "equalizer.hpp"
 #include "hardware_ports.hpp"
 #include "hardware_port_settings.hpp"
@@ -41,6 +42,8 @@ static_assert(std::atomic<unsigned>::is_always_lock_free);
 std::array<jack_port_t*, channel_count> inputs{}, outputs{};
 std::array<std::atomic<float>, channel_count> gains{}, volumes{}, input_peaks{}, output_peaks{};
 std::array<std::atomic<unsigned>, channel_count> sources{};
+std::array<std::atomic<bool>, channel_count> saturation{};
+std::array<std::atomic<float>, channel_count> saturation_drive{};
 std::array<std::array<std::atomic<float>, ThreeBandEqualizer::band_count>, channel_count> eq_gains{};
 std::array<ThreeBandEqualizer::Gains, channel_count> eq_decibels{}; // Control thread only.
 std::array<std::atomic<bool>, channel_count> mutes{};
@@ -51,6 +54,8 @@ HardwarePortSettings<channel_count> hardware_settings; // Control thread only.
 
 // Only the audio callback uses these values to carry the ramp between blocks.
 std::array<float, channel_count> levels{};
+std::array<float, channel_count> saturation_mix{};
+std::array<float, channel_count> applied_drive{};
 std::array<unsigned, channel_count> previous_sources{};
 std::array<ThreeBandEqualizer, channel_count> equalizers{};
 
@@ -109,6 +114,13 @@ int process(jack_nframes_t frame_count, void*)
         float level = source_changed ? 0.f : levels[channel];
         const float step = frame_count ? (target - level) / frame_count : 0.f;
         float peak = 0.f;
+        const float input_gain = input ? input_gains[source - first_channel] : 0.f;
+        const float effect_target = saturation[channel].load(std::memory_order_relaxed) ? 1.f : 0.f;
+        float effect_mix = saturation_mix[channel];
+        const float effect_step = frame_count ? (effect_target - effect_mix) / frame_count : 0.f;
+        const float drive_target = saturation_drive[channel].load(std::memory_order_relaxed);
+        float drive = applied_drive[channel];
+        const float drive_step = frame_count ? (drive_target - drive) / frame_count : 0.f;
         auto& equalizer = equalizers[channel];
         ThreeBandEqualizer::Gains band_gains{};
         for (unsigned band = 0; band < eq_bands.size(); ++band)
@@ -117,12 +129,18 @@ int process(jack_nframes_t frame_count, void*)
 
         for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
             level += step;
-            output[frame] = input ? process_sample(equalizer.process(input[frame]), level, false) : 0.f;
+            effect_mix += effect_step;
+            drive += drive_step;
+            output[frame] = input
+                ? process_sample(apply_saturation(equalizer.process(input[frame]), input_gain, effect_mix, drive), level, false)
+                : 0.f;
             peak = std::fmax(peak, std::fabs(output[frame]));
         }
 
         equalizer.end_block();
         levels[channel] = target;
+        saturation_mix[channel] = effect_target;
+        applied_drive[channel] = drive_target;
         previous_sources[channel] = source;
         output_peaks[channel].store(peak, std::memory_order_relaxed);
         // A hardware connection must wait until the mute ramp has completed.
@@ -257,6 +275,8 @@ std::string status_json(jack_client_t* client)
              << ",\"mute\":" << (mutes[channel].load() ? "true" : "false")
              << ",\"solo\":" << ((solo & (1u << channel)) ? "true" : "false")
              << ",\"source\":" << sources[channel].load()
+             << ",\"effect\":" << (saturation[channel].load() ? 1 : 0)
+             << ",\"effectDrive\":" << saturation_drive[channel].load()
              << ",\"inputPeak\":" << input_peaks[channel].load()
              << ",\"peak\":" << output_peaks[channel].load();
         for (unsigned band = 0; band < eq_bands.size(); ++band)
@@ -367,6 +387,10 @@ std::string handle_command(const std::string& line, jack_client_t* client)
             mutes[channel].store(muted, std::memory_order_relaxed);
             mute_generations[channel].fetch_add(1, std::memory_order_release);
         }
+    } else if (operation == "effect" && (value == 0 || value == 1)) {
+        saturation[channel] = value == 1;
+    } else if (operation == "effectDrive" && value >= 0.f && value <= max_saturation_drive) {
+        saturation_drive[channel] = value;
     } else if (operation == "solo" && (value == 0 || value == 1)) {
         const unsigned bit = 1u << channel;
         const unsigned solo = solo_mask.load(std::memory_order_relaxed);
@@ -385,6 +409,8 @@ bool register_ports(jack_client_t* client)
         volumes[channel] = unity_volume;
         mutes[channel] = true;
         sources[channel] = channel + first_channel;
+        saturation_drive[channel] = default_saturation_drive;
+        applied_drive[channel] = default_saturation_drive;
         for (auto& gain : eq_gains[channel])
             gain = unity_gain;
         equalizers[channel].configure(static_cast<float>(jack_get_sample_rate(client)));
@@ -399,9 +425,10 @@ bool register_ports(jack_client_t* client)
     return true;
 }
 
-void restore_mixer_patch()
+template <typename Value, typename Apply>
+void restore_patch(const char* variable, Apply apply)
 {
-    const auto* patch = std::getenv("KLANGKERN_MIXER_PATCH");
+    const auto* patch = std::getenv(variable);
     if (!patch)
         return;
 
@@ -409,11 +436,13 @@ void restore_mixer_patch()
     std::string line;
     while (std::getline(routes, line)) {
         std::istringstream route(line);
-        unsigned output, source;
+        unsigned output;
+        Value value;
         std::string extra;
-        if ((route >> output >> source) && !(route >> extra)
-            && output >= first_channel && output <= channel_count && source <= channel_count)
-            sources[output - first_channel].store(source, std::memory_order_relaxed);
+        if (!(route >> output >> value) || (route >> extra)
+            || output < first_channel || output > channel_count)
+            continue;
+        apply(output - first_channel, value);
     }
 }
 
@@ -443,7 +472,22 @@ int main(int argc, char** argv)
     jack_set_process_callback(client, process, nullptr);
     jack_set_xrun_callback(client, xrun, nullptr);
     jack_on_shutdown(client, shutdown, nullptr);
-    restore_mixer_patch();
+    restore_patch<unsigned>("KLANGKERN_MIXER_PATCH", [](unsigned channel, unsigned source) {
+        if (source <= channel_count)
+            sources[channel].store(source, std::memory_order_relaxed);
+    });
+    restore_patch<unsigned>("KLANGKERN_EFFECTS_PATCH", [](unsigned channel, unsigned enabled) {
+        if (enabled <= 1) {
+            saturation[channel].store(enabled == 1, std::memory_order_relaxed);
+            saturation_mix[channel] = static_cast<float>(enabled);
+        }
+    });
+    restore_patch<float>("KLANGKERN_EFFECT_DRIVE", [](unsigned channel, float drive) {
+        if (drive >= 0.f && drive <= max_saturation_drive) {
+            saturation_drive[channel].store(drive, std::memory_order_relaxed);
+            applied_drive[channel] = drive;
+        }
+    });
     if (jack_activate(client) != 0) {
         jack_client_close(client);
         return 1;

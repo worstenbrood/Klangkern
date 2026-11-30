@@ -75,7 +75,13 @@ def port_profile(device):
     routes = patchbays.get("mixer", {}).get("outputSources", {})
     mixer = [f"{output} {source}" for output, source in routes.items()
              if output in ("1", "2", "3", "4", "5", "6", "7", "8") and type(source) is int and 0 <= source <= 8]
-    return {"KLANGKERN_PORT_PROFILE": "\n".join(lines), "KLANGKERN_MIXER_PATCH": "\n".join(mixer)}
+    selections = patchbays.get("effects", {}).get("outputEffects", {})
+    effects = [f"{output} {effect}" for output, effect in selections.items()
+               if output in ("1", "2", "3", "4", "5", "6", "7", "8") and type(effect) is int and effect in (0, 1)]
+    drive = [f"{output} {value}" for output, value in patchbays.get("effects", {}).get("outputDrive", {}).items()
+             if output in ("1", "2", "3", "4", "5", "6", "7", "8") and type(value) in (int, float) and 0 <= value <= 10]
+    return {"KLANGKERN_PORT_PROFILE": "\n".join(lines), "KLANGKERN_MIXER_PATCH": "\n".join(mixer),
+            "KLANGKERN_EFFECTS_PATCH": "\n".join(effects), "KLANGKERN_EFFECT_DRIVE": "\n".join(drive)}
 
 
 def write_settings(filename, contents):

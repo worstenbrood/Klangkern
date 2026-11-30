@@ -8,6 +8,8 @@ The mixer has independent gain (0–2×) and volume (0–100%) per channel. Volu
 
 In launcher-managed sessions, changing a virtual mixer cable saves the mixer patchbay for the active audio device in `audio-config.json`, including disconnected outputs. It is restored before audio processing starts. Mixer routing is stored under the named `mixer` patchbay, separately from physical JACK ports and any future effects patchbays.
 
+The **Effects** rack controls built-in Saturation per output, with Drive from 0 to 10 and a Bypass button. Its patch icon switches to the effects patchbay, which shows the effect IN and OUT jacks alongside the mixer routing. Effect selections and Drive are saved per device in the separate `effects` patchbay and restored on startup with outputs muted.
+
 Each output has a native three-band EQ before its fader, with fixed splits at 250 Hz and 2.5 kHz and up to ±12 dB per band. The bands start at 0 dB. The OUT meter measures the resulting signal after EQ, fader, mute and solo.
 
 The browser receives mixer status over `/api/status/ws`. While clients are connected, the API reads one shared snapshot from the engine up to ten times per second over the Unix socket. The browser reconnects if the WebSocket closes. HTTP `GET /api/status` remains available for diagnostics.

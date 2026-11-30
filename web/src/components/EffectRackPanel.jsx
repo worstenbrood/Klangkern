@@ -25,8 +25,15 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
   const sourceCapacity = inputCapacity + rack.slots.length;
   const disconnected = sourceCapacity + 1;
   const definitions = new Map(plugins.map(plugin => [plugin.kind, plugin]));
-  const populated = rack.slots.flatMap((slot, index) => slot.kind
-    ? [{ slot, index, plugin: definitions.get(slot.kind) }] : []);
+  const populated = rack.slots.flatMap((slot, index) => {
+    if (!slot.kind) return [];
+    const plugin = definitions.get(slot.kind);
+    return [{
+      slot, index, plugin,
+      inputName: plugin?.inputs?.[0]?.name || 'IN',
+      outputName: plugin?.outputs?.[0]?.name || 'OUT',
+    }];
+  });
   const vstPlugins = plugins.filter(plugin => plugin.format === 'vst3');
 
   function hasFreeWorker(kind) {
@@ -123,8 +130,19 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
   );
 
   const links = [];
+  const portNames = new Map([
+    ...inputs.map(({ id }) => [`s${id}`, `IN ${id}`]),
+    ...outputs.map(({ id }) => [`o${id}`, `OUT ${id}`]),
+    ...populated.flatMap(({ index, inputName, outputName }) => [
+      [`e${index + 1}`, `effect ${index + 1} ${inputName}`],
+      [`s${inputCapacity + 1 + index}`, `effect ${index + 1} ${outputName}`],
+    ]),
+  ]);
   function link(source, to, disconnect, fallback = false) {
-    if (source && source !== disconnected) links.push({ from: `s${source}`, to, disconnect, fallback });
+    const from = `s${source}`;
+    if (portNames.has(from) && portNames.has(to)) {
+      links.push({ from, to, disconnect, fallback, label: `Cable from ${portNames.get(from)} to ${portNames.get(to)}` });
+    }
   }
   populated.forEach(({ slot, index }) => {
     for (let source = 1; source <= sourceCapacity; source += 1) {
@@ -142,14 +160,12 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
       <div className="rack-patch" ref={panel} onKeyDown={event => {
         if (event.key === 'Escape') { setSelected(null); setSelectedCable(null); }
       }}>
-        <RackCables panel={panel} inputCapacity={inputCapacity} links={links} selected={selectedCable} busy={busy}
+        <RackCables panel={panel} links={links} selected={selectedCable} busy={busy}
           select={cable => { setSelected(null); setSelectedCable(cable); }} />
         <div className="rack-patch-row rack-io-row">
           {inputs.map(({ id }) => <div key={id}><span>IN {id}</span>{selectJack(id, `Input ${id} source jack`)}</div>)}
         </div>
-        {populated.map(({ slot, index, plugin }) => {
-          const inputName = plugin?.inputs?.[0]?.name || 'IN';
-          const outputName = plugin?.outputs?.[0]?.name || 'OUT';
+        {populated.map(({ slot, index, plugin, inputName, outputName }) => {
           return <div className="rack-patch-row rack-effect-row" key={index}>
             <strong>{plugin?.name ?? 'Unknown effect'} {index + 1}</strong>
             <div className="rack-effect-port">

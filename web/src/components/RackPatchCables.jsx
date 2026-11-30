@@ -37,7 +37,7 @@ export function RackJack({ port, label, selected, disabled, pick, connect, patch
   );
 }
 
-export function RackCables({ panel, links, selected, select, busy, inputCapacity }) {
+export function RackCables({ panel, links, selected, select, busy }) {
   const [positions, setPositions] = useState({});
   const layout = links.map(({ from, to }) => `${from}:${to}`).join(',');
   useEffect(() => {
@@ -58,15 +58,12 @@ export function RackCables({ panel, links, selected, select, busy, inputCapacity
   }, [panel, layout]);
 
   return <svg className="rack-cables" role="group" aria-label="Patch cables">
-    {links.map(({ from, to, fallback, disconnect }) => {
+    {links.map(({ from, to, label, fallback, disconnect }) => {
       const start = positions[from];
       const end = positions[to];
       if (!start || !end) return null;
       const bend = Math.max(minimumCableBend, Math.abs(end[1] - start[1]) * cableBendFactor);
       const shape = `M${start.join(',')} C${start[0]},${start[1] + bend} ${end[0]},${end[1] - bend} ${end.join(',')}`;
-      const source = Number(from.slice(1));
-      const destination = Number(to.slice(1));
-      const label = `Cable from ${source <= inputCapacity ? `IN ${source}` : `effect ${source - inputCapacity} OUT`} to ${to.startsWith('e') ? `effect ${destination} IN` : `OUT ${destination}`}`;
       const id = `${from}:${to}`;
       return <g key={id} className="rack-cable" data-selected={selected === id}>
         <path className="rack-cable-line" d={shape} strokeDasharray={fallback ? '4 5' : undefined} aria-hidden="true" />

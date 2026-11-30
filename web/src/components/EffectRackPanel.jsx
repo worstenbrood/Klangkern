@@ -18,6 +18,7 @@ function RackIconButton({ label, path, ...props }) {
 export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, patch, inputs, outputs, save, busy, change }) {
   const [selected, setSelected] = useState(null);
   const [selectedCable, setSelectedCable] = useState(null);
+  const [effectType, setEffectType] = useState('internal');
   const panel = useRef(null);
   useEffect(() => { setSelected(null); setSelectedCable(null); }, [patch, rack.revision]);
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
@@ -34,7 +35,7 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
       outputName: plugin?.outputs?.[0]?.name || 'OUT',
     }];
   });
-  const vstPlugins = plugins.filter(plugin => plugin.format === 'vst3');
+  const effectChoices = plugins.filter(plugin => plugin.format === effectType);
 
   function hasFreeWorker(kind) {
     const available = vst3AvailableKinds.filter(value => value === kind).length;
@@ -82,26 +83,22 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
 
   if (!patch) return (
     <section className="effects-rack" aria-label="Effects rack">
-      <label className="rack-add">
-        Add effect
-        <select value="" disabled={busy || firstFree < 0} onChange={event => {
+      <div className="rack-add">
+        <select aria-label="Effect type" value={effectType} onChange={event => setEffectType(event.target.value)}>
+          <option value="internal">Internal</option>
+          <option value="vst3">VST3</option>
+        </select>
+        <select aria-label="Add effect" value="" disabled={busy || firstFree < 0} onChange={event => {
           const kind = Number(event.target.value);
           const parameters = definitions.get(kind).parameters.map(parameter => parameter.default);
           setSlot(firstFree, { ...emptySlot, kind, parameters });
         }}>
-          <option value="" disabled>{firstFree < 0 ? 'Rack full' : 'Choose effect'}</option>
-          <optgroup label="Internal">
-            {plugins.filter(plugin => plugin.format === 'internal').map(plugin =>
-              <option key={plugin.id} value={plugin.kind}>{plugin.name}</option>)}
-          </optgroup>
-          <optgroup label="VST3">
-            {vstPlugins.length > 0
-              ? vstPlugins.map(plugin => <option key={plugin.id} value={plugin.kind}
-                  disabled={!hasFreeWorker(plugin.kind)}>{plugin.name}</option>)
-              : <option disabled>ARM64 plugin host unavailable</option>}
-          </optgroup>
+          <option value="" disabled>{firstFree < 0 ? 'Rack full'
+            : effectChoices.length ? 'Add effect' : 'No VST3 effects available'}</option>
+          {effectChoices.map(plugin => <option key={plugin.id} value={plugin.kind}
+            disabled={effectType === 'vst3' && !hasFreeWorker(plugin.kind)}>{plugin.name}</option>)}
         </select>
-      </label>
+      </div>
       {populated.map(({ slot, index, plugin }) => (
         <article className="effect-unit" key={`${index}:${slot.kind}`}>
           <div>
@@ -119,9 +116,10 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
                 })} />
             ))}
           </div>
-          <RackIconButton label={`Bypass effect ${index + 1}`} disabled={busy} aria-pressed={slot.bypass}
-            path="M3 12h3l4 4h3m-7-4 4-4h11m-4-4 4 4-4 4m0 4h4"
-            onClick={() => setSlot(index, { ...slot, bypass: !slot.bypass })} />
+          {plugin?.format === 'internal' &&
+            <RackIconButton label={`Bypass effect ${index + 1}`} disabled={busy} aria-pressed={slot.bypass}
+              path="M3 12h3l4 4h3m-7-4 4-4h11m-4-4 4 4-4 4m0 4h4"
+              onClick={() => setSlot(index, { ...slot, bypass: !slot.bypass })} />}
           <RackIconButton label={`Remove effect ${index + 1}`} disabled={busy}
             path="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6" onClick={() => remove(index)} />
         </article>

@@ -1,0 +1,142 @@
+syntax = "proto3";
+
+package klangkern.control;
+option csharp_namespace = "Klangkern.Control";
+
+message StatusQuery {}
+
+enum Control {
+  CONTROL_UNSPECIFIED = 0;
+  CONTROL_GAIN = 1;
+  CONTROL_VOLUME = 2;
+  CONTROL_MUTE = 3;
+  CONTROL_SOLO = 4;
+  CONTROL_SOURCE = 5;
+  CONTROL_EFFECT = 6;
+  CONTROL_EFFECT_DRIVE = 7;
+  CONTROL_PHYSICAL = 8;
+  CONTROL_CAPTURE_PORT = 9;
+  CONTROL_PLAYBACK_PORT = 10;
+  CONTROL_LOW = 11;
+  CONTROL_MID = 12;
+  CONTROL_HIGH = 13;
+}
+
+message ChannelUpdate {
+  uint32 channel = 1;
+  Control control = 2;
+  oneof value {
+    float level = 3;
+    bool enabled = 4;
+    uint32 selection = 5;
+    string port = 6;
+  }
+}
+
+message RackSlot {
+  uint32 kind = 1;
+  uint32 sources = 2;
+  bool bypass = 3;
+  repeated float parameters = 4;
+}
+
+message Rack {
+  uint32 revision = 1;
+  repeated RackSlot slots = 2;
+  repeated uint32 routes = 3;
+}
+
+message Request {
+  oneof operation {
+    StatusQuery status = 1;
+    ChannelUpdate channel = 2;
+    Rack rack = 3;
+  }
+}
+
+enum Error {
+  ERROR_NONE = 0;
+  ERROR_INVALID_REQUEST = 1;
+  ERROR_CHANNEL_UNAVAILABLE = 2;
+  ERROR_OUTPUT_ACTIVE = 3;
+  ERROR_MUTE_PENDING = 4;
+  ERROR_PLAYBACK_UNAVAILABLE = 5;
+  ERROR_HARDWARE_PORT_UNAVAILABLE = 6;
+  ERROR_HARDWARE_SETTINGS_WRITE_FAILED = 7;
+  ERROR_CAPTURE_IN_USE = 8;
+  ERROR_JACK_CONNECTION_FAILED = 9;
+  ERROR_INVALID_RACK = 10;
+  ERROR_STALE_RACK = 11;
+  ERROR_VST3_UNAVAILABLE = 12;
+}
+
+message ChannelStatus {
+  uint32 id = 1;
+  float gain = 2;
+  float volume = 3;
+  bool mute = 4;
+  bool solo = 5;
+  uint32 source = 6;
+  uint32 effect = 7;
+  float effect_drive = 8;
+  float input_peak = 9;
+  float peak = 10;
+  float low = 11;
+  float mid = 12;
+  float high = 13;
+  optional bool physical_connected = 14;
+  optional string capture_port = 15;
+  optional string playback_port = 16;
+}
+
+message AudioBus {
+  string name = 1;
+  uint32 channels = 2;
+}
+
+message Parameter {
+  string id = 1;
+  string name = 2;
+  string type = 3;
+  float min = 4;
+  float max = 5;
+  float default_value = 6;
+  float step = 7;
+  string unit = 8;
+}
+
+message Plugin {
+  uint32 kind = 1;
+  string id = 2;
+  string name = 3;
+  string format = 4;
+  repeated AudioBus inputs = 5;
+  repeated AudioBus outputs = 6;
+  repeated Parameter parameters = 7;
+}
+
+message Status {
+  uint32 sample_rate = 1;
+  uint32 buffer_size = 2;
+  optional uint32 capture_bits = 3;
+  optional uint32 playback_bits = 4;
+  uint32 xruns = 5;
+  optional string device_profile = 6;
+  repeated string capture_ports = 7;
+  repeated string playback_ports = 8;
+  repeated ChannelStatus channels = 9;
+  Rack effect_rack = 10;
+  repeated Plugin effect_plugins = 11;
+  repeated uint32 vst3_available_kinds = 12;
+  repeated uint32 vst3_unavailable_slots = 13;
+}
+
+message Ack { optional uint32 revision = 1; }
+
+message Reply {
+  oneof result {
+    Status status = 1;
+    Ack ack = 2;
+    Error error = 3;
+  }
+}

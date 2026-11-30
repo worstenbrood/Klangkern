@@ -26,7 +26,7 @@ Install an ARM64 .NET 8 SDK from Microsoft's official distribution and Node.js 2
 
 ```sh
 sudo apt update
-sudo apt install build-essential cmake pkg-config jackd2 libjack-jackd2-dev alsa-utils
+sudo apt install build-essential cmake pkg-config jackd2 libjack-jackd2-dev alsa-utils protobuf-compiler libprotobuf-dev
 bash scripts/diagnose.sh
 cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
 cmake --build engine/build -j4
@@ -87,6 +87,8 @@ Choose a sound card, sample rate, PCM bit depth and buffer size under **Settings
 
 ## Validation
 
+The engine and API generate their IPC types from `protocol/control.proto`. The Unix socket exchanges one binary request and reply per connection. Each frame starts with a four-byte unsigned big-endian size and is limited to 256 KiB. Serialization and validation run on the control thread. The API still serves JSON over HTTP and WebSocket, and the launcher still uses `audio-config.json`.
+
 The mixer validates each input or output control against the corresponding physical JACK port count for the active card, up to the engine's eight-channel capacity per direction. A mixer route additionally validates its source against the input count. Source 0 disconnects the route.
 
 For the multi-input rack check on JACK dummy, also feed a constant 0.125 into IN 1 and patch it to the same Saturation IN as IN 3. With Drive 3 and Trim at 0.5×, both routed outputs should peak near 0.353. Removing only IN 1 returns the peak to 0.286. This passed on the ARM64 Pi, along with restoring both cables after a restart and loading an older single-input rack.
@@ -140,9 +142,9 @@ python3 scripts/audio-launcher.py --engine engine/build/klangkern \
   --vst3-dir "$HOME/.klangkern/vst3"
 ```
 
-Choose an available plugin under **Effects → Add effect → VST3**. The scanner reads class and parameter IDs, labels, defaults, steps and audio bus names inside Bubblewrap. The rack stores normalized parameter values and uses a stable class-derived ID for patch persistence. It accepts native ARM64 VST3 effects with one symmetric mono or stereo input/output bus and up to 32 editable parameters. The patchbay labels these bus jacks with the plugin's names when available. The catalog has up to eight plugin classes and two isolated instances per class. These instances share the rack's eight slots with internal effects. Incompatible plugins can be inspected in `~/.klangkern/vst3.log`.
+In **Effects**, select **VST3** as the effect type and choose a plugin from **Add effect**. The scanner reads class and parameter IDs, labels, defaults, steps and audio bus names inside Bubblewrap. The rack stores normalized parameter values and uses a stable class-derived ID for patch persistence. It accepts native ARM64 VST3 effects with one symmetric mono or stereo input/output bus and up to 32 editable parameters. The patchbay labels these bus jacks with the plugin's names when available. The catalog has up to eight plugin classes and two isolated instances per class. These instances share the rack's eight slots with internal effects. Incompatible plugins can be inspected in `~/.klangkern/vst3.log`.
 
-The engine duplicates its mono send for stereo plugins and uses the left return. Each wet VST3 stage adds two JACK periods. Pipes are handled on separate threads. The audio callback uses bounded queues and outputs silence for a missing wet block. Bypass retains a dry path if the worker fails. A saved slot whose plugin is missing keeps its parameters and cables.
+The engine duplicates its mono send for stereo plugins and uses the left return. Each wet VST3 stage adds two JACK periods. Pipes are handled on separate threads. The audio callback uses bounded queues and outputs silence for a missing wet block. When a VST3 publishes a bypass parameter, it retains a dry path if the worker fails. A saved slot whose plugin is missing keeps its parameters and cables.
 
 The ARM64 integration test used JACK dummy at 48 kHz with 128-frame periods and patched IN 3 → ADelay → Trim → OUT 1. An impulse arrived after 496 samples at the 240-sample setting and after 736 samples at the 480-sample setting when changed through the API. After terminating the worker, enabling Bypass passed the impulse directly. The effect cables and parameters were restored with all outputs muted after restarting the launcher.
 

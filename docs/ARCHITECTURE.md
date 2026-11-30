@@ -6,7 +6,7 @@ Target: Raspberry Pi 5, Raspberry Pi OS Lite 64-bit, PiMIDI 2 in/2 out, Raspiaud
 ```mermaid
 flowchart TD
  UI[React web UI] <--> API[ASP.NET Core API / future SignalR]
- API <--> IPC[Unix socket control protocol]
+ API <--> IPC[Length-prefixed Protobuf over a Unix socket]
  IPC <--> ENG[Native C++ realtime engine / future plugin graph]
  ENG <--> JACK[JACK / ALSA audio]
  JACK <--> HAT[8x8 analog audio HAT]

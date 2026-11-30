@@ -1,4 +1,4 @@
-using System.Globalization;
+using Klangkern.Control;
 
 namespace Klangkern.Api.Endpoints;
 
@@ -18,14 +18,16 @@ internal sealed record EffectRack(uint Revision, EffectRackSlot[]? Slots, int[]?
             && slot.Parameters is { Length: <= MaximumParameters } && slot.Parameters.All(float.IsFinite))
         && Routes.All(route => route is >= 0 and <= Disconnected);
 
-    public string Command(uint revision)
+    public Rack ToWire()
     {
-        var slots = Slots!.Select(slot =>
+        var rack = new Rack { Revision = Revision };
+        foreach (var slot in Slots!)
         {
-            var parameters = slot.Parameters!;
-            var values = string.Join(" ", parameters.Select(value => value.ToString("R", CultureInfo.InvariantCulture)));
-            return FormattableString.Invariant($"{slot.Kind} {slot.Sources} {(slot.Bypass ? 1 : 0)} {parameters.Length} {values}");
-        });
-        return $"rackPlugins {revision.ToString(CultureInfo.InvariantCulture)} {string.Join(" ", slots)} {string.Join(" ", Routes!)}";
+            var entry = new RackSlot { Kind = (uint)slot.Kind, Sources = (uint)slot.Sources, Bypass = slot.Bypass };
+            entry.Parameters.AddRange(slot.Parameters!);
+            rack.Slots.Add(entry);
+        }
+        rack.Routes.AddRange(Routes!.Select(route => (uint)route));
+        return rack;
     }
 }

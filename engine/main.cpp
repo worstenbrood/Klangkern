@@ -38,7 +38,8 @@ constexpr float unity_volume = 1.f;
 constexpr float minimum_eq_db = -12.f;
 constexpr float maximum_eq_db = 12.f;
 constexpr float amplitude_db_scale = 20.f;
-constexpr std::array<const char*, ThreeBandEqualizer::band_count> eq_bands{"low", "mid", "high"};
+constexpr std::array eq_bands{klangkern::control::CONTROL_LOW, klangkern::control::CONTROL_MID, klangkern::control::CONTROL_HIGH};
+constexpr std::size_t maximum_hardware_port_bytes = 512;
 constexpr auto jack_client_name = "klangkern";
 constexpr auto physical_output_setting = "/.klangkern/connect-physical-outputs";
 
@@ -411,92 +412,118 @@ const char* save_hardware_port(jack_client_t* client, bool capture, unsigned cha
     return "hardware_settings_write_failed";
 }
 
-const char* pcm_bits(const char* variable)
+unsigned pcm_bits(const char* variable)
 {
     const auto* bits = std::getenv(variable);
-    if (bits && (std::strcmp(bits, "16") == 0 || std::strcmp(bits, "24") == 0 || std::strcmp(bits, "32") == 0))
-        return bits;
-    return "null";
+    if (!bits) return 0;
+    for (unsigned supported : {16u, 24u, 32u})
+        if (std::to_string(supported) == bits) return supported;
+    return 0;
 }
 
-std::string status_json(jack_client_t* client)
-{
-    std::ostringstream json;
-    json << "{\"sampleRate\":" << jack_get_sample_rate(client)
-         << ",\"bufferSize\":" << jack_get_buffer_size(client)
-         << ",\"captureBits\":" << pcm_bits("KLANGKERN_CAPTURE_BITS")
-         << ",\"playbackBits\":" << pcm_bits("KLANGKERN_PLAYBACK_BITS")
-         << ",\"xruns\":" << xruns.load()
-         << ",\"deviceProfile\":";
-    if (const auto* profile = std::getenv("KLANGKERN_DEVICE_PROFILE"))
-        hardware_ports::write_name(json, profile);
-    else
-        json << "null";
-    json << ",\"capturePorts\":";
-    hardware_ports::write_available(json, client, JackPortIsOutput);
-    json << ",\"playbackPorts\":";
-    hardware_ports::write_available(json, client, JackPortIsInput);
-    json << ",\"channels\":[";
+namespace wire = klangkern::control;
 
+void write_rack(wire::Rack& message)
+{
+    message.set_revision(rack_revision);
+    for (const auto& slot : rack.slots) {
+        auto* entry = message.add_slots();
+        entry->set_kind(slot.kind);
+        entry->set_sources(slot.sources);
+        entry->set_bypass(slot.bypass);
+        entry->mutable_parameters()->Add(slot.parameters.begin(), slot.parameters.begin() + slot.parameter_count);
+    }
+    message.mutable_routes()->Add(rack.routes.begin(), rack.routes.end());
+}
+
+wire::Reply status_reply(jack_client_t* client)
+{
+    wire::Reply reply;
+    auto& status = *reply.mutable_status();
+    status.set_sample_rate(jack_get_sample_rate(client));
+    status.set_buffer_size(jack_get_buffer_size(client));
+    if (const auto bits = pcm_bits("KLANGKERN_CAPTURE_BITS")) status.set_capture_bits(bits);
+    if (const auto bits = pcm_bits("KLANGKERN_PLAYBACK_BITS")) status.set_playback_bits(bits);
+    status.set_xruns(xruns.load());
+    if (const auto* profile = std::getenv("KLANGKERN_DEVICE_PROFILE")) status.set_device_profile(profile);
+
+    auto set_ports = [&](auto direction, auto& ports) {
+        const auto** names = jack_get_ports(client, nullptr, JACK_DEFAULT_AUDIO_TYPE, direction | JackPortIsPhysical);
+        for (auto current = names; current && *current; ++current) *ports.Add() = *current;
+        jack_free(names);
+    };
+    set_ports(JackPortIsOutput, *status.mutable_capture_ports());
+    set_ports(JackPortIsInput, *status.mutable_playback_ports());
     const unsigned solo = solo_mask.load(std::memory_order_relaxed);
     for (unsigned channel = 0; channel < channel_count; ++channel) {
-        if (channel != 0)
-            json << ',';
-
-        json << "{\"id\":" << channel + first_channel
-             << ",\"gain\":" << gains[channel].load()
-             << ",\"volume\":" << volumes[channel].load()
-             << ",\"mute\":" << (mutes[channel].load() ? "true" : "false")
-             << ",\"solo\":" << ((solo & (1u << channel)) ? "true" : "false")
-             << ",\"source\":" << sources[channel].load()
-             << ",\"effect\":" << (saturation[channel].load() ? 1 : 0)
-             << ",\"effectDrive\":" << saturation_drive[channel].load()
-             << ",\"inputPeak\":" << input_peaks[channel].load()
-             << ",\"peak\":" << output_peaks[channel].load();
-        for (unsigned band = 0; band < eq_bands.size(); ++band)
-            json << ",\"" << eq_bands[band] << "\":" << eq_decibels[channel][band];
+        auto* entry = status.add_channels();
+        entry->set_id(channel + first_channel);
+        entry->set_gain(gains[channel].load());
+        entry->set_volume(volumes[channel].load());
+        entry->set_mute(mutes[channel].load());
+        entry->set_solo((solo & (1u << channel)) != 0);
+        entry->set_source(sources[channel].load());
+        entry->set_effect(saturation[channel].load() ? 1 : 0);
+        entry->set_effect_drive(saturation_drive[channel].load());
+        entry->set_input_peak(input_peaks[channel].load());
+        entry->set_peak(output_peaks[channel].load());
+        const auto& eq = eq_decibels[channel];
+        entry->set_low(eq[0]);
+        entry->set_mid(eq[1]);
+        entry->set_high(eq[2]);
         const auto playback = playback_port_name(channel);
-        json << ",\"physicalConnected\":"
-             << (!is_physical_playback(client, playback) ? "null"
-                 : jack_port_connected_to(outputs[channel], playback.c_str()) ? "true" : "false");
-        json << ",\"capturePort\":";
-        hardware_ports::write_connection(json, client, inputs[channel], JackPortIsOutput);
-        json << ",\"playbackPort\":";
-        hardware_ports::write_connection(json, client, outputs[channel], JackPortIsInput);
-        json << '}';
+        if (is_physical_playback(client, playback))
+            entry->set_physical_connected(jack_port_connected_to(outputs[channel], playback.c_str()) != 0);
+        const auto capture_ports = hardware_ports::connections(client, inputs[channel], JackPortIsOutput);
+        const auto playback_ports = hardware_ports::connections(client, outputs[channel], JackPortIsInput);
+        if (!capture_ports.empty()) entry->set_capture_port(capture_ports.front());
+        if (!playback_ports.empty()) entry->set_playback_port(playback_ports.front());
     }
-
-    json << "],\"effectRack\":";
-    rack.write(json, rack_revision);
-    json << ",\"effectPlugins\":";
-    static const std::string plugin_catalog = [] {
-        std::ostringstream catalog;
-        internal_plugins::write_catalog(catalog);
-        return catalog.str();
+    write_rack(*status.mutable_effect_rack());
+    static const auto catalog = [] {
+        google::protobuf::RepeatedPtrField<wire::Plugin> result;
+        auto add = [&](unsigned kind, const internal_plugins::Plugin& plugin) {
+            auto* entry = result.Add();
+            entry->set_kind(kind);
+            entry->set_id(plugin.id);
+            entry->set_name(plugin.name);
+            entry->set_format(internal_plugins::is_external(kind) ? "vst3" : "internal");
+            auto set_bus = [](auto* target, const auto& bus) {
+                target->set_name(bus.name);
+                target->set_channels(bus.channels);
+            };
+            set_bus(entry->add_inputs(), plugin.input);
+            set_bus(entry->add_outputs(), plugin.output);
+            for (unsigned i = 0; i < plugin.parameter_count; ++i) {
+                const auto& param = plugin.parameters[i];
+                auto* value = entry->add_parameters();
+                value->set_id(param.id);
+                value->set_name(param.name);
+                value->set_type(param.type == internal_plugins::Type::Float ? "float"
+                    : param.type == internal_plugins::Type::Integer ? "integer" : "boolean");
+                value->set_min(param.min);
+                value->set_max(param.max);
+                value->set_default_value(param.initial);
+                value->set_step(param.step);
+                value->set_unit(param.unit);
+            }
+        };
+        for (unsigned kind = 1; kind < internal_plugins::plugins.size(); ++kind)
+            add(kind, internal_plugins::plugins[kind]);
+        for (const auto& plugin : internal_plugins::external_plugins)
+            add(plugin.kind, plugin.definition);
+        return result;
     }();
-    json << plugin_catalog;
-    json << ",\"vst3AvailableKinds\":[";
-    bool first_worker = true;
-    for (const auto& worker : vst_workers) {
-        if (!worker.bridge->available()) continue;
-        if (!first_worker) json << ',';
-        first_worker = false;
-        json << worker.kind;
-    }
-    json << ']';
-    json << ",\"vst3UnavailableSlots\":[";
-    bool first_unavailable = true;
+    status.mutable_effect_plugins()->CopyFrom(catalog);
+    for (const auto& worker : vst_workers)
+        if (worker.bridge->available()) status.add_vst3_available_kinds(worker.kind);
     for (unsigned i = 0; i < effect_rack::count; ++i) {
         const auto& effect = rack.slots[i];
-        if (!internal_plugins::is_external(effect.kind) ||
-            (effect.worker && vst_workers[effect.worker - 1].bridge->available())) continue;
-        if (!first_unavailable) json << ',';
-        first_unavailable = false;
-        json << i + 1;
+        if (internal_plugins::is_external(effect.kind) &&
+            (!effect.worker || !vst_workers[effect.worker - 1].bridge->available()))
+            status.add_vst3_unavailable_slots(i + 1);
     }
-    json << ']';
-    json << '}';
-    return json.str();
+    return reply;
 }
 
 bool output_is_settled_muted(unsigned channel)
@@ -505,140 +532,155 @@ bool output_is_settled_muted(unsigned channel)
         && settled_mute_generations[channel].load(std::memory_order_acquire) == mute_generations[channel].load();
 }
 
-std::string handle_command(const std::string& line, jack_client_t* client)
+wire::Reply control_result(wire::Error error = wire::ERROR_NONE)
 {
-    constexpr auto success = "{\"ok\":true}";
-    constexpr auto invalid = "{\"ok\":false}";
-    constexpr auto unavailable = "{\"ok\":false,\"reason\":\"channel_unavailable\"}";
+    wire::Reply reply;
+    if (error == wire::ERROR_NONE) reply.mutable_ack();
+    else reply.set_error(error);
+    return reply;
+}
 
-    std::istringstream command(line);
-    std::string operation, extra;
-    command >> operation;
+wire::Error hardware_error(const char* reason)
+{
+    if (!reason) return wire::ERROR_NONE;
+    if (std::strcmp(reason, "playback_unavailable") == 0) return wire::ERROR_PLAYBACK_UNAVAILABLE;
+    if (std::strcmp(reason, "hardware_port_unavailable") == 0) return wire::ERROR_HARDWARE_PORT_UNAVAILABLE;
+    if (std::strcmp(reason, "hardware_settings_write_failed") == 0) return wire::ERROR_HARDWARE_SETTINGS_WRITE_FAILED;
+    return wire::ERROR_JACK_CONNECTION_FAILED;
+}
 
-    if (operation == "status")
-        return (command >> extra) ? invalid : status_json(client);
-
-    if (operation == "rackPlugins") {
-        unsigned revision;
-        effect_rack::Rack next;
-        if (!(command >> revision) || !next.read(command))
-            return "{\"ok\":false,\"reason\":\"invalid_rack\"}";
-        if (revision != rack_revision)
-            return "{\"ok\":false,\"reason\":\"stale_rack\"}";
-        if (!assign_workers(next, rack, true))
-            return "{\"ok\":false,\"reason\":\"vst3_unavailable\"}";
-        std::array<bool, channel_count> changed{};
-        for (unsigned output = 0; output < channel_count; ++output) {
-            changed[output] = !rack.same_path(next, output);
-            if (changed[output] && !output_is_settled_muted(output))
-                return "{\"ok\":false,\"reason\":\"output_active\"}";
-        }
-        rack = next;
-        const unsigned version = rack_exchange.publish(rack);
-        for (unsigned output = 0; output < channel_count; ++output)
-            if (changed[output])
-                topology_versions[output].store(version);
-        return "{\"ok\":true,\"revision\":" + std::to_string(++rack_revision) + "}";
+wire::Reply update_rack(const wire::Rack& message)
+{
+    if (message.slots_size() != effect_rack::count || message.routes_size() != channel_count)
+        return control_result(wire::ERROR_INVALID_RACK);
+    effect_rack::Rack next;
+    for (unsigned i = 0; i < effect_rack::count; ++i) {
+        const auto& slot = message.slots(i);
+        if (slot.parameters_size() > internal_plugins::max_parameters)
+            return control_result(wire::ERROR_INVALID_RACK);
+        auto& target = next.slots[i];
+        target.kind = slot.kind();
+        target.bypass = slot.bypass();
+        target.sources = slot.sources();
+        target.parameter_count = slot.parameters_size();
+        std::copy(slot.parameters().begin(), slot.parameters().end(), target.parameters.begin());
+        next.routes[i] = message.routes(i);
     }
+    if (!next.valid()) return control_result(wire::ERROR_INVALID_RACK);
+    next.migrate_vst_bypass();
+    if (message.revision() != rack_revision) return control_result(wire::ERROR_STALE_RACK);
+    if (!assign_workers(next, rack, true)) return control_result(wire::ERROR_VST3_UNAVAILABLE);
+    std::array<bool, channel_count> changed{};
+    for (unsigned output = 0; output < channel_count; ++output) {
+        changed[output] = !rack.same_path(next, output);
+        if (changed[output] && !output_is_settled_muted(output))
+            return control_result(wire::ERROR_OUTPUT_ACTIVE);
+    }
+    rack = next;
+    const unsigned version = rack_exchange.publish(rack);
+    for (unsigned output = 0; output < channel_count; ++output)
+        if (changed[output]) topology_versions[output].store(version);
+    auto reply = control_result();
+    reply.mutable_ack()->set_revision(++rack_revision);
+    return reply;
+}
 
-    int id;
-    if (!(command >> id))
-        return invalid;
-    const bool input_control = operation == "gain" || operation == "capturePort";
-    if (id < first_channel || id > static_cast<int>(channel_count)
+bool uses_input(unsigned output, unsigned input)
+{
+    const auto route = rack.routes[output];
+    if (route == effect_rack::disconnected) return false;
+    if (route == 0) return sources[output].load() == input;
+    effect_rack::Plan plan;
+    return rack.resolve(route, plan) && (plan.inputs & effect_rack::source_bit(input));
+}
+
+wire::Error update_channel(const wire::ChannelUpdate& command, jack_client_t* client)
+{
+    using namespace wire;
+    constexpr auto invalid = ERROR_INVALID_REQUEST;
+    const auto operation = command.control();
+    const auto id = command.channel();
+    const bool input_control = operation == CONTROL_GAIN || operation == CONTROL_CAPTURE_PORT;
+    if (id < first_channel || id > channel_count
         || !hardware_ports::has_channel(client, input_control ? JackPortIsOutput : JackPortIsInput, id))
-        return unavailable;
-
-    const auto channel = static_cast<unsigned>(id - first_channel);
-    if (operation == "capturePort" || operation == "playbackPort") {
-        const bool capture = operation == "capturePort";
+        return ERROR_CHANNEL_UNAVAILABLE;
+    const unsigned channel = id - first_channel;
+    switch (operation) {
+    case CONTROL_CAPTURE_PORT:
+    case CONTROL_PLAYBACK_PORT: {
+        const auto& target = command.port();
+        if (!command.has_port() || target.size() > maximum_hardware_port_bytes ||
+            std::any_of(target.begin(), target.end(), [](unsigned char ch) { return ch < 32 || ch == 127; }))
+            return invalid;
+        const bool capture = operation == CONTROL_CAPTURE_PORT;
         if (capture) {
-            for (unsigned output = 0; output < channel_count; ++output) {
-                if ([&] {
-                    const auto route = rack.routes[output];
-                    effect_rack::Plan plan;
-                    if (route == effect_rack::disconnected) return false;
-                    if (route == 0) return sources[output].load() == channel + first_channel;
-                    return rack.resolve(route, plan) && (plan.inputs & effect_rack::source_bit(channel + first_channel));
-                }() && !output_is_settled_muted(output))
-                    return "{\"ok\":false,\"reason\":\"capture_in_use\"}";
-            }
+            for (unsigned output = 0; output < channel_count; ++output)
+                if (uses_input(output, id) && !output_is_settled_muted(output)) return ERROR_CAPTURE_IN_USE;
         } else if (!output_is_settled_muted(channel)) {
-            return "{\"ok\":false,\"reason\":\"output_active\"}";
+            return ERROR_OUTPUT_ACTIVE;
         }
-
-        std::string target;
-        if (command.get() == ' ')
-            std::getline(command, target);
-        else if (!command.eof())
-            return invalid;
-        if (const auto* reason = save_hardware_port(client, capture, channel, target))
-            return std::string("{\"ok\":false,\"reason\":\"") + reason + "\"}";
-        return success;
+        return hardware_error(save_hardware_port(client, capture, channel, target));
     }
-    if (operation == "source") {
-        int source;
-        if (!(command >> source) || (command >> extra))
-            return invalid;
-        if (source < disconnected_source || source > static_cast<int>(channel_count)
-            || (source != disconnected_source && !hardware_ports::has_channel(client, JackPortIsOutput, source)))
-            return unavailable;
-        if (!mutes[channel].load())
-            return "{\"ok\":false,\"reason\":\"output_active\"}";
-
-        sources[channel].store(static_cast<unsigned>(source));
-        return success;
+    case CONTROL_SOURCE: {
+        const auto source = command.selection();
+        if (!command.has_selection()) return invalid;
+        if (source > channel_count || (source && !hardware_ports::has_channel(client, JackPortIsOutput, source)))
+            return ERROR_CHANNEL_UNAVAILABLE;
+        if (!mutes[channel].load()) return ERROR_OUTPUT_ACTIVE;
+        sources[channel].store(source);
+        return ERROR_NONE;
     }
-
-    float value;
-    if (!(command >> value) || (command >> extra) || !std::isfinite(value))
-        return invalid;
-
-    if (operation == "physical" && (value == 0 || value == 1)) {
-        if (!mutes[channel].load())
-            return "{\"ok\":false,\"reason\":\"output_active\"}";
-        if (settled_mute_generations[channel].load(std::memory_order_acquire) != mute_generations[channel].load())
-            return "{\"ok\":false,\"reason\":\"mute_pending\"}";
-
-        if (const auto* reason = set_physical_playback(client, channel, value == 1))
-            return std::string("{\"ok\":false,\"reason\":\"") + reason + "\"}";
-        return success;
-    }
-
-    for (unsigned band = 0; band < eq_bands.size(); ++band) {
-        if (operation != eq_bands[band])
-            continue;
-        if (value < minimum_eq_db || value > maximum_eq_db)
-            return invalid;
-
-        eq_decibels[channel][band] = value;
-        eq_gains[channel][band].store(std::pow(10.f, value / amplitude_db_scale), std::memory_order_relaxed);
-        return success;
-    }
-
-    if (operation == "gain" && value >= minimum_gain && value <= maximum_gain) {
-        gains[channel] = value;
-    } else if (operation == "volume" && value >= minimum_volume && value <= maximum_volume) {
-        volumes[channel] = value;
-    } else if (operation == "mute" && (value == 0 || value == 1)) {
-        const bool muted = value == 1;
-        if (mutes[channel].load() != muted) {
-            mutes[channel].store(muted, std::memory_order_relaxed);
+    case CONTROL_PHYSICAL:
+        if (!command.has_enabled()) return invalid;
+        if (!mutes[channel].load()) return ERROR_OUTPUT_ACTIVE;
+        if (!output_is_settled_muted(channel)) return ERROR_MUTE_PENDING;
+        return hardware_error(set_physical_playback(client, channel, command.enabled()));
+    case CONTROL_MUTE:
+        if (!command.has_enabled()) return invalid;
+        if (mutes[channel].load() != command.enabled()) {
+            mutes[channel].store(command.enabled(), std::memory_order_relaxed);
             mute_generations[channel].fetch_add(1, std::memory_order_release);
         }
-    } else if (operation == "effect" && (value == 0 || value == 1)) {
-        saturation[channel] = value == 1;
-    } else if (operation == "effectDrive" && value >= 0.f && value <= max_saturation_drive) {
-        saturation_drive[channel] = value;
-    } else if (operation == "solo" && (value == 0 || value == 1)) {
+        return ERROR_NONE;
+    case CONTROL_SOLO: {
+        if (!command.has_enabled()) return invalid;
         const unsigned bit = 1u << channel;
         const unsigned solo = solo_mask.load(std::memory_order_relaxed);
-        solo_mask.store(value == 1 ? solo | bit : solo & ~bit, std::memory_order_relaxed);
-    } else {
-        return invalid;
+        solo_mask.store(command.enabled() ? solo | bit : solo & ~bit, std::memory_order_relaxed);
+        return ERROR_NONE;
+    }
+    case CONTROL_EFFECT:
+        if (!command.has_selection() || command.selection() > 1) return invalid;
+        saturation[channel] = command.selection() != 0;
+        return ERROR_NONE;
+    default:
+        break;
     }
 
-    return success;
+    const float value = command.level();
+    if (!command.has_level() || !std::isfinite(value)) return invalid;
+    if (operation == CONTROL_GAIN && value >= minimum_gain && value <= maximum_gain)
+        gains[channel] = value;
+    else if (operation == CONTROL_VOLUME && value >= minimum_volume && value <= maximum_volume)
+        volumes[channel] = value;
+    else if (operation == CONTROL_EFFECT_DRIVE && value >= 0.f && value <= max_saturation_drive)
+        saturation_drive[channel] = value;
+    else {
+        const auto band = std::find(eq_bands.begin(), eq_bands.end(), operation);
+        if (band == eq_bands.end() || value < minimum_eq_db || value > maximum_eq_db) return invalid;
+        const auto index = static_cast<unsigned>(band - eq_bands.begin());
+        eq_decibels[channel][index] = value;
+        eq_gains[channel][index].store(std::pow(10.f, value / amplitude_db_scale), std::memory_order_relaxed);
+    }
+    return ERROR_NONE;
+}
+
+wire::Reply handle_command(const wire::Request& request, jack_client_t* client)
+{
+    if (request.has_status()) return status_reply(client);
+    if (request.has_rack()) return update_rack(request.rack());
+    if (request.has_channel()) return control_result(update_channel(request.channel(), client));
+    return control_result(wire::ERROR_INVALID_REQUEST);
 }
 
 bool register_ports(jack_client_t* client)
@@ -752,6 +794,7 @@ int main(int argc, char** argv)
         std::istringstream settings(saved_rack);
         effect_rack::Rack restored;
         if (restored.read(settings)) {
+            restored.migrate_vst_bypass();
             assign_workers(restored, rack, false);
             rack = restored;
             rack_exchange.publish(rack);
@@ -763,7 +806,7 @@ int main(int argc, char** argv)
     }
 
     restore_hardware_ports(client);
-    const int result = run_control_socket(argv[1], running, [client](const std::string& line) { return handle_command(line, client); });
+    const int result = run_control_socket(argv[1], running, [client](const wire::Request& request) { return handle_command(request, client); });
     jack_client_close(client);
     vst_workers.clear();
     return result;

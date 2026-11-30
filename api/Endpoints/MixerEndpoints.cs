@@ -1,7 +1,6 @@
-using System.Globalization;
-using System.Text.Json;
 using Klangkern.Api.Engine;
 using Klangkern.Api.Streaming;
+using Wire = Klangkern.Control;
 
 namespace Klangkern.Api.Endpoints;
 
@@ -15,8 +14,8 @@ internal static class MixerEndpoints
     private const float MaximumVolume = 1f;
     private const float MinimumEqDb = -12f;
     private const float MaximumEqDb = 12f;
-    private static readonly string[] EqBands = ["low", "mid", "high"];
-    private const string OutputActiveReason = "output_active";
+    private static readonly (string Path, Wire.Control Control)[] EqBands =
+        [("low", Wire.Control.Low), ("mid", Wire.Control.Mid), ("high", Wire.Control.High)];
 
     /// <summary>Registers the existing HTTP controls and the WebSocket status endpoint.</summary>
     public static void MapMixerEndpoints(this WebApplication app, AudioSettings audioSettings)
@@ -25,7 +24,8 @@ internal static class MixerEndpoints
         var statusStream = app.Services.GetRequiredService<StatusStream>();
 
         app.MapGet("/api/status/ws", (HttpContext context) => statusStream.ConnectAsync(context));
-        app.MapGet("/api/status", () => SendAsync(engine, "status"));
+        app.MapGet("/api/status", async (CancellationToken token) =>
+            await engine.GetStatusAsync(token) is { } status ? Results.Ok(EngineStatusJson.Project(status)) : EngineUnavailable());
         app.MapPut("/api/effects/rack", (EffectRack rack, CancellationToken token) =>
             rack.IsValid() ? audioSettings.SaveRackAsync(engine, rack, token)
                 : Task.FromResult(Results.BadRequest()));
@@ -33,108 +33,101 @@ internal static class MixerEndpoints
         var channels = app.MapGroup("/api/channels/{id:int}");
         channels.MapPut("/gain", (int id, Gain body) =>
             HasChannelId(id) && float.IsFinite(body.Value) && body.Value is >= MinimumGain and <= MaximumGain
-                ? SendAsync(engine, $"gain {id} {body.Value.ToString(CultureInfo.InvariantCulture)}")
+                ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Gain, Level = body.Value })
                 : Task.FromResult(Results.BadRequest()));
 
         channels.MapPut("/volume", (int id, Volume body) =>
             HasChannelId(id) && float.IsFinite(body.Value) && body.Value is >= MinimumVolume and <= MaximumVolume
-                ? SendAsync(engine, $"volume {id} {body.Value.ToString(CultureInfo.InvariantCulture)}")
+                ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Volume, Level = body.Value })
                 : Task.FromResult(Results.BadRequest()));
 
         channels.MapPut("/mute", (int id, Mute body) =>
             HasChannelId(id)
-                ? SendAsync(engine, $"mute {id} {(body.Value ? 1 : 0)}")
+                ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Mute, Enabled = body.Value })
                 : Task.FromResult(Results.BadRequest()));
 
         channels.MapPut("/solo", (int id, Solo body) =>
             HasChannelId(id) && body.Value is bool value
-                ? SendAsync(engine, $"solo {id} {(value ? 1 : 0)}")
+                ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Solo, Enabled = value })
                 : Task.FromResult(Results.BadRequest()));
 
         channels.MapPut("/source", (int id, Source body, CancellationToken token) =>
             SetSourceAsync(audioSettings, engine, id, body, token));
         channels.MapPut("/effect", (int id, Effect body, CancellationToken token) =>
             HasChannelId(id) && body.Value is 0 or 1
-                ? audioSettings.SaveRouteAsync(engine, id, "effect",
-                    body.Value.Value.ToString(CultureInfo.InvariantCulture), token)
+                ? audioSettings.SaveRouteAsync(engine,
+                    new() { Channel = (uint)id, Control = Wire.Control.Effect, Selection = (uint)body.Value.Value }, token)
                 : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/effectDrive", (int id, EffectDrive body, CancellationToken token) =>
             HasChannelId(id) && body.Value is >= 0 and <= 10
-                ? audioSettings.SaveRouteAsync(engine, id, "effectDrive",
-                    body.Value.Value.ToString(CultureInfo.InvariantCulture), token)
+                ? audioSettings.SaveRouteAsync(engine,
+                    new() { Channel = (uint)id, Control = Wire.Control.EffectDrive, Level = body.Value.Value }, token)
                 : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/physicalConnected", (int id, PhysicalConnection body, CancellationToken token) =>
             HasChannelId(id) && body.Value is bool connected
-                ? SendRouteAsync(engine, $"physical {id} {(connected ? 1 : 0)}", token)
+                ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Physical, Enabled = connected }, token)
                 : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/capturePort", (int id, HardwarePort body, CancellationToken token) =>
-            SetHardwarePortAsync(audioSettings, engine, id, "capturePort", body, token));
+            SetHardwarePortAsync(audioSettings, engine, id, Wire.Control.CapturePort, body, token));
         channels.MapPut("/playbackPort", (int id, HardwarePort body, CancellationToken token) =>
-            SetHardwarePortAsync(audioSettings, engine, id, "playbackPort", body, token));
+            SetHardwarePortAsync(audioSettings, engine, id, Wire.Control.PlaybackPort, body, token));
 
-        foreach (var band in EqBands)
+        foreach (var (path, band) in EqBands)
         {
-            channels.MapPut($"/{band}", (int id, Eq body) =>
+            channels.MapPut($"/{path}", (int id, Eq body) =>
                 HasChannelId(id) && body.Value is >= MinimumEqDb and <= MaximumEqDb
-                    ? SendAsync(engine, $"{band} {id} {body.Value.Value.ToString(CultureInfo.InvariantCulture)}")
+                    ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = band, Level = body.Value.Value })
                     : Task.FromResult(Results.BadRequest()));
         }
     }
 
     private static bool HasChannelId(int id) => id >= FirstChannel;
 
-    private static async Task<IResult> SendAsync(EngineClient engine, string command) =>
-        RouteResult(await engine.SendAsync(command, CancellationToken.None));
-
     private static Task<IResult> SetSourceAsync(
         AudioSettings audioSettings, EngineClient engine, int id, Source body, CancellationToken token) =>
         HasChannelId(id) && body.Value is int source && source >= DisconnectedSource
-            ? audioSettings.SaveRouteAsync(engine, id, "source", source.ToString(CultureInfo.InvariantCulture), token)
+            ? audioSettings.SaveRouteAsync(engine,
+                new() { Channel = (uint)id, Control = Wire.Control.Source, Selection = (uint)source }, token)
             : Task.FromResult(Results.BadRequest());
 
     private static Task<IResult> SetHardwarePortAsync(
-        AudioSettings audioSettings, EngineClient engine, int id, string command, HardwarePort body, CancellationToken token)
+        AudioSettings audioSettings, EngineClient engine, int id, Wire.Control control, HardwarePort body, CancellationToken token)
     {
         const int maximumPortNameBytes = 512;
         if (!HasChannelId(id) || body.Value is not string port || port.Any(char.IsControl)
             || System.Text.Encoding.UTF8.GetByteCount(port) > maximumPortNameBytes)
             return Task.FromResult(Results.BadRequest());
 
-        return audioSettings.SaveRouteAsync(engine, id, command, port, token);
+        return audioSettings.SaveRouteAsync(engine, new() { Channel = (uint)id, Control = control, Port = port }, token);
     }
 
-    internal static async Task<IResult> SendRouteAsync(EngineClient engine, string command, CancellationToken token) =>
-        RouteResult(await engine.SendAsync(command, token));
+    internal static async Task<IResult> SendRouteAsync(EngineClient engine, Wire.ChannelUpdate update,
+        CancellationToken token = default) => RouteResult(await engine.UpdateAsync(update, token));
 
-    internal static IResult RouteResult(JsonElement? result)
+    internal static IResult RouteResult(Wire.Reply? result)
     {
-        if (result is null)
-            return EngineUnavailable();
+        if (result is null) return EngineUnavailable();
+        if (result.Ack is { } ack)
+            return ack.HasRevision ? Results.Ok(new { ok = true, revision = ack.Revision }) : Results.Ok(new { ok = true });
 
-        if (result.Value.TryGetProperty("reason", out var reason))
+        var message = result.Error switch
         {
-            var code = reason.GetString();
-            if (code == "channel_unavailable")
-                return Results.Problem("This channel is unavailable on the active audio device.", statusCode: 400);
-            var message = code switch
-            {
-                OutputActiveReason => "Mute this output before changing its routing.",
-                "mute_pending" => "The output is still ramping to silence. Try again.",
-                "playback_unavailable" => "The matching physical JACK port is unavailable.",
-                "hardware_port_unavailable" => "That physical JACK port is unavailable.",
-                "hardware_settings_write_failed" => "Could not save the hardware port selection on the Pi.",
-                "capture_in_use" => "Mute all outputs fed by this input before changing its hardware port.",
-                "jack_connection_failed" => "JACK could not change the connection.",
-                "invalid_rack" => "Check plugin parameters, use existing jacks and avoid feedback loops.",
-                "stale_rack" => "The rack changed. Try again with the latest settings.",
-                "vst3_unavailable" => "No free VST3 worker is available for this effect.",
-                _ => null
-            };
-            if (message is not null)
-                return Results.Problem(message, statusCode: StatusCodes.Status409Conflict);
-        }
-
-        return Results.Json(result.Value);
+            Wire.Error.ChannelUnavailable => "This channel is unavailable on the active audio device.",
+            Wire.Error.OutputActive => "Mute this output before changing its routing.",
+            Wire.Error.MutePending => "The output is still ramping to silence. Try again.",
+            Wire.Error.PlaybackUnavailable => "The matching physical JACK port is unavailable.",
+            Wire.Error.HardwarePortUnavailable => "That physical JACK port is unavailable.",
+            Wire.Error.HardwareSettingsWriteFailed => "Could not save the hardware port selection on the Pi.",
+            Wire.Error.CaptureInUse => "Mute all outputs fed by this input before changing its hardware port.",
+            Wire.Error.JackConnectionFailed => "JACK could not change the connection.",
+            Wire.Error.InvalidRack => "Check plugin parameters, use existing jacks and avoid feedback loops.",
+            Wire.Error.StaleRack => "The rack changed. Try again with the latest settings.",
+            Wire.Error.Vst3Unavailable => "No free VST3 worker is available for this effect.",
+            _ => "Invalid engine command.",
+        };
+        var statusCode = result.Error is Wire.Error.ChannelUnavailable or Wire.Error.InvalidRequest or Wire.Error.None
+            ? StatusCodes.Status400BadRequest : StatusCodes.Status409Conflict;
+        return Results.Problem(message, statusCode: statusCode);
     }
 
     private static IResult EngineUnavailable() =>

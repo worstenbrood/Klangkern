@@ -2,7 +2,6 @@
 
 #include <jack/jack.h>
 
-#include <ostream>
 #include <string>
 #include <vector>
 
@@ -26,34 +25,6 @@ inline bool has_channel(jack_client_t* client, unsigned direction, unsigned id)
     return count == id;
 }
 
-inline void write_name(std::ostream& json, const std::string& name)
-{
-    constexpr char hex[] = "0123456789abcdef";
-    json << '"';
-    for (unsigned char character : name) {
-        if (character == '"' || character == '\\')
-            json << '\\' << static_cast<char>(character);
-        else if (character < 0x20)
-            json << "\\u00" << hex[character >> 4] << hex[character & 15];
-        else
-            json << static_cast<char>(character);
-    }
-    json << '"';
-}
-
-inline void write_available(std::ostream& json, jack_client_t* client, unsigned direction)
-{
-    const auto** ports = jack_get_ports(client, nullptr, JACK_DEFAULT_AUDIO_TYPE, direction | JackPortIsPhysical);
-    json << '[';
-    for (std::size_t index = 0; ports && ports[index]; ++index) {
-        if (index != 0)
-            json << ',';
-        write_name(json, ports[index]);
-    }
-    jack_free(ports);
-    json << ']';
-}
-
 inline std::vector<std::string> connections(jack_client_t* client, jack_port_t* mixer_port, unsigned direction)
 {
     std::vector<std::string> result;
@@ -64,15 +35,6 @@ inline std::vector<std::string> connections(jack_client_t* client, jack_port_t* 
     }
     jack_free(ports);
     return result;
-}
-
-inline void write_connection(std::ostream& json, jack_client_t* client, jack_port_t* port, unsigned direction)
-{
-    const auto connected = connections(client, port, direction);
-    if (connected.empty())
-        json << "null";
-    else
-        write_name(json, connected.front());
 }
 
 // Runs on the control thread. Non-hardware connections are left alone.

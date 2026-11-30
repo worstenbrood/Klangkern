@@ -4,7 +4,6 @@
 #include <array>
 #include <atomic>
 #include <istream>
-#include <ostream>
 #include <string>
 
 namespace effect_rack {
@@ -59,15 +58,28 @@ struct Rack {
     bool read(std::istream& stream) {
         for (auto& slot : slots) {
             if (!(stream >> slot.kind >> slot.sources >> slot.bypass >> slot.parameter_count)
-                || slot.parameter_count > internal_plugins::max_parameters || slot.bypass > 1
+                || slot.parameter_count > internal_plugins::max_parameters)
+                return false;
+            for (unsigned i = 0; i < slot.parameter_count; ++i)
+                if (!(stream >> slot.parameters[i])) return false;
+        }
+        for (auto& route : routes)
+            if (!(stream >> route)) return false;
+        std::string extra;
+        return !(stream >> extra) && valid();
+    }
+
+    bool valid() const noexcept {
+        for (const auto& slot : slots) {
+            if (slot.parameter_count > internal_plugins::max_parameters || slot.bypass > 1
                 || slot.sources > source_mask || (slot.kind == empty && slot.sources != 0))
                 return false;
             const auto* plugin = internal_plugins::find(slot.kind);
             if (plugin && slot.parameter_count != plugin->parameter_count)
                 return false;
             for (unsigned i = 0; i < slot.parameter_count; ++i)
-                if (!(stream >> slot.parameters[i]) || (plugin ? !plugin->parameters[i].accepts(slot.parameters[i])
-                    : !std::isfinite(slot.parameters[i]) || slot.parameters[i] < 0.f || slot.parameters[i] > 1.f))
+                if (plugin ? !plugin->parameters[i].accepts(slot.parameters[i])
+                    : !std::isfinite(slot.parameters[i]) || slot.parameters[i] < 0.f || slot.parameters[i] > 1.f)
                     return false;
         }
         Plan plan;
@@ -75,11 +87,25 @@ struct Rack {
             if (slots[i].kind != empty && !resolve(count + i + 1, plan))
                 return false;
         }
-        for (auto& route : routes)
-            if (!(stream >> route) || (route != disconnected && !valid_source(route)))
+        for (auto route : routes)
+            if (route != disconnected && !valid_source(route))
                 return false;
-        std::string extra;
-        return !(stream >> extra);
+        return true;
+    }
+
+    // Older racks could bypass a VST3 slot separately from its published parameter.
+    void migrate_vst_bypass() noexcept {
+        for (auto& slot : slots) {
+            if (!slot.bypass || !internal_plugins::is_external(slot.kind)) continue;
+            const auto* plugin = internal_plugins::find(slot.kind);
+            if (!plugin) continue;
+            for (unsigned i = 0; i < plugin->parameter_count; ++i) {
+                if (!plugin->parameters[i].host_bypass) continue;
+                slot.parameters[i] = 1.f;
+                break;
+            }
+            slot.bypass = false;
+        }
     }
 
     bool same_path(const Rack& other, unsigned output) const noexcept {
@@ -97,27 +123,7 @@ struct Rack {
         return true;
     }
 
-    void write(std::ostream& json, unsigned revision) const {
-        json << "{\"revision\":" << revision << ",\"slots\":[";
-        for (unsigned i = 0; i < count; ++i) {
-            const auto& slot = slots[i];
-            if (i) json << ',';
-            json << "{\"kind\":" << slot.kind << ",\"sources\":" << slot.sources
-                 << ",\"bypass\":" << (slot.bypass ? "true" : "false")
-                 << ",\"parameters\":[";
-            for (unsigned parameter = 0; parameter < slot.parameter_count; ++parameter) {
-                if (parameter) json << ',';
-                json << slot.parameters[parameter];
-            }
-            json << "]}";
-        }
-        json << "],\"routes\":[";
-        for (unsigned i = 0; i < count; ++i) {
-            if (i) json << ',';
-            json << routes[i];
-        }
-        json << "]}";
-    }
+
 };
 
 template<class ReadInput, class ProcessEffect>

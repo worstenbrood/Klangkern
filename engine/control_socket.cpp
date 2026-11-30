@@ -1,5 +1,6 @@
 #include "control_socket.hpp"
 
+#include <arpa/inet.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -8,19 +9,77 @@
 
 #include <cstdio>
 #include <cstring>
+#include <cerrno>
+#include <chrono>
+#include <cstdint>
 
 namespace {
-constexpr std::size_t command_limit = 1024;
+constexpr std::uint32_t frame_limit = 256 * 1024;
 constexpr int control_backlog = 8;
 constexpr int control_poll_interval_ms = 200;
-constexpr timeval control_peer_timeout{1, 0};
+constexpr auto control_peer_timeout = std::chrono::seconds(1);
 constexpr mode_t control_socket_umask = S_IRWXG | S_IRWXO;
+
+using Clock = std::chrono::steady_clock;
+
+template<class Transfer>
+bool transfer_frame(int peer, short event, Clock::time_point deadline, char* data, std::size_t size, Transfer transfer)
+{
+    while (size) {
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
+        if (remaining.count() <= 0) return false;
+        pollfd io{peer, event, 0};
+        const int ready = poll(&io, 1, static_cast<int>(remaining.count()));
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready <= 0) return false;
+        const auto count = transfer(data, size);
+        if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        if (count <= 0) return false;
+        data += count;
+        size -= static_cast<std::size_t>(count);
+    }
+    return true;
+}
+
+void handle_peer(int peer, const ControlCommand& handle_command)
+{
+    using namespace klangkern::control;
+    const auto deadline = Clock::now() + control_peer_timeout;
+    auto receive = [&](char* data, std::size_t length) {
+        return transfer_frame(peer, POLLIN, deadline, data, length,
+            [peer](char* bytes, std::size_t size) { return recv(peer, bytes, size, MSG_DONTWAIT); });
+    };
+    auto transmit = [&](char* data, std::size_t length) {
+        return transfer_frame(peer, POLLOUT, deadline, data, length,
+            [peer](const char* bytes, std::size_t size) { return send(peer, bytes, size, MSG_DONTWAIT | MSG_NOSIGNAL); });
+    };
+    std::uint32_t network_size;
+    if (!receive(reinterpret_cast<char*>(&network_size), sizeof(network_size))) return;
+    const auto size = ntohl(network_size);
+    if (size == 0 || size > frame_limit) return;
+    std::string frame(size, '\0');
+    if (!receive(frame.data(), size)) return;
+    Request request;
+    Reply reply;
+    if (request.ParseFromArray(frame.data(), static_cast<int>(size)))
+        reply = handle_command(request);
+    else
+        reply.set_error(ERROR_INVALID_REQUEST);
+    if (!reply.SerializeToString(&frame) || frame.empty() || frame.size() > frame_limit) return;
+    network_size = htonl(static_cast<std::uint32_t>(frame.size()));
+    if (transmit(reinterpret_cast<char*>(&network_size), sizeof(network_size)))
+        transmit(frame.data(), frame.size());
+}
 }
 
 int run_control_socket(const char* path, const volatile std::sig_atomic_t& running, const ControlCommand& handle_command)
 {
-    const int listener = socket(AF_UNIX, SOCK_STREAM, 0);
     sockaddr_un address{};
+    if (std::strlen(path) >= sizeof(address.sun_path)) {
+        std::fprintf(stderr, "Control socket path is too long\n");
+        return 1;
+    }
+    const int listener = socket(AF_UNIX, SOCK_STREAM, 0);
     address.sun_family = AF_UNIX;
     std::strcpy(address.sun_path, path);
     umask(control_socket_umask);
@@ -43,22 +102,7 @@ int run_control_socket(const char* path, const volatile std::sig_atomic_t& runni
         if (peer < 0)
             continue;
 
-        setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &control_peer_timeout, sizeof(control_peer_timeout));
-        setsockopt(peer, SOL_SOCKET, SO_SNDTIMEO, &control_peer_timeout, sizeof(control_peer_timeout));
-
-        std::string line;
-        char character;
-        while (line.size() < command_limit && read(peer, &character, 1) == 1 && character != '\n')
-            line += character;
-
-        const auto response = handle_command(line) + "\n";
-        std::size_t sent = 0;
-        while (sent < response.size()) {
-            const auto written = send(peer, response.data() + sent, response.size() - sent, MSG_NOSIGNAL);
-            if (written <= 0)
-                break;
-            sent += static_cast<std::size_t>(written);
-        }
+        handle_peer(peer, handle_command);
         close(peer);
     }
 

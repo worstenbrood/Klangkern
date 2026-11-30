@@ -6,7 +6,6 @@
 #include <deque>
 #include <iomanip>
 #include <istream>
-#include <ostream>
 #include <sstream>
 #include <string>
 
@@ -121,33 +120,4 @@ inline void load_external(std::istream& catalog)
     }
 }
 
-inline void write_catalog(std::ostream& json)
-{
-    json << '[';
-    auto write_bus = [&](const char* key, const AudioBus& bus) {
-        json << ",\"" << key << "\":[{\"name\":" << std::quoted(bus.name)
-             << ",\"channels\":" << bus.channels << "}]";
-    };
-    auto write_plugin = [&](unsigned kind, const Plugin& plugin) {
-        if (kind > 1) json << ',';
-        json << "{\"kind\":" << kind << ",\"id\":" << std::quoted(plugin.id)
-             << ",\"name\":" << std::quoted(plugin.name)
-             << ",\"format\":\"" << (is_external(kind) ? "vst3" : "internal") << '"';
-        write_bus("inputs", plugin.input);
-        write_bus("outputs", plugin.output);
-        json << ",\"parameters\":[";
-        for (unsigned i = 0; i < plugin.parameter_count; ++i) {
-            if (i) json << ',';
-            const auto& param = plugin.parameters[i];
-            const char* type = param.type == Type::Float ? "float" : param.type == Type::Integer ? "integer" : "boolean";
-            json << "{\"id\":" << std::quoted(param.id) << ",\"name\":" << std::quoted(param.name) << ",\"type\":\"" << type
-                 << "\",\"min\":" << param.min << ",\"max\":" << param.max << ",\"default\":" << param.initial
-                 << ",\"step\":" << param.step << ",\"unit\":" << std::quoted(param.unit) << '}';
-        }
-        json << "]}";
-    };
-    for (unsigned kind = 1; kind < plugins.size(); ++kind) write_plugin(kind, plugins[kind]);
-    for (const auto& plugin : external_plugins) write_plugin(plugin.kind, plugin.definition);
-    json << ']';
-}
 }

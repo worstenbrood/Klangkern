@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Klangkern.Api.Engine;
+using Wire = Klangkern.Control;
 
 namespace Klangkern.Api.Endpoints;
 
@@ -67,7 +68,7 @@ internal sealed class AudioSettings(string directory)
     }
 
     /// <summary>Changes and saves a route for the active audio device.</summary>
-    public async Task<IResult> SaveRouteAsync(EngineClient engine, int id, string command, string value, CancellationToken token)
+    public async Task<IResult> SaveRouteAsync(EngineClient engine, Wire.ChannelUpdate update, CancellationToken token)
     {
         await writes.WaitAsync(token);
         try
@@ -75,36 +76,34 @@ internal sealed class AudioSettings(string directory)
             var configuration = await LoadConfigurationAsync(token);
             var runtime = await ReadAsync<AudioRuntime>("audio-runtime.json", token);
             if (runtime is null)
-                return await MixerEndpoints.SendRouteAsync(engine, $"{command} {id} {value}", token);
+                return await MixerEndpoints.SendRouteAsync(engine, update, token);
             if (runtime.Active is not string active || active != configuration.Device?.Id)
                 return Results.Problem("Wait until the selected audio device is active.", statusCode: 409);
 
-            var status = await engine.SendAsync("status", token);
-            if (status is null || !status.Value.TryGetProperty("deviceProfile", out var profile)
-                || profile.GetString() != active)
+            var status = await engine.GetStatusAsync(token);
+            if (status is null || status.DeviceProfile != active)
                 return Results.Problem("The audio device is changing. Try again.", statusCode: 409);
 
-            var channels = status.Value.GetProperty("channels");
-            if (id < 1 || id > channels.GetArrayLength())
+            var channels = status.Channels;
+            var channel = channels.FirstOrDefault(entry => entry.Id == update.Channel);
+            if (channel is null)
                 return Results.BadRequest();
-            if (!channels[id - 1].TryGetProperty(command, out var previous))
-                return Results.Problem("This engine does not support the requested route.", statusCode: 409);
-            var patchCommand = command is "source" or "effect" or "effectDrive";
-            var prior = patchCommand ? previous.GetRawText() : previous.GetString() ?? "";
-            var result = await engine.SendAsync($"{command} {id} {value}", CancellationToken.None);
-            if (result is null || !result.Value.TryGetProperty("ok", out var accepted) || accepted.ValueKind != JsonValueKind.True)
+            var control = update.Control;
+            var id = (int)update.Channel;
+            var prior = PreviousRoute(channel, control);
+            var result = await engine.UpdateAsync(update, CancellationToken.None);
+            if (result?.Ack is null)
                 return MixerEndpoints.RouteResult(result);
 
-            if (patchCommand)
+            if (update.ValueCase is Wire.ChannelUpdate.ValueOneofCase.Selection or Wire.ChannelUpdate.ValueOneofCase.Level)
             {
                 var patchbays = configuration.Patchbays ?? new();
                 if (!patchbays.TryGetValue(active, out var devicePatchbays))
                     patchbays[active] = devicePatchbays = new();
-                var routing = channels.EnumerateArray().ToDictionary(
-                    channel => channel.GetProperty("id").GetInt32(), channel => channel.GetProperty(command));
-                using var numericValue = JsonDocument.Parse(value);
-                routing[id] = numericValue.RootElement;
-                if (command == "source")
+                var routing = channels.ToDictionary(
+                    entry => (int)entry.Id, entry => RouteNumber(PreviousRoute(entry, control)));
+                routing[id] = RouteNumber(update);
+                if (control == Wire.Control.Source)
                     devicePatchbays["mixer"] = JsonSerializer.SerializeToElement(new MixerPatchbay(routing), JsonOptions);
                 else
                 {
@@ -112,7 +111,7 @@ internal sealed class AudioSettings(string directory)
                         && existing.ValueKind == JsonValueKind.Object
                         ? existing.EnumerateObject().ToDictionary(property => property.Name, property => property.Value)
                         : new Dictionary<string, JsonElement>();
-                    effectSettings[command == "effect" ? "outputEffects" : "outputDrive"] =
+                    effectSettings[control == Wire.Control.Effect ? "outputEffects" : "outputDrive"] =
                         JsonSerializer.SerializeToElement(routing, JsonOptions);
                     devicePatchbays["effects"] = JsonSerializer.SerializeToElement(effectSettings, JsonOptions);
                 }
@@ -120,9 +119,13 @@ internal sealed class AudioSettings(string directory)
             }
             else
             {
-                if (!configuration.PortProfiles.TryGetValue(active, out var ports))
-                    configuration.PortProfiles[active] = ports = new PortProfile(new(), new());
-                (command == "capturePort" ? ports.Capture : ports.Playback)[id] = value;
+                var profiles = configuration.PortProfiles ?? new();
+                profiles.TryGetValue(active, out var previousPorts);
+                var capture = previousPorts?.Capture ?? new();
+                var playback = previousPorts?.Playback ?? new();
+                (control == Wire.Control.CapturePort ? capture : playback)[id] = update.Port;
+                profiles[active] = new PortProfile(capture, playback);
+                configuration = configuration with { PortProfiles = profiles };
             }
             try
             {
@@ -131,7 +134,7 @@ internal sealed class AudioSettings(string directory)
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                await engine.SendAsync($"{command} {id} {prior}", CancellationToken.None);
+                await engine.UpdateAsync(prior, CancellationToken.None);
                 return Results.Problem("Could not save the route on the Pi.", statusCode: 503);
             }
             return MixerEndpoints.RouteResult(result);
@@ -146,6 +149,24 @@ internal sealed class AudioSettings(string directory)
         }
     }
 
+    private static JsonElement RouteNumber(Wire.ChannelUpdate update) =>
+        update.ValueCase == Wire.ChannelUpdate.ValueOneofCase.Level
+            ? JsonSerializer.SerializeToElement(update.Level) : JsonSerializer.SerializeToElement(update.Selection);
+
+    private static Wire.ChannelUpdate PreviousRoute(Wire.ChannelStatus channel, Wire.Control control)
+    {
+        var update = new Wire.ChannelUpdate { Channel = channel.Id, Control = control };
+        switch (control)
+        {
+            case Wire.Control.Source: update.Selection = channel.Source; break;
+            case Wire.Control.Effect: update.Selection = channel.Effect; break;
+            case Wire.Control.EffectDrive: update.Level = channel.EffectDrive; break;
+            case Wire.Control.CapturePort: update.Port = channel.CapturePort; break;
+            case Wire.Control.PlaybackPort: update.Port = channel.PlaybackPort; break;
+        }
+        return update;
+    }
+
     /// <summary>Applies an entire rack and saves it in the active device's patchbays.</summary>
     public async Task<IResult> SaveRackAsync(EngineClient engine, EffectRack rack, CancellationToken token)
     {
@@ -155,20 +176,18 @@ internal sealed class AudioSettings(string directory)
             var configuration = await LoadConfigurationAsync(token);
             var runtime = await ReadAsync<AudioRuntime>("audio-runtime.json", token);
             if (runtime is null)
-                return await MixerEndpoints.SendRouteAsync(engine, rack.Command(rack.Revision), token);
+                return MixerEndpoints.RouteResult(await engine.UpdateRackAsync(rack.ToWire(), token));
 
-            var status = await engine.SendAsync("status", token);
+            var status = await engine.GetStatusAsync(token);
             if (runtime.Active is not string active || active != configuration.Device?.Id
-                || status is null || !status.Value.TryGetProperty("deviceProfile", out var profile)
-                || profile.GetString() != active)
+                || status is null || status.DeviceProfile != active)
                 return Results.Problem("Wait until the selected audio device is active.", statusCode: 409);
 
-            if (!status.Value.TryGetProperty("effectRack", out var previous)
-                || previous.Deserialize<EffectRack>(JsonOptions) is not { } prior || !prior.IsValid())
+            if (status.EffectRack is not { } prior)
                 return Results.Problem("This engine does not support the effects rack.", statusCode: 409);
 
-            var result = await engine.SendAsync(rack.Command(rack.Revision), CancellationToken.None);
-            if (result is not JsonElement reply || !reply.TryGetProperty("revision", out var revision))
+            var result = await engine.UpdateRackAsync(rack.ToWire(), CancellationToken.None);
+            if (result?.Ack is not { HasRevision: true } ack)
                 return MixerEndpoints.RouteResult(result);
 
             var patchbays = configuration.Patchbays ?? new();
@@ -181,7 +200,8 @@ internal sealed class AudioSettings(string directory)
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                await engine.SendAsync(prior.Command(revision.GetUInt32()), CancellationToken.None);
+                prior.Revision = ack.Revision;
+                await engine.UpdateRackAsync(prior, CancellationToken.None);
                 return Results.Problem("Could not save the effects rack on the Pi.", statusCode: 503);
             }
             return MixerEndpoints.RouteResult(result);
@@ -291,7 +311,7 @@ internal sealed class AudioSettings(string directory)
     private sealed record AudioDevice(string Id, string Pcm, string Label, bool Capture, bool Playback,
         Guid? Revision = null, int SampleRate = DefaultSampleRate, int BufferSize = DefaultBufferSize, int BitDepth = 0);
     private sealed record AudioRuntime(string? Active, string? Error);
-    private sealed record AudioConfiguration(AudioDevice? Device, Dictionary<string, PortProfile> PortProfiles,
+    private sealed record AudioConfiguration(AudioDevice? Device, Dictionary<string, PortProfile>? PortProfiles,
         Dictionary<string, Dictionary<string, JsonElement>>? Patchbays = null);
     private sealed record PortProfile(Dictionary<int, string> Capture, Dictionary<int, string> Playback);
     private sealed record MixerPatchbay(Dictionary<int, JsonElement> OutputSources);

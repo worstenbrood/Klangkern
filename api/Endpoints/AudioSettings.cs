@@ -43,8 +43,8 @@ internal sealed class AudioSettings(string directory)
         }
     }
 
-    /// <summary>Changes and saves a hardware route for the active card.</summary>
-    public async Task<IResult> SavePortAsync(EngineClient engine, int id, string command, string port, CancellationToken token)
+    /// <summary>Changes and saves a route for the active audio device.</summary>
+    public async Task<IResult> SaveRouteAsync(EngineClient engine, int id, string command, string value, CancellationToken token)
     {
         await writes.WaitAsync(token);
         try
@@ -52,7 +52,7 @@ internal sealed class AudioSettings(string directory)
             var configuration = await LoadConfigurationAsync(token);
             var runtime = await ReadAsync<AudioRuntime>("audio-runtime.json", token);
             if (runtime is null)
-                return await MixerEndpoints.SendRouteAsync(engine, $"{command} {id} {port}", token);
+                return await MixerEndpoints.SendRouteAsync(engine, $"{command} {id} {value}", token);
             if (runtime.Active is not string active || active != configuration.Device?.Id)
                 return Results.Problem("Wait until the selected audio device is active.", statusCode: 409);
 
@@ -61,14 +61,30 @@ internal sealed class AudioSettings(string directory)
                 || profile.GetString() != active)
                 return Results.Problem("The audio device is changing. Try again.", statusCode: 409);
 
-            var prior = status.Value.GetProperty("channels")[id - 1].GetProperty(command).GetString() ?? "";
-            var result = await engine.SendAsync($"{command} {id} {port}", CancellationToken.None);
+            var channels = status.Value.GetProperty("channels");
+            var previous = channels[id - 1].GetProperty(command);
+            var prior = command == "source" ? previous.GetRawText() : previous.GetString() ?? "";
+            var result = await engine.SendAsync($"{command} {id} {value}", CancellationToken.None);
             if (result is null || !result.Value.TryGetProperty("ok", out var accepted) || accepted.ValueKind != JsonValueKind.True)
                 return MixerEndpoints.RouteResult(result);
 
-            if (!configuration.PortProfiles.TryGetValue(active, out var ports))
-                configuration.PortProfiles[active] = ports = new PortProfile(new(), new());
-            (command == "capturePort" ? ports.Capture : ports.Playback)[id] = port;
+            if (command == "source")
+            {
+                var patchbays = configuration.Patchbays ?? new();
+                if (!patchbays.TryGetValue(active, out var devicePatchbays))
+                    patchbays[active] = devicePatchbays = new();
+                var outputSources = channels.EnumerateArray().ToDictionary(
+                    channel => channel.GetProperty("id").GetInt32(), channel => channel.GetProperty("source").GetInt32());
+                outputSources[id] = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                devicePatchbays["mixer"] = JsonSerializer.SerializeToElement(new MixerPatchbay(outputSources), JsonOptions);
+                configuration = configuration with { Patchbays = patchbays };
+            }
+            else
+            {
+                if (!configuration.PortProfiles.TryGetValue(active, out var ports))
+                    configuration.PortProfiles[active] = ports = new PortProfile(new(), new());
+                (command == "capturePort" ? ports.Capture : ports.Playback)[id] = value;
+            }
             try
             {
                 // Once the engine has changed a route, finish writing even if the tab disconnects.
@@ -77,7 +93,7 @@ internal sealed class AudioSettings(string directory)
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 await engine.SendAsync($"{command} {id} {prior}", CancellationToken.None);
-                return Results.Problem("Could not save the hardware port on the Pi.", statusCode: 503);
+                return Results.Problem("Could not save the route on the Pi.", statusCode: 503);
             }
             return MixerEndpoints.RouteResult(result);
         }
@@ -185,6 +201,8 @@ internal sealed class AudioSettings(string directory)
     internal sealed record AudioSelection(string? Id);
     private sealed record AudioDevice(string Id, string Pcm, string Label, bool Capture, bool Playback, Guid? Revision = null);
     private sealed record AudioRuntime(string? Active, string? Error);
-    private sealed record AudioConfiguration(AudioDevice? Device, Dictionary<string, PortProfile> PortProfiles);
+    private sealed record AudioConfiguration(AudioDevice? Device, Dictionary<string, PortProfile> PortProfiles,
+        Dictionary<string, Dictionary<string, JsonElement>>? Patchbays = null);
     private sealed record PortProfile(Dictionary<int, string> Capture, Dictionary<int, string> Playback);
+    private sealed record MixerPatchbay(Dictionary<int, int> OutputSources);
 }

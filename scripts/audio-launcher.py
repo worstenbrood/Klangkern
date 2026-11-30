@@ -58,7 +58,11 @@ def port_profile(device):
                 ord(character) < 32 for character in port
             ):
                 lines.append(f"{direction} {channel} {json.dumps(port, ensure_ascii=False)}")
-    return {"KLANGKERN_PORT_PROFILE": "\n".join(lines)}
+    patchbays = (configuration.get("patchbays") or {}).get(device["id"], {})
+    routes = patchbays.get("mixer", {}).get("outputSources", {})
+    mixer = [f"{output} {source}" for output, source in routes.items()
+             if output in ("1", "2", "3", "4", "5", "6", "7", "8") and type(source) is int and 0 <= source <= 8]
+    return {"KLANGKERN_PORT_PROFILE": "\n".join(lines), "KLANGKERN_MIXER_PATCH": "\n".join(mixer)}
 
 
 def write_settings(filename, contents):

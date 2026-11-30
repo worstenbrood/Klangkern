@@ -389,6 +389,24 @@ bool register_ports(jack_client_t* client)
     return true;
 }
 
+void restore_mixer_patch()
+{
+    const auto* patch = std::getenv("KLANGKERN_MIXER_PATCH");
+    if (!patch)
+        return;
+
+    std::istringstream routes(patch);
+    std::string line;
+    while (std::getline(routes, line)) {
+        std::istringstream route(line);
+        unsigned output, source;
+        std::string extra;
+        if ((route >> output >> source) && !(route >> extra)
+            && output >= first_channel && output <= channel_count && source <= channel_count)
+            sources[output - first_channel].store(source, std::memory_order_relaxed);
+    }
+}
+
 // The control loop handles one request at a time outside the audio callback.
 } // namespace
 
@@ -415,6 +433,7 @@ int main(int argc, char** argv)
     jack_set_process_callback(client, process, nullptr);
     jack_set_xrun_callback(client, xrun, nullptr);
     jack_on_shutdown(client, shutdown, nullptr);
+    restore_mixer_patch();
     if (jack_activate(client) != 0) {
         jack_client_close(client);
         return 1;

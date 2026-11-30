@@ -50,7 +50,7 @@ internal static class MixerEndpoints
                 : Task.FromResult(Results.BadRequest()));
 
         channels.MapPut("/source", (int id, Source body, CancellationToken token) =>
-            SetSourceAsync(engine, id, body, token));
+            SetSourceAsync(audioSettings, engine, id, body, token));
         channels.MapPut("/physicalConnected", (int id, PhysicalConnection body, CancellationToken token) =>
             IsChannel(id) && body.Value is bool connected
                 ? SendRouteAsync(engine, $"physical {id} {(connected ? 1 : 0)}", token)
@@ -76,9 +76,10 @@ internal static class MixerEndpoints
             ? Results.Json(result)
             : EngineUnavailable();
 
-    private static Task<IResult> SetSourceAsync(EngineClient engine, int id, Source body, CancellationToken token) =>
+    private static Task<IResult> SetSourceAsync(
+        AudioSettings audioSettings, EngineClient engine, int id, Source body, CancellationToken token) =>
         IsChannel(id) && body.Value is int source && source is >= DisconnectedSource and <= ChannelCount
-            ? SendRouteAsync(engine, $"source {id} {source}", token)
+            ? audioSettings.SaveRouteAsync(engine, id, "source", source.ToString(CultureInfo.InvariantCulture), token)
             : Task.FromResult(Results.BadRequest());
 
     private static Task<IResult> SetHardwarePortAsync(
@@ -89,7 +90,7 @@ internal static class MixerEndpoints
             || System.Text.Encoding.UTF8.GetByteCount(port) > maximumPortNameBytes)
             return Task.FromResult(Results.BadRequest());
 
-        return audioSettings.SavePortAsync(engine, id, command, port, token);
+        return audioSettings.SaveRouteAsync(engine, id, command, port, token);
     }
 
     internal static async Task<IResult> SendRouteAsync(EngineClient engine, string command, CancellationToken token) =>

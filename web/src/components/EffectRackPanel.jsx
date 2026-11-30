@@ -1,13 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { GainKnob, RotaryKnob } from './GainKnob.jsx';
 import './effect-rack.css';
 
 const slotsPerRack = 8;
 const disconnected = slotsPerRack * 2 + 1;
 const emptySlot = { kind: 0, source: 0, bypass: false, parameter: 0 };
+const driveSensitivity = { normal: 0.05, fine: 0.01 };
+const trimScale = 5;
 const internalEffects = {
-  1: { name: 'Saturation', parameter: 'Drive', initial: 3 },
-  2: { name: 'Trim', parameter: 'Gain', initial: 5 },
+  1: { name: 'Saturation', initial: 3 },
+  2: { name: 'Trim', initial: trimScale },
 };
+
+function RackIconButton({ label, path, ...props }) {
+  return <button type="button" className="mixer-button rack-icon" aria-label={label} title={label} {...props}>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={path} />
+    </svg>
+  </button>;
+}
 
 function Jack({ port, label, selected, disabled, pick, connect }) {
   return (
@@ -27,7 +39,7 @@ function Jack({ port, label, selected, disabled, pick, connect }) {
   );
 }
 
-function Cables({ panel, links }) {
+function Cables({ panel, links, selected, select, busy }) {
   const [positions, setPositions] = useState({});
   const layout = links.map(({ from, to }) => `${from}:${to}`).join(',');
   useEffect(() => {
@@ -47,43 +59,56 @@ function Cables({ panel, links }) {
     return () => observer.disconnect();
   }, [panel, layout]);
 
-  return <svg className="rack-cables" aria-hidden="true">
-    {links.map(({ from, to, fallback }) => {
+  return <svg className="rack-cables" role="group" aria-label="Patch cables">
+    {links.map(({ from, to, fallback, disconnect }) => {
       const start = positions[from];
       const end = positions[to];
       if (!start || !end) return null;
       const bend = Math.max(26, Math.abs(end[1] - start[1]) * 0.4);
-      return <path key={to} strokeDasharray={fallback ? '4 5' : undefined}
-        d={`M${start.join(',')} C${start[0]},${start[1] + bend} ${end[0]},${end[1] - bend} ${end.join(',')}`} />;
+      const shape = `M${start.join(',')} C${start[0]},${start[1] + bend} ${end[0]},${end[1] - bend} ${end.join(',')}`;
+      const source = Number(from.slice(1));
+      const destination = Number(to.slice(1));
+      const label = `Cable from ${source <= slotsPerRack ? `IN ${source}` : `effect ${source - slotsPerRack} OUT`} to ${to.startsWith('e') ? `effect ${destination} IN` : `OUT ${destination}`}`;
+      return <g key={to} className="rack-cable" data-selected={selected === to}>
+        <path className="rack-cable-line" d={shape} strokeDasharray={fallback ? '4 5' : undefined} aria-hidden="true" />
+        <path className="rack-cable-target" d={shape} role="button" tabIndex={0} aria-label={label}
+          aria-pressed={selected === to} onClick={() => select(to)} onDoubleClick={() => { if (!busy) disconnect(); }}
+          onKeyDown={event => {
+            if (['Enter', ' ', 'Delete'].includes(event.key)) event.preventDefault();
+            if (event.key === 'Enter' || event.key === ' ') select(to);
+            if (event.key === 'Delete' && !busy) disconnect();
+          }}>
+          <title>{label}</title>
+        </path>
+      </g>;
     })}
   </svg>;
 }
 
-function EffectParameter({ id, slot, effect, disabled, update }) {
+function EffectParameter({ id, slot, disabled, update }) {
   const trim = slot.kind === 2;
-  const scale = trim ? 5 : 1;
+  const scale = trim ? trimScale : 1;
   const value = Number((slot.parameter / scale).toFixed(2));
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-
-  return <label className="rack-parameter">
-    {effect.parameter}
-    <input type="number" aria-label={`${effect.parameter} effect ${id}`} min="0" max={10 / scale}
-      step={trim ? 0.01 : 0.1} value={draft} disabled={disabled}
-      onChange={event => setDraft(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-      onBlur={() => {
-        const next = Number(draft);
-        if (!draft || !Number.isFinite(next) || next < 0 || next > 10 / scale) setDraft(String(value));
-        else if (next !== value) update({ ...slot, parameter: next * scale });
-      }} />
-  </label>;
+  const [draft, setDraft] = useState(value);
+  useEffect(() => { if (!disabled) setDraft(value); }, [value, disabled]);
+  const props = {
+    value: draft, disabled, onChange: setDraft,
+    onCommit: next => { if (next !== value) update({ ...slot, parameter: next * scale }); },
+  };
+  return <div className="rack-parameter">{trim
+    ? <GainKnob {...props} accessibleLabel={`Gain effect ${id}`} />
+    : <RotaryKnob {...props} label="Drive" accessibleLabel={`Drive effect ${id}`} min={0} max={10}
+      step={0.1} reset={internalEffects[1].initial} dragSensitivity={driveSensitivity}
+      displayValue={draft.toFixed(1)}
+      resetHint="Drag up or down. Hold Shift for finer adjustment. Double-click to reset Drive." />}
+  </div>;
 }
 
 export function EffectRackPanel({ rack, patch, inputs, outputs, save, busy, change }) {
   const [selected, setSelected] = useState(null);
+  const [selectedCable, setSelectedCable] = useState(null);
   const panel = useRef(null);
-  useEffect(() => setSelected(null), [patch, rack.revision]);
+  useEffect(() => { setSelected(null); setSelectedCable(null); }, [patch, rack.revision]);
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
   const populated = rack.slots.flatMap((slot, index) => slot.kind ? [{ slot, index }] : []);
 
@@ -102,7 +127,14 @@ export function EffectRackPanel({ rack, patch, inputs, outputs, save, busy, chan
 
   function selectJack(source, label) {
     return <Jack port={`s${source}`} label={label} disabled={busy} selected={selected === source}
-      pick={() => setSelected(current => current === source ? null : source)} />;
+      pick={() => {
+        setSelectedCable(null);
+        setSelected(current => current === source ? null : source);
+      }} />;
+  }
+
+  function routeOutput(id, source) {
+    save({ ...rack, routes: rack.routes.map((value, i) => i === id - 1 ? source : value) });
   }
 
   if (!patch) return (
@@ -125,32 +157,35 @@ export function EffectRackPanel({ rack, patch, inputs, outputs, save, busy, chan
       {populated.map(({ slot, index }) => (
         <article className="effect-unit" key={index}>
           <h2>{internalEffects[slot.kind].name} {index + 1}</h2>
-          <EffectParameter id={index + 1} slot={slot} effect={internalEffects[slot.kind]} disabled={busy}
+          <EffectParameter id={index + 1} slot={slot} disabled={busy}
             update={value => setSlot(index, value)} />
-          <button type="button" className="mixer-button" disabled={busy} aria-pressed={slot.bypass}
-            onClick={() => setSlot(index, { ...slot, bypass: !slot.bypass })}>Bypass</button>
-          <button type="button" className="mixer-button" disabled={busy}
-            onClick={() => remove(index)}>Remove</button>
+          <RackIconButton label={`Bypass effect ${index + 1}`} disabled={busy} aria-pressed={slot.bypass}
+            path="M3 12h3l4 4h3m-7-4 4-4h11m-4-4 4 4-4 4m0 4h4"
+            onClick={() => setSlot(index, { ...slot, bypass: !slot.bypass })} />
+          <RackIconButton label={`Remove effect ${index + 1}`} disabled={busy}
+            path="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6" onClick={() => remove(index)} />
         </article>
       ))}
     </section>
   );
 
   const links = [];
-  function link(source, to, fallback = false) {
-    if (source && source !== disconnected) links.push({ from: `s${source}`, to, fallback });
+  function link(source, to, disconnect, fallback = false) {
+    if (source && source !== disconnected) links.push({ from: `s${source}`, to, disconnect, fallback });
   }
-  populated.forEach(({ slot, index }) => link(slot.source, `e${index + 1}`));
+  populated.forEach(({ slot, index }) => link(slot.source, `e${index + 1}`,
+    () => setSlot(index, { ...slot, source: 0 })));
   outputs.forEach(output => link(rack.routes[output.id - 1] || output.source,
-    `o${output.id}`, rack.routes[output.id - 1] === 0));
+    `o${output.id}`, () => routeOutput(output.id, disconnected), rack.routes[output.id - 1] === 0));
 
   return (
     <section aria-label="Effects patchbay">
-      <p className="rack-patch-help">Drag between jacks or select a source jack and then a destination. Mute affected outputs before repatching.</p>
+      <p className="rack-patch-help">Drag between jacks or click them in order. Click a cable to select it and double-click to unplug it. Mute affected outputs before repatching.</p>
       <div className="rack-patch" ref={panel} onKeyDown={event => {
-        if (event.key === 'Escape') setSelected(null);
+        if (event.key === 'Escape') { setSelected(null); setSelectedCable(null); }
       }}>
-        <Cables panel={panel} links={links} />
+        <Cables panel={panel} links={links} selected={selectedCable} busy={busy}
+          select={cable => { setSelected(null); setSelectedCable(cable); }} />
         <div className="rack-patch-row rack-io-row">
           {inputs.map(({ id }) => <div key={id}><span>IN {id}</span>{selectJack(id, `Input ${id} source jack`)}</div>)}
         </div>
@@ -166,20 +201,15 @@ export function EffectRackPanel({ rack, patch, inputs, outputs, save, busy, chan
               {selectJack(slotsPerRack + 1 + index, `Effect ${index + 1} OUT jack`)}
               <span>OUT</span>
             </div>
-            <button type="button" className="mixer-button rack-unplug" disabled={busy || !slot.source}
-              aria-label={`Unplug effect ${index + 1} IN`} title="Unplug IN"
-              onClick={() => setSlot(index, { ...slot, source: 0 })}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M7 3v4m4-4v4M5 7h8v2a4 4 0 0 1-8 0zm4 6v8m6-4 5 5m0-5-5 5" />
-              </svg>
-            </button>
+            <RackIconButton label={`Unplug effect ${index + 1} IN`} disabled={busy || !slot.source}
+              path="M7 3v4m4-4v4M5 7h8v2a4 4 0 0 1-8 0zm4 6v8m6-4 5 5m0-5-5 5"
+              onClick={() => setSlot(index, { ...slot, source: 0 })} />
           </div>
         ))}
         <div className="rack-patch-row rack-io-row">
           {outputs.map(({ id, mute }) => {
             const route = rack.routes[id - 1];
-            const routeTo = source => save({ ...rack, routes: rack.routes.map((value, i) => i === id - 1 ? source : value) });
+            const routeTo = source => routeOutput(id, source);
             return <div key={id}>
               <Jack port={`o${id}`} label={`Output ${id} destination jack`} disabled={busy || !mute}
                 connect={(source = selected) => { if (source != null) routeTo(source); }} />

@@ -1,8 +1,6 @@
-.rack-add, .rack-parameter { display: flex; align-items: center; gap: .65rem; }
-.rack-add { margin-bottom: .4rem; }
+.rack-add { display: flex; align-items: center; gap: .65rem; margin-bottom: .4rem; }
 .effects-rack > .effect-unit:has(.rack-parameter) { grid-template-columns: minmax(0, 1fr) repeat(3, auto); }
-.rack-parameter input { width: 5rem; }
-.rack-add select, .rack-parameter input, .rack-io-row select {
+.rack-add select, .rack-io-row select {
   color: inherit;
   background: #17191d;
   border: 1px solid #59535b;
@@ -26,12 +24,16 @@
 }
 .rack-effect-row strong { color: #e9a365; overflow-wrap: anywhere; }
 .rack-effect-port { display: grid; justify-items: center; gap: .3rem; }
-.rack-unplug { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
+.rack-icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
 .rack-effect-row span, .rack-io-row span { color: #b9bdc5; font-size: .75rem; }
 .rack-jack.patch-jack { z-index: 2; width: 32px; height: 32px; }
 .rack-jack[aria-pressed="true"] { --jack-color: #e9a365; }
 .rack-cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
-.rack-cables path { fill: none; stroke: #e9a365; stroke-width: 2; opacity: .8; }
+.rack-cable-line { fill: none; stroke: #e9a365; stroke-width: 2; opacity: .8; }
+.rack-cable-target { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; outline: none; }
+.rack-cable:hover .rack-cable-line,
+.rack-cable:focus-within .rack-cable-line,
+.rack-cable[data-selected="true"] .rack-cable-line { stroke: #ffe2bd; stroke-width: 4; opacity: 1; }
 @media (max-width: 520px) {
   .effects-rack > .effect-unit:has(.rack-parameter) { grid-template-columns: 1fr 1fr; }
 }

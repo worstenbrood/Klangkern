@@ -5,7 +5,7 @@ const gainDragSensitivity = { normal: 0.005, fine: 0.001 };
 
 export function RotaryKnob({
   value, onChange, label, accessibleLabel = label, disabled = false,
-  min, max, step, reset, displayValue, resetHint, dragSensitivity,
+  min, max, step, reset, displayValue, resetHint, dragSensitivity, onCommit,
 }) {
   const drag = useRef(null);
   const angle = (value - min) / (max - min) * 270 - 135;
@@ -15,7 +15,7 @@ export function RotaryKnob({
     event.preventDefault();
     event.currentTarget.focus();
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { pointerId: event.pointerId, y: event.clientY, value, sent: value };
+    drag.current = { pointerId: event.pointerId, y: event.clientY, value, sent: value, initial: value };
   }
 
   function moveDrag(event) {
@@ -31,7 +31,15 @@ export function RotaryKnob({
   }
 
   function endDrag(event) {
-    if (drag.current?.pointerId === event.pointerId) drag.current = null;
+    const active = drag.current;
+    if (active?.pointerId !== event.pointerId) return;
+    drag.current = null;
+    if (active.sent !== active.initial) onCommit?.(active.sent);
+  }
+
+  function setValue(next) {
+    onChange(next);
+    onCommit?.(next);
   }
 
   return (
@@ -41,10 +49,10 @@ export function RotaryKnob({
         <input className={dragSensitivity ? 'relative-knob' : undefined}
           aria-label={accessibleLabel} aria-valuetext={displayValue} title={resetHint}
           type="range" min={min} max={max} step={step} value={value} disabled={disabled}
-          onChange={event => onChange(Number(event.target.value))}
+          onChange={event => setValue(Number(event.target.value))}
           onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag}
           onPointerCancel={endDrag} onLostPointerCapture={endDrag}
-          onDoubleClick={() => onChange(reset)} />
+          onDoubleClick={() => setValue(reset)} />
       </span>
       <output>{displayValue}</output>
     </div>

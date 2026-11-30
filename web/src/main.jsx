@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { CpuLoad } from './components/CpuLoad.jsx';
 import { GainKnob } from './components/GainKnob.jsx';
 import { LevelMeter } from './components/LevelMeter.jsx';
+import { Patchbay } from './components/Patchbay.jsx';
 import { VolumeFader } from './components/VolumeFader.jsx';
 import './style.css';
 
@@ -27,35 +28,12 @@ function OutputChannel({ channel, change }) {
         disabled={volume === undefined} peak={peak} meterLabel={`Output level channel ${id}`}
         onChange={value => change(id, 'volume', value)} />
       <div className="channel-buttons">
-        <button aria-pressed={mute} aria-label={`Mute channel ${id}`}
+        <button className="mixer-button" aria-pressed={mute} aria-label={`Mute channel ${id}`}
           onClick={() => change(id, 'mute', !mute)}>M</button>
-        <button className="solo-button" aria-pressed={solo ?? false} aria-label={`Solo channel ${id}`}
+        <button className="mixer-button solo-button" aria-pressed={solo ?? false} aria-label={`Solo channel ${id}`}
           disabled={solo === undefined} onClick={() => change(id, 'solo', !solo)}>S</button>
       </div>
     </article>
-  );
-}
-
-function Patchbay({ channels, change }) {
-  return (
-    <section className="mixer-section" aria-labelledby="patch-heading">
-      <h2 id="patch-heading">Patchbay</h2>
-      <p className="patch-help">Mute an output to change its source.</p>
-      <div className="mixer-bank">
-        {channels.map(({ id, source, mute }) => (
-          <label key={id} className="channel patch-route">
-            <span>OUT {id}</span>
-            <select aria-label={`Source for output ${id}`}
-              value={source ?? ''} disabled={!mute || source === undefined}
-              onChange={event => change(id, 'source', Number(event.target.value))}>
-              {source === undefined && <option value="">Unavailable</option>}
-              <option value="0">Off</option>
-              {channels.map(input => <option key={input.id} value={input.id}>IN {input.id}</option>)}
-            </select>
-          </label>
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -64,6 +42,7 @@ function App() {
   const [error, setError] = useState('');
   const [connectionStatus, setConnectionStatus] = useState('Connecting');
   const [pending, setPending] = useState({});
+  const [showPatch, setShowPatch] = useState(false);
   const requests = React.useRef({});
 
   useEffect(() => {
@@ -150,8 +129,14 @@ function App() {
         </div>
         <CpuLoad percent={data?.cpuLoadPercent} />
       </header>
-      <aside>{data ? `${data.sampleRate} Hz / ${data.bufferSize} samples / ${data.xruns} XRUNs` : connectionStatus} {error}</aside>
-      {channels && (
+      <aside className="mixer-toolbar">
+        <span>{data ? `${data.sampleRate} Hz / ${data.bufferSize} samples / ${data.xruns} XRUNs` : connectionStatus} {error}</span>
+        <button type="button" className="mixer-button patch-toggle" aria-pressed={showPatch}
+          onClick={() => setShowPatch(current => !current)}>
+          {showPatch ? 'Back to mixer' : 'Patch'}
+        </button>
+      </aside>
+      {channels && (showPatch ? <Patchbay channels={channels} change={change} /> : (
         <>
           <section className="mixer-section" aria-labelledby="inputs-heading">
             <h2 id="inputs-heading">Inputs</h2>
@@ -165,9 +150,8 @@ function App() {
               {channels.map(channel => <OutputChannel key={channel.id} channel={channel} change={change} />)}
             </div>
           </section>
-          <Patchbay channels={channels} change={change} />
         </>
-      )}
+      ))}
       <footer>Direct monitoring · plugins not yet enabled</footer>
     </main>
   );

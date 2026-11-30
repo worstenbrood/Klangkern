@@ -51,8 +51,7 @@ aside {
 
 .channel h3 { margin: 0; padding-bottom: 8px; width: 100%; border-bottom: 1px solid #363a41; font-size: .8rem; }
 .channel-buttons { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-.channel button {
-  width: 100%;
+.mixer-button {
   min-height: 30px;
   background: #373a40;
   color: #eee;
@@ -61,21 +60,10 @@ aside {
   font: 600 .7rem system-ui, sans-serif;
   cursor: pointer;
 }
-.channel button[aria-pressed="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
-.channel .solo-button[aria-pressed="true"] { background: #51471f; border-color: #948044; color: #ffe18d; }
-.channel button:disabled { opacity: .5; cursor: default; }
-.channel button:focus-visible { outline: 2px solid #e9a365; outline-offset: 2px; }
+.mixer-button[aria-pressed="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
+.mixer-button.solo-button[aria-pressed="true"] { background: #51471f; border-color: #948044; color: #ffe18d; }
+.mixer-button:disabled { opacity: .5; cursor: default; }
+.mixer-button:focus-visible { outline: 2px solid #e9a365; outline-offset: 2px; }
 footer { margin-top: 14px; }
-.patch-help { color: #a2a6ae; font-size: .8rem; margin: 0 0 8px; }
-.patch-route { gap: 7px; font-size: .8rem; }
-.patch-route select {
-  width: 100%;
-  min-width: 0;
-  padding: 5px 2px;
-  color: #e5e5e6;
-  background: #16181b;
-  border: 1px solid #555960;
-  border-radius: 3px;
-}
-.patch-route select:focus-visible { outline: 2px solid #e9a365; outline-offset: 2px; }
-.patch-route select:disabled { opacity: .65; }
+.mixer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.patch-toggle { flex: none; padding-inline: 10px; }

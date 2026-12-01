@@ -38,16 +38,6 @@
 .knob:focus-within, .fader input:focus-visible { outline: 2px solid #e9a365; outline-offset: 3px; }
 .knob input, .fader input { writing-mode: vertical-lr; direction: rtl; }
 
-.mixer-dialog {
-  width: min(var(--dialog-width, 360px), calc(100% - 24px));
-  max-height: calc(100% - 24px);
-  padding: 18px;
-  border: 1px solid #555960;
-  border-radius: 6px;
-  background: #22252a;
-  color: #e5e5e6;
-}
-.mixer-dialog::backdrop { background: #0b0c0eb3; }
 .value-editor form { display: grid; gap: 12px; }
 .value-editor h2 { margin: 0; color: #e9a365; font-size: 1rem; overflow-wrap: anywhere; }
 .value-editor output { font-size: 1.4rem; text-align: center; font-variant-numeric: tabular-nums; }

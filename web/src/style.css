@@ -76,6 +76,18 @@ header p, footer { color: #a2a6ae; font-size: .8rem; }
 .mixer-button.solo-button[aria-pressed="true"] { background: #51471f; border-color: #948044; color: #ffe18d; }
 .mixer-button:disabled { opacity: .5; cursor: default; }
 .mixer-button:focus-visible { outline: 2px solid #e9a365; outline-offset: 2px; }
+.mixer-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.mixer-dialog {
+  width: min(var(--dialog-width, 360px), calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: 18px;
+  border: 1px solid #555960;
+  border-radius: 6px;
+  background: #22252a;
+  color: #e5e5e6;
+}
+.mixer-dialog::backdrop { background: #0b0c0eb3; }
+.view-loading { color: #b9bdc5; }
 footer { margin-top: 14px; }
 .mixer-toolbar { display: flex; align-items: center; gap: 10px; }
 .mixer-toolbar h2 { margin: 0; color: #e9a365; font-size: .9rem; }

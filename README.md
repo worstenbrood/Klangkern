@@ -38,6 +38,17 @@ dotnet build api
 
 The web header shows the version from `web/package.json` and the commit used for the build. When building from an exported source tree, set `KLANGKERN_GIT_COMMIT` to the full commit hash of that export.
 
+The web views have bookmarkable URLs. The app loads each view when you first open it, and refreshing keeps the view selected by the URL.
+
+| View | URL path |
+| --- | --- |
+| Mixer | `/mixer` |
+| Mixer patchbay | `/mixer/patchbay` |
+| Effects | `/effects` |
+| Effects patchbay | `/effects/patchbay` |
+| Presets | `/presets` |
+| Settings | `/settings` |
+
 Configure JACK realtime permissions through the package setup; log out and back in if group membership changes. Use `aplay -l` and `arecord -l` to find the exact ALSA card, replace CARD_ID below. Do not start a second JACK server if one already runs. Stop competing sound servers if they own the device.
 
 Terminal 1:

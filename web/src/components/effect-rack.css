@@ -1,6 +1,7 @@
 .rack-add { display: flex; align-items: center; gap: .65rem; margin-bottom: .4rem; }
 .rack-add select { min-width: 0; }
 .effect-unit:has(.rack-parameters) { grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; }
+.effect-unit[data-effect-enabled="false"] { filter: grayscale(1); opacity: .75; }
 .rack-effect-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .45rem; overflow-wrap: anywhere; }
 .rack-effect-heading .effect-enabled { margin-inline-start: -8px; }
 .rack-effect-actions { display: flex; gap: .45rem; }

@@ -31,4 +31,10 @@ presets.MapPost("", (PresetSave preset, EngineClient engine, CancellationToken t
     audioSettings.SavePresetAsync(engine, preset, token));
 presets.MapPost("/{id:guid}/load", (Guid id, PresetSections sections, EngineClient engine, CancellationToken token) =>
     audioSettings.LoadPresetAsync(engine, id, sections, token));
+
+// Keep deep links scoped to the web views so missing API routes and assets still return 404.
+string[] webViews = ["/mixer", "/mixer/patchbay", "/effects", "/effects/patchbay", "/presets", "/settings"];
+foreach (var view in webViews)
+    app.MapFallbackToFile(view, "index.html");
+
 app.Run();

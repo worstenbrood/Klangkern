@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { RotaryKnob } from './GainKnob.jsx';
 import { EffectEnabled } from './EffectEnabled.jsx';
+import './effect-rack.css';
 
 const driveSensitivity = { normal: 0.05, fine: 0.01 };
 const defaultDrive = 3;
@@ -23,7 +24,7 @@ export function EffectsRack({ outputs, change }) {
   return (
     <section className="effects-rack" aria-label="Effects rack">
       {outputs.map(({ id, source, effect, effectDrive }) => (
-        <article className="effect-unit" key={id}>
+        <article className="effect-unit" data-effect-enabled={effect === 1} key={id}>
           <header>
             <h2>Saturation</h2>
             <span>{source ? `IN ${source} → OUT ${id}` : `OUT ${id} · No input`}</span>

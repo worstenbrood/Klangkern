@@ -52,8 +52,8 @@
 .rack-patch-row { position: relative; }
 .rack-io-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); gap: .55rem; }
 .rack-io-row[data-stereo="true"] { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-.rack-io-group { display: flex; justify-content: space-evenly; gap: .3rem; padding: 5px 3px 12px; }
-.rack-input-row .rack-io-group { padding-block: 11px 18px; }
+.rack-io-group { display: flex; justify-content: space-evenly; gap: .3rem; padding: 12px 3px; }
+.rack-input-row .rack-io-group { padding-block: 18px; }
 .rack-io-group > div { display: grid; justify-items: center; align-content: start; gap: .45rem; }
 .rack-output-actions { display: flex; align-items: center; justify-content: center; gap: 3px; max-width: 100%; }
 .rack-output-actions .mixer-button { width: 24px; height: 24px; min-height: 24px; padding: 0; }
@@ -74,7 +74,7 @@
   background: #e5e5e615;
   box-shadow: inset 0 0 0 1px #e5e5e627;
 }
-.rack-effect-ports { padding: 4px; }
+.rack-effect-ports { padding: 8px 4px 4px; }
 .rack-effect-ports .rack-effect-port { min-width: 0; text-align: center; overflow-wrap: anywhere; }
 .rack-icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
 .rack-effect-row span, .rack-io-row span { color: #b9bdc5; font-size: .75rem; }

@@ -179,7 +179,7 @@ footer { margin-top: 14px; }
   .mixer-description { margin: 0; }
   .mixer-header .cpu-load { width: 100%; padding-top: 0; }
   .mixer-button.tab-preset-save { width: 44px; }
-  .mixer-tab-bar:has(.stereo-mixer-toggle) { gap: 5px; }
+  .mixer-tab-bar { gap: 5px; }
   .mixer-tab {
     flex: 1;
     min-width: 0;

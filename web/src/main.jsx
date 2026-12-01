@@ -236,11 +236,11 @@ function App() {
             </React.Fragment>
           ))}
         </div>
-        {tab?.label === 'Mixer' && <RackIconButton className="mixer-button stereo-mixer-toggle"
+        <RackIconButton className="mixer-button stereo-mixer-toggle"
           label="Stereomixer" aria-pressed={stereoMixer}
           title={stereoMixer ? 'Switch to mono mixer' : 'Switch to stereo mixer'}
           path="M7 4v16M17 4v16M4 8h6v4H4zM14 12h6v4h-6z"
-          onClick={() => changeStereoMixer(!stereoMixer)} />}
+          onClick={() => changeStereoMixer(!stereoMixer)} />
         <RackIconButton className="mixer-button preset-primary tab-preset-save" label="Save preset" aria-haspopup="dialog"
           path="M4 3h13l4 4v14H3V3h1zm3 0v6h10V3M7 21v-8h10v8M14 5v2"
           onClick={() => { setSavedPreset(null); setSavePresetOpen(true); }} />

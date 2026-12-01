@@ -259,7 +259,7 @@ mod unix {
             &router,
             Method::POST,
             "/api/presets",
-            json!({"name":"Mixer","mixer":true}),
+            json!({"name":"Mixer","mixer":true,"stereoMixer":false}),
         )
         .await;
         assert_eq!(code, StatusCode::CREATED);
@@ -285,10 +285,8 @@ mod unix {
         assert_eq!(rolled_back["channels"][0]["gain"], 0.25);
         assert_eq!(rolled_back["channels"][0]["mute"], true);
         assert_eq!(
-            send(&router, Method::POST, &load, json!({"mixer":true}))
-                .await
-                .0,
-            StatusCode::OK
+            send(&router, Method::POST, &load, json!({"mixer":true})).await,
+            (StatusCode::OK, json!({"ok":true,"stereoMixer":false}))
         );
         let (_, restored) = send(&router, Method::GET, "/api/status", Value::Null).await;
         assert_eq!(restored["channels"][0]["gain"], 1.0);

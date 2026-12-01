@@ -68,8 +68,10 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
       </div>
       {populated.map(({ slot, index, plugin }, position) => {
         const { rowProps, buttons } = controls(position);
+        const controlCount = (plugin?.parameters.length ?? 0) + Number(slot.wet != null);
         return (
           <article className="effect-unit" data-effect-enabled={!slot.bypass} {...rowProps}
+            data-stacked-controls={controlCount >= 3 ? '' : undefined}
             style={{ '--rack-effect-color': effectColor(index, slot) }} key={`${index}:${slot.kind}`}>
             <div className="rack-effect-heading">
               <EffectEnabled label={`Enable effect ${index + 1}`} checked={!slot.bypass} disabled={busy}
@@ -79,6 +81,7 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
                 {plugin?.format !== 'internal' && vst3UnavailableSlots.includes(index + 1)
                   && <small>Plugin unavailable</small>}
               </div>
+              {buttons}
             </div>
             <div className="rack-parameters">
               {plugin?.parameters.map((parameter, parameterIndex) => (
@@ -89,12 +92,11 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
                     parameters: slot.parameters.map((current, position) => position === parameterIndex ? value : current),
                   })} />
               ))}
+            </div>
+            <div className="rack-effect-actions rack-fixed-controls">
               {slot.wet != null && <PluginParameter accessibleLabel={`Dry/Wet effect ${index + 1}`}
                 parameter={dryWet} value={fromWet(slot.wet)} disabled={busy}
                 update={mix => setSlot(index, { ...slot, wet: toWet(mix) })} />}
-            </div>
-            <div className="rack-effect-actions">
-              {buttons}
               <RackIconButton label={`Remove effect ${index + 1}`} disabled={busy}
                 path="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6" onClick={() => remove(index)} />
             </div>

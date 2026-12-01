@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { groupMixerChannels } from '../mixerChannels.js';
 import { RackCables, RackJack } from './RackPatchCables.jsx';
 import { effectColor, inputColor } from './patchbayColors.js';
 import { useEffectReorder } from './EffectReorder.jsx';
@@ -8,7 +9,7 @@ import './patchbay.css';
 import './effect-rack.css';
 
 
-export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, change }) {
+export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, change, stereoMixer }) {
   const [selected, setSelected] = useState(null);
   const [selectedCable, setSelectedCable] = useState(null);
   const panel = useRef(null);
@@ -98,8 +99,12 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
       }}>
         <RackCables panel={panel} links={links} selected={selectedCable} busy={busy}
           select={cable => { setSelected(null); setSelectedCable(cable); }} />
-        <div className="rack-patch-row rack-io-row" data-patch-bank>
-          {inputs.map(({ id }) => <div key={id}><span>IN {id}</span>{selectJack(id, `Input ${id} source jack`)}</div>)}
+        <div className="rack-patch-row rack-io-row" data-stereo={stereoMixer || undefined} data-patch-bank>
+          {groupMixerChannels(inputs, stereoMixer).map(group => (
+            <div className="rack-io-group" key={group[0].id}>
+              {group.map(({ id }) => <div key={id}><span>IN {id}</span>{selectJack(id, `Input ${id} source jack`)}</div>)}
+            </div>
+          ))}
         </div>
         {populated.map(({ slot, index, plugin, inputPorts, outputPorts, color }, position) => {
           const { rowProps, buttons } = controls(position);
@@ -135,23 +140,27 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
             </div>
           </div>;
         })}
-        <div className="rack-patch-row rack-io-row" data-patch-bank>
-          {outputs.map(({ id, mute }) => {
-            const route = rack.routes[id - 1];
-            const enabled = route !== disconnected;
-            return <div key={id}>
-              <span>OUT {id}</span>
-              <RackJack port={`o${id}`} label={`Output ${id} destination jack`} disabled={busy}
-                connect={() => connectSource(selected, `o${id}`)} />
-              <div className="rack-output-actions">
-                <button type="button" className="mixer-button" aria-label={`Mute channel ${id}`} aria-pressed={mute}
-                  onClick={() => change(id, 'mute', !mute)}>M</button>
-                <RackIconButton label={`Enable output ${id} routing`} path={unplugIconPath}
-                  title={enabled ? `Disconnect output ${id}` : `Restore mixer routing for output ${id}`}
-                  aria-pressed={enabled} disabled={busy} onClick={() => routeOutput(id, enabled ? disconnected : 0)} />
-              </div>
-            </div>;
-          })}
+        <div className="rack-patch-row rack-io-row" data-stereo={stereoMixer || undefined} data-patch-bank>
+          {groupMixerChannels(outputs, stereoMixer).map(group => (
+            <div className="rack-io-group" key={group[0].id}>
+              {group.map(({ id, mute }) => {
+                const route = rack.routes[id - 1];
+                const enabled = route !== disconnected;
+                return <div key={id}>
+                  <span>OUT {id}</span>
+                  <RackJack port={`o${id}`} label={`Output ${id} destination jack`} disabled={busy}
+                    connect={() => connectSource(selected, `o${id}`)} />
+                  <div className="rack-output-actions">
+                    <button type="button" className="mixer-button" aria-label={`Mute channel ${id}`} aria-pressed={mute}
+                      onClick={() => change(id, 'mute', !mute)}>M</button>
+                    <RackIconButton label={`Enable output ${id} routing`} path={unplugIconPath}
+                      title={enabled ? `Disconnect output ${id}` : `Restore mixer routing for output ${id}`}
+                      aria-pressed={enabled} disabled={busy} onClick={() => routeOutput(id, enabled ? disconnected : 0)} />
+                  </div>
+                </div>;
+              })}
+            </div>
+          ))}
         </div>
       </div>
     </section>

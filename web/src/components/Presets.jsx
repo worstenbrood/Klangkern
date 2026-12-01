@@ -30,7 +30,7 @@ function SectionChoices({ legend, values, available = allSections, change, disab
   );
 }
 
-export function PresetDialog({ preset, close, complete, removed }) {
+export function PresetDialog({ preset, close, complete, removed, stereoMixer }) {
   const saving = !preset;
   const dialog = useRef(null);
   const removeTrigger = useRef(null);
@@ -88,9 +88,10 @@ export function PresetDialog({ preset, close, complete, removed }) {
       const result = await presetRequest(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(saving ? { name, ...sections } : sections),
+        body: JSON.stringify(saving ? { name, ...sections, stereoMixer: sections.mixer ? stereoMixer : undefined } : sections),
       });
-      complete(saving ? result : preset);
+      if (saving) complete(result);
+      else complete(preset, result);
       dismiss();
     } catch (error) {
       setError(error.message);
@@ -144,7 +145,7 @@ export function PresetDialog({ preset, close, complete, removed }) {
   );
 }
 
-export function Presets({ revision, savedPreset }) {
+export function Presets({ revision, savedPreset, changeStereoMixer }) {
   const [presets, setPresets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [readError, setReadError] = useState('');
@@ -164,7 +165,8 @@ export function Presets({ revision, savedPreset }) {
     return () => lifetime.abort();
   }, [revision, savedPreset]);
 
-  function complete(preset) {
+  function complete(preset, result) {
+    if (typeof result?.stereoMixer === 'boolean') changeStereoMixer(result.stereoMixer);
     setFeedback(`Loaded ${preset.name}.`);
   }
 

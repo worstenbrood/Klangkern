@@ -97,10 +97,11 @@ pub async fn save(
         name: name.to_owned(),
         saved_at: Utc::now(),
         audio,
-        mixer: status
-            .as_ref()
-            .filter(|_| sections.mixer)
-            .map(MixerPreset::capture),
+        mixer: status.as_ref().filter(|_| sections.mixer).map(|status| {
+            let mut mixer = MixerPreset::capture(status);
+            mixer.stereo_mixer = request.stereo_mixer;
+            mixer
+        }),
         effects: status
             .as_ref()
             .filter(|_| sections.effects)
@@ -176,6 +177,7 @@ pub async fn load(
     };
     let audio = preset.audio.as_ref().filter(|_| sections.audio);
     let mixer = preset.mixer.clone().filter(|_| sections.mixer);
+    let stereo_mixer = mixer.as_ref().and_then(|mixer| mixer.stereo_mixer);
     let effects = preset.effects.clone().filter(|_| sections.effects);
     if (sections.audio && audio.is_none())
         || (sections.mixer && mixer.is_none())
@@ -190,7 +192,10 @@ pub async fn load(
         .apply_preset(&app.engine, &config, audio, mixer, effects)
         .await
     {
-        Ok(()) => Json(json!({"ok": true})).into_response(),
+        Ok(()) => match stereo_mixer {
+            Some(enabled) => Json(json!({"ok": true, "stereoMixer": enabled})).into_response(),
+            None => Json(json!({"ok": true})).into_response(),
+        },
         Err(PresetError::Conflict(detail)) => conflict(&detail),
         Err(PresetError::Storage) => unavailable("Could not save the loaded configuration."),
         Err(PresetError::Recovery) => unavailable(

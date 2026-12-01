@@ -13,6 +13,12 @@ const connectionLabels = {
   reconnecting: 'Reconnecting',
 };
 const PresetDialog = React.lazy(() => import('./components/Presets.jsx').then(module => ({ default: module.PresetDialog })));
+const stereoMixerPreference = 'klangkern.stereoMixer';
+
+function storedStereoMixer() {
+  try { return localStorage.getItem(stereoMixerPreference) === 'true'; }
+  catch { return false; }
+}
 
 function audioStatus({ sampleRate, bufferSize, captureBits, playbackBits, xruns }) {
   const bits = captureBits && playbackBits && captureBits !== playbackBits
@@ -47,7 +53,14 @@ function App() {
   const [savePresetOpen, setSavePresetOpen] = useState(false);
   const [savedPreset, setSavedPreset] = useState(null);
   const [effectType, setEffectType] = useState('internal');
+  const [stereoMixer, setStereoMixer] = useState(storedStereoMixer);
   const requests = React.useRef({});
+
+  function changeStereoMixer(enabled) {
+    setStereoMixer(enabled);
+    try { localStorage.setItem(stereoMixerPreference, String(enabled)); }
+    catch { /* The preference still applies for this session. */ }
+  }
 
   useEffect(() => {
     let active = true;
@@ -206,7 +219,7 @@ function App() {
       </header>
       {savePresetOpen && <ViewLoadBoundary>
         <Suspense fallback={<p className="view-loading" role="status">Loading preset editor…</p>}>
-          <PresetDialog close={() => setSavePresetOpen(false)} complete={setSavedPreset} />
+          <PresetDialog close={() => setSavePresetOpen(false)} complete={setSavedPreset} stereoMixer={stereoMixer} />
         </Suspense>
       </ViewLoadBoundary>}
       {savedPreset && <p className="preset-feedback" role="status">Saved {savedPreset.name}.</p>}
@@ -223,6 +236,11 @@ function App() {
             </React.Fragment>
           ))}
         </div>
+        {tab?.label === 'Mixer' && <RackIconButton className="mixer-button stereo-mixer-toggle"
+          label="Stereomixer" aria-pressed={stereoMixer}
+          title={stereoMixer ? 'Switch to mono mixer' : 'Switch to stereo mixer'}
+          path="M7 4v16M17 4v16M4 8h6v4H4zM14 12h6v4h-6z"
+          onClick={() => changeStereoMixer(!stereoMixer)} />}
         <RackIconButton className="mixer-button preset-primary tab-preset-save" label="Save preset" aria-haspopup="dialog"
           path="M4 3h13l4 4v14H3V3h1zm3 0v6h10V3M7 21v-8h10v8M14 5v2"
           onClick={() => { setSavedPreset(null); setSavePresetOpen(true); }} />
@@ -243,7 +261,8 @@ function App() {
                 <View data={data} inputs={inputs} outputs={outputs} change={change} rackBusy={rackBusy}
                   saveRack={saveRack} effectType={effectType} setEffectType={setEffectType}
                   revision={item.label === 'Settings' ? configuration?.audio : configuration?.presets}
-                  runtime={configuration?.runtime} patchToolbar={patchToolbar} savedPreset={savedPreset} />
+                  runtime={configuration?.runtime} patchToolbar={patchToolbar} savedPreset={savedPreset}
+                  stereoMixer={stereoMixer} changeStereoMixer={changeStereoMixer} />
               </Suspense>
             </ViewLoadBoundary>
           </>}

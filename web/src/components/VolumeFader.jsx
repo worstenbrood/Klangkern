@@ -21,7 +21,7 @@ function formatDecibels(decibels) {
 
 export function VolumeFader({
   value, onChange, label = 'Volume', accessibleLabel = label,
-  disabled = false, peak, meterLabel = 'Output level',
+  disabled = false, meters,
 }) {
   const [editorOpen, setEditorOpen] = useState(false);
   const range = useRef(null);
@@ -113,7 +113,9 @@ export function VolumeFader({
     <div className="volume-control">
       <span>{label}</span>
       <span className="fader" style={faderScaleStyle}>
-        {peak !== undefined && <LevelMeter peak={peak} label="OUT" accessibleLabel={meterLabel} />}
+        {meters.filter(({ peak }) => peak !== undefined || meters.length > 1).map(({ id, peak, label }) => (
+          <LevelMeter key={id} peak={peak} label={label} accessibleLabel={`Output level channel ${id}`} />
+        ))}
         <span className="fader-track" title="Drag to adjust. Double-click or double-tap to reset to 0 dB."
           onPointerDown={startDrag} onPointerMove={moveDrag}
           onLostPointerCapture={() => { gesture.current = null; }}

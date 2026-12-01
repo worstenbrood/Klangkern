@@ -29,6 +29,7 @@ fn normalize_object(value: &mut JsonValue) {
         "name",
         "audio",
         "mixer",
+        "stereoMixer",
         "effects",
         "revision",
         "slots",

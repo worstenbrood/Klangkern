@@ -8,6 +8,8 @@ pub(in crate::settings) struct MixerPreset {
     pub(in crate::settings) device_profile: String,
     pub(in crate::settings) inputs: Vec<Input>,
     pub(in crate::settings) outputs: Vec<Output>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::settings) stereo_mixer: Option<bool>,
 }
 
 impl MixerPreset {
@@ -44,6 +46,7 @@ impl MixerPreset {
             device_profile: status.device_profile.clone().unwrap_or_default(),
             inputs,
             outputs,
+            stereo_mixer: None,
         }
     }
 }

@@ -24,6 +24,7 @@ void Engine::write_rack(wire::Rack& message) const
         auto* entry = message.add_slots();
         entry->set_kind(slot.kind);
         entry->set_sources(slot.sources);
+        if (slot.right_sources != effect_rack::mirrored_input) entry->set_right_sources(slot.right_sources);
         entry->set_bypass(slot.bypass);
         entry->set_wet(slot.wet);
         entry->mutable_parameters()->Add(slot.parameters.begin(), slot.parameters.begin() + slot.parameter_count);

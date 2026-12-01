@@ -30,7 +30,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
             stage.bridge = next_bridge;
             stage.plan = {};
             if (stage.bridge) {
-                audio_rack.resolve(channel_count + 1 + i, stage.plan);
+                audio_rack.resolve(effect_rack::left_source(i), stage.plan);
                 stage.bridge->set_active(stage.plan.inputs != 0);
             }
         }
@@ -75,15 +75,21 @@ int Engine::process(jack_nframes_t frame_count) noexcept
     auto read_input = [&](unsigned index, jack_nframes_t frame) {
         return process_sample(input_buffers[index][frame], input_gains[index], false);
     };
-    auto process_effect = [&](unsigned slot, float sum, jack_nframes_t frame, float wet) {
+    auto process_effect = [&](unsigned slot, effect_rack::EffectSamples input, jack_nframes_t frame) -> effect_rack::EffectSamples {
         const auto* plugin = audio_plugins[slot];
         const float mix = rack_mix[slot] + mix_step[slot] * (frame + 1);
-        if (!plugin || !plugin->process)
-            return sum * (1.f - mix) + wet * mix;
+        if (!plugin || !plugin->process) {
+            const auto* wet = vst_slots[slot].wet;
+            const float dry_left = input[0] * (1.f - mix);
+            const float dry_right = input[1] * (1.f - mix);
+            if (!wet || mix == 0.f) return {dry_left, dry_right};
+            return {dry_left + process_sample(wet->samples[frame], mix, false),
+                dry_right + process_sample(wet->right_samples[frame], mix, false)};
+        }
         internal_plugins::Values values{};
         for (unsigned i = 0; i < plugin->parameter_count; ++i)
             values[i] = rack_parameters[slot][i] + parameter_step[slot][i] * (frame + 1);
-        return plugin->process(sum, mix, values);
+        return {plugin->process(input[0], mix, values), 0.f};
     };
 
     const auto sequence = vst_sequence++;
@@ -103,23 +109,22 @@ int Engine::process(jack_nframes_t frame_count) noexcept
             stage.bridge->responses.release();
         }
     }
-    auto wet_sample = [&](unsigned slot, jack_nframes_t frame) {
-        const auto* wet = vst_slots[slot].wet;
-        return wet ? process_sample(wet->samples[frame], 1.f, false) : 0.f;
-    };
     if (frame_count && frame_count <= vst3::maximum_frames) {
         for (unsigned target = 0; target < effect_rack::count; ++target) {
             auto& stage = vst_slots[target];
             if (!stage.bridge || !stage.bridge->available() || !stage.plan.inputs) continue;
             if (auto* block = stage.bridge->requests.writable()) {
-                const auto route = channel_count + 1 + target;
+                const auto route = effect_rack::left_source(target);
                 block->sequence = sequence;
                 block->request = {frame_count, audio_rack.slots[target].parameters};
                 for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
-                    block->samples[frame] = effect_rack::render(audio_rack, stage.plan, route,
+                    effect_rack::render(audio_rack, stage.plan, route,
                         [&](unsigned index) { return read_input(index, frame); },
-                        [&](unsigned slot, float sum) {
-                            return slot == target ? sum : process_effect(slot, sum, frame, wet_sample(slot, frame));
+                        [&](unsigned slot, effect_rack::EffectSamples input) {
+                            if (slot != target) return process_effect(slot, input, frame);
+                            block->samples[frame] = input[0];
+                            block->right_samples[frame] = input[1];
+                            return input;
                         });
                 }
                 stage.bridge->requests.publish();
@@ -158,8 +163,8 @@ int Engine::process(jack_nframes_t frame_count) noexcept
             if (plan.inputs) {
                 sample = effect_rack::render(audio_rack, plan, route,
                     [&](unsigned index) { return read_input(index, frame); },
-                    [&](unsigned slot, float sum) {
-                        return process_effect(slot, sum, frame, wet_sample(slot, frame));
+                    [&](unsigned slot, effect_rack::EffectSamples input) {
+                        return process_effect(slot, input, frame);
                     });
                 sample = equalizer.process(sample);
             } else if (input) {

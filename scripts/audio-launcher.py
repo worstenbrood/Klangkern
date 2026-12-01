@@ -25,8 +25,9 @@ BUFFER_SIZES = (64, 128, 256, 512, 1024, 2048)
 BIT_DEPTHS = (0, 16, 32)
 CHANNEL_CAPACITY = 8
 MIXER_CHANNEL_IDS = frozenset(str(channel) for channel in range(1, CHANNEL_CAPACITY + 1))
-RACK_SOURCE_CAPACITY = CHANNEL_CAPACITY * 2
-RACK_DISCONNECTED = RACK_SOURCE_CAPACITY + 1
+RACK_DISCONNECTED = CHANNEL_CAPACITY * 2 + 1
+RACK_LAST_SOURCE = RACK_DISCONNECTED + CHANNEL_CAPACITY
+RACK_SOURCE_MASK = ((1 << RACK_LAST_SOURCE) - 1) & ~(1 << (RACK_DISCONNECTED - 1))
 FULLY_WET = 1.0
 MAX_FLOAT32 = 3.4028234663852886e38
 SETTINGS = Path.home() / ".klangkern"
@@ -71,7 +72,7 @@ def effect_rack_settings(rack):
     if (not isinstance(slots, list) or not isinstance(routes, list)
             or len(slots) != CHANNEL_CAPACITY or len(routes) != CHANNEL_CAPACITY):
         return ""
-    values, wet_values = [], []
+    values, wet_values, right_sources = [], [], []
     for slot in slots:
         if not isinstance(slot, dict):
             return ""
@@ -83,15 +84,19 @@ def effect_rack_settings(rack):
             return ""
         wet_values.append(wet)
         sources = slot.get("sources")
+        right = slot.get("rightSources")
+        if right is not None and (type(right) is not int or right & ~RACK_SOURCE_MASK):
+            return ""
+        right_sources.append(-1 if right is None else right)
         parameters = slot.get("parameters")
-        if (type(kind) is not int or kind < 0 or type(sources) is not int or not 0 <= sources < (1 << RACK_SOURCE_CAPACITY)
+        if (type(kind) is not int or kind < 0 or type(sources) is not int or sources & ~RACK_SOURCE_MASK
                 or type(bypass) is not bool or not isinstance(parameters, list) or len(parameters) > RACK_PARAMETER_CAPACITY
                 or any(type(value) not in (int, float) or not -MAX_FLOAT32 <= value <= MAX_FLOAT32 for value in parameters)):
             return ""
         values.extend((kind, sources, int(bypass), len(parameters), *parameters))
-    if any(type(route) is not int or not 0 <= route <= RACK_DISCONNECTED for route in routes):
+    if any(type(route) is not int or not 0 <= route <= RACK_LAST_SOURCE for route in routes):
         return ""
-    return " ".join(map(str, values + routes + wet_values))
+    return " ".join(map(str, values + routes + wet_values + right_sources))
 
 
 def port_profile(device):

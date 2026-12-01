@@ -33,9 +33,9 @@ void test_effect_rack()
     assert(trim.process(.25f, .5f, {.5f}) == .1875f);
     const float mixed = render(rack, plan, rack.routes[0],
         [](unsigned input) { return input == 0 ? .125f : .25f; },
-        [&](unsigned slot, float sum) {
+        [&](unsigned slot, EffectSamples input) {
             const auto& effect = rack.slots[slot];
-            return internal_plugins::plugins[effect.kind].process(sum, 1.f, effect.parameters);
+            return EffectSamples{internal_plugins::plugins[effect.kind].process(input[0], 1.f, effect.parameters), 0.f};
         });
     assert(mixed == saturation.process(.375f, 1.f, {3.f}) * .5f);
 
@@ -60,6 +60,51 @@ void test_effect_rack()
     std::istringstream wrong_count("1 5 0 0 2 256 0 1 .5" + unused + routes);
     assert(!next.read(wrong_count));
 }
+
+void test_stereo_routes()
+{
+    using namespace effect_rack;
+    constexpr unsigned stereo_kind = 100;
+    std::istringstream catalog("100 \"test-stereo\" \"Test Stereo\" \"Input\" 2 \"Output\" 2 0");
+    internal_plugins::load_external(catalog);
+
+    Rack rack;
+    rack.slots[0] = {stereo_kind, source_bit(1)};
+    rack.slots[1] = {2, source_bit(left_source(0)) | source_bit(right_source(0)), 0, 1, 0, {1.f}};
+    rack.routes = {left_source(0), right_source(0), left_source(1), disconnected};
+    assert(rack.valid());
+    const auto render_route = [&](unsigned source) {
+        Plan plan;
+        assert(rack.resolve(source, plan));
+        assert(plan.size == (source == left_source(1) ? 2 : 1));
+        return render(rack, plan, source, [](unsigned input) { return input == 0 ? .25f : .5f; },
+            [](unsigned slot, EffectSamples input) {
+                return slot == 0 ? input : EffectSamples{input[0], 0.f};
+            });
+    };
+    assert(render_route(rack.routes[0]) == .25f);
+    assert(render_route(rack.routes[1]) == .25f); // Older racks mirror their input.
+    const Rack mirrored = rack;
+    rack.slots[0].right_sources = source_bit(2);
+    assert(rack.valid() && !rack.same_path(mirrored, 1));
+    assert(render_route(rack.routes[0]) == .25f);
+    assert(render_route(rack.routes[1]) == .5f);
+    assert(render_route(rack.routes[2]) == .75f);
+    rack.slots[0].sources = 0;
+    assert(rack.valid() && render_route(rack.routes[0]) == 0.f && render_route(rack.routes[1]) == .5f);
+    rack.slots[0].sources = source_bit(1);
+    assert(!rack.valid_source(right_source(1)));
+    assert(!rack.valid_source(disconnected));
+    rack.slots[0].right_sources = source_bit(right_source(0));
+    assert(!rack.valid());
+    rack.slots[0].right_sources = 0;
+    rack.slots[0].sources = source_bit(left_source(1));
+    assert(!rack.valid());
+    rack.slots[0].sources = source_bit(1);
+    rack.slots[1].right_sources = source_bit(2);
+    assert(!rack.valid());
+    internal_plugins::external_plugins.clear();
+}
 float test_tone_energy(float frequency, ThreeBandEqualizer::Gains gains)
 {
     constexpr unsigned sample_rate = 48000;
@@ -83,6 +128,7 @@ float test_tone_energy(float frequency, ThreeBandEqualizer::Gains gains)
 
 int main() {
     test_effect_rack();
+    test_stereo_routes();
     assert(apply_saturation(.25f, 0.f) == .25f);
     assert(apply_saturation(.25f, 1.f) > .5f);
     assert(apply_saturation(-.25f, 1.f) == -apply_saturation(.25f, 1.f));

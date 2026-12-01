@@ -50,6 +50,11 @@ wire::Reply Engine::update_rack(const wire::Rack& message)
         target.bypass = slot.bypass();
         target.wet = slot.has_wet() ? slot.wet() : effect_rack::fully_wet;
         target.sources = slot.sources();
+        if (slot.has_right_sources()) {
+            if (slot.right_sources() & ~effect_rack::source_mask)
+                return control_result(wire::ERROR_INVALID_RACK);
+            target.right_sources = slot.right_sources();
+        }
         target.parameter_count = slot.parameters_size();
         std::copy(slot.parameters().begin(), slot.parameters().end(), target.parameters.begin());
         next.routes[i] = message.routes(i);

@@ -1,4 +1,4 @@
-# KLANGKERN — 0.3.0
+# KLANGKERN — 0.4.0
 
 Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, ASP.NET Core 11 REST API, React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
 
@@ -11,6 +11,9 @@ In launcher-managed sessions, changing a virtual mixer cable saves the mixer pat
 In **Effects**, add up to eight mono Saturation or Trim instances and set their parameters and bypass. Use the patch icon to open the effects patchbay. The input jacks are at the top, effect rows are in the middle, and the output jacks and mute controls are at the bottom. Drag from a source to a destination, or click the two jacks in sequence. Several cables can feed an effect IN. The engine sums the signals before processing, for example IN 1 + IN 3 → Saturation → Trim → OUT 1. A source may feed several destinations, and each mixer output takes one source. Double-click a cable to unplug it individually, or use the unplug icon to clear an effect IN. The engine rejects feedback cycles. Mute affected outputs before changing a cable. Choose **Mixer** on an output to restore its mixer route or **Off** to unplug it.
 
 The launcher saves the rack, parameters and cables per audio device under `patchbays.<device>.effectRack` in `audio-config.json`. Saved racks start with outputs muted. Multiple VST3 effects can share the rack and be patched in series.
+
+Stereo VST3 buses have independently patchable **L** and **R** jacks. Mono buses keep one jack. Multiple cables into the same input jack are summed. Existing stereo input cables are restored on both jacks to preserve their mix. Existing stereo output cables stay on **L**.
+When updating an existing installation, rebuild and deploy the engine and VST3 probe together because worker blocks now carry both input and output channels.
 
 The engine publishes its built-in plugin catalog in `effectPlugins` through `GET /api/status` and the status WebSocket. Each definition has a stable ID, display name and ordered parameter list with IDs, names, types, limits, defaults, steps and units. The rack renders numeric parameters as rotary knobs and boolean parameters as toggles. The engine validates parameter counts and values against the same definitions it uses for DSP.
 

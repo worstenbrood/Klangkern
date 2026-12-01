@@ -47,6 +47,7 @@ internal sealed record EffectsPreset(int CaptureChannels, int? PlaybackChannels,
     public static EffectsPreset Capture(Wire.Status status) => new(status.CaptureChannelCount(), status.PlaybackChannelCount(),
         status.EffectRack is { } rack ? new EffectRack(0,
             rack.Slots.Select(slot => new EffectRackSlot(checked((int)slot.Kind), (int)slot.Sources,
-                slot.Bypass, slot.Parameters.ToArray(), slot.HasWet ? slot.Wet : null)).ToArray(),
+                slot.Bypass, slot.Parameters.ToArray(), slot.HasWet ? slot.Wet : null,
+                slot.HasRightSources ? (int)slot.RightSources : null)).ToArray(),
             rack.Routes.Select(route => (int)route).ToArray()) : null);
 }

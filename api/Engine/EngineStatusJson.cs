@@ -27,7 +27,8 @@ internal static class EngineStatusJson
         {
             rack.Revision,
             Slots = rack.Slots.Select(slot => new { slot.Kind, slot.Sources, slot.Bypass, slot.Parameters,
-                Wet = slot.HasWet ? (float?)slot.Wet : null }),
+                Wet = slot.HasWet ? (float?)slot.Wet : null,
+                RightSources = slot.HasRightSources ? (uint?)slot.RightSources : null }),
             rack.Routes,
         } : null,
         EffectPlugins = status.EffectPlugins.Select(plugin => new

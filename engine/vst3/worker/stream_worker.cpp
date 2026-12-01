@@ -38,14 +38,18 @@ public:
             || component.getBusCount(kAudio, kOutput) != 1 || processor->canProcessSampleSize(kSample32) != kResultOk)
             throw std::runtime_error("VST3 requires one float audio bus per direction");
 
-        SpeakerArrangement arrangement = SpeakerArr::kStereo;
-        channels = 2;
-        if (processor->setBusArrangements(&arrangement, 1, &arrangement, 1) != kResultOk) {
-            arrangement = SpeakerArr::kMono;
-            channels = 1;
-            if (processor->setBusArrangements(&arrangement, 1, &arrangement, 1) != kResultOk)
-                throw std::runtime_error("Expected symmetric stereo or mono VST3 buses");
-        }
+        BusInfo input_info{}, output_info{};
+        if (component.getBusInfo(kAudio, kInput, 0, input_info) != kResultOk
+            || component.getBusInfo(kAudio, kOutput, 0, output_info) != kResultOk
+            || (input_info.channelCount != 1 && input_info.channelCount != 2)
+            || (output_info.channelCount != 1 && output_info.channelCount != 2))
+            throw std::runtime_error("Expected mono or stereo VST3 audio buses");
+        input_channels = input_info.channelCount;
+        output_channels = output_info.channelCount;
+        auto output_arrangement = output_channels == 2 ? SpeakerArr::kStereo : SpeakerArr::kMono;
+        auto input_arrangement = input_channels == 2 ? SpeakerArr::kStereo : SpeakerArr::kMono;
+        if (processor->setBusArrangements(&input_arrangement, 1, &output_arrangement, 1) != kResultOk)
+            throw std::runtime_error("VST3 rejected its advertised bus layout");
         ProcessSetup setup{kRealtime, kSample32, vst3::maximum_frames, static_cast<double>(sample_rate)};
         if (processor->setupProcessing(setup) != kResultOk
             || component.activateBus(kAudio, kInput, 0, true) != kResultOk
@@ -67,11 +71,11 @@ public:
 
     bool process(const vst3::Request& request)
     {
-        std::copy_n(input[0].begin(), request.frames, input[1].begin());
         Sample32* in[]{input[0].data(), input[1].data()};
         Sample32* out[]{output[0].data(), output[1].data()};
         AudioBusBuffers input_bus{}, output_bus{};
-        input_bus.numChannels = output_bus.numChannels = channels;
+        input_bus.numChannels = input_channels;
+        output_bus.numChannels = output_channels;
         input_bus.channelBuffers32 = in;
         output_bus.channelBuffers32 = out;
         ProcessData data{};
@@ -94,6 +98,8 @@ public:
         }
         const auto result = processor->process(data);
         changes.clearQueue();
+        if (output_channels == 1)
+            std::copy_n(output[0].begin(), request.frames, output[1].begin());
         return result == kResultOk;
     }
 
@@ -106,7 +112,7 @@ private:
     vst3::ParameterLayout layout;
     ParameterChanges changes{vst3::maximum_parameters};
     std::array<float, vst3::maximum_parameters> applied{};
-    unsigned channels{};
+    unsigned input_channels{}, output_channels{};
 };
 }
 
@@ -118,9 +124,11 @@ int run_vst3_stream(IComponent& component, IEditController& controller, unsigned
     while (read(&request)) {
         if (!request.frames || request.frames > vst3::maximum_frames || std::any_of(request.parameters.begin(), request.parameters.end(),
                 [](float value) { return !std::isfinite(value) || value < 0.f || value > 1.f; })
-            || !read(delay.input[0].data(), request.frames) || !delay.process(request))
+            || !read(delay.input[0].data(), request.frames) || !read(delay.input[1].data(), request.frames)
+            || !delay.process(request))
             return 1;
-        if (!write(delay.output[0].data(), request.frames)) return 1;
+        if (!write(delay.output[0].data(), request.frames)
+            || !write(delay.output[1].data(), request.frames)) return 1;
     }
     return std::cin.eof() ? 0 : 1;
 }

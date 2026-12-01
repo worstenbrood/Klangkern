@@ -12,6 +12,7 @@ struct AudioBlock {
     Request request{};
     unsigned sequence{};
     std::array<float, maximum_frames> samples{};
+    std::array<float, maximum_frames> right_samples{};
 };
 
 // Each queue has one realtime side and one transport side. Neither copies blocks.

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { PluginParameter } from './PluginParameter.jsx';
 import { EffectEnabled } from './EffectEnabled.jsx';
 import { RackIconButton } from './RackIconButton.jsx';
-import { disconnectedRoute, populatedSlots, replaceSlot, sourceBit } from './rackSlots.js';
+import { disconnectedRoute, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit } from './rackSlots.js';
 import './effect-rack.css';
 
 const emptySlot = { kind: 0, sources: 0, bypass: false, parameters: [] };
@@ -10,7 +10,6 @@ const dryWet = { name: 'Dry/Wet', type: 'float', min: 0, max: 1, step: 0.01, def
 
 export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType }) {
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
-  const inputCapacity = rack.routes.length;
   const disconnected = disconnectedRoute(rack);
   const populated = useMemo(() => populatedSlots(rack, plugins), [rack, plugins]);
   const effectChoices = useMemo(() => plugins.filter(plugin => plugin.format === effectType), [plugins, effectType]);
@@ -23,11 +22,17 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
   }
 
   function remove(index) {
-    const source = inputCapacity + 1 + index;
+    const left = leftSource(rack, index);
+    const right = rightSource(rack, index);
+    const mask = sourceBit(left) | sourceBit(right);
     save({
       ...rack,
-      slots: rack.slots.map((slot, i) => i === index ? emptySlot : { ...slot, sources: slot.sources & ~sourceBit(source) }),
-      routes: rack.routes.map(route => route === source ? disconnected : route),
+      slots: rack.slots.map((slot, i) => i === index ? emptySlot : {
+        ...slot,
+        sources: slot.sources & ~mask,
+        rightSources: slot.rightSources == null ? slot.rightSources : slot.rightSources & ~mask,
+      }),
+      routes: rack.routes.map(route => route === left || route === right ? disconnected : route),
     });
   }
 
@@ -40,8 +45,10 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
         </select>
         <select aria-label="Add effect" value="" disabled={busy || firstFree < 0} onChange={event => {
           const kind = Number(event.target.value);
-          const parameters = effectChoices.find(plugin => plugin.kind === kind).parameters.map(parameter => parameter.default);
-          setSlot(firstFree, { ...emptySlot, kind, parameters });
+          const plugin = effectChoices.find(plugin => plugin.kind === kind);
+          if (!plugin) return;
+          const parameters = plugin.parameters.map(parameter => parameter.default);
+          setSlot(firstFree, { ...emptySlot, kind, parameters, rightSources: isStereoInput(plugin) ? 0 : null });
         }}>
           <option value="" disabled>{firstFree < 0 ? 'Rack full'
             : effectChoices.length ? 'Add effect' : 'No VST3 effects available'}</option>

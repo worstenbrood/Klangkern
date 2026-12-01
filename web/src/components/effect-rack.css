@@ -32,6 +32,8 @@
 }
 .rack-effect-row strong { color: #e9a365; overflow-wrap: anywhere; }
 .rack-effect-port { display: grid; justify-items: center; align-self: start; gap: .3rem; }
+.rack-effect-ports { display: flex; justify-content: center; gap: .45rem; align-self: start; }
+.rack-effect-ports .rack-effect-port { min-width: 0; text-align: center; overflow-wrap: anywhere; }
 .rack-effect-row .rack-icon { align-self: start; }
 .rack-icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
 .rack-effect-row span, .rack-io-row span { color: #b9bdc5; font-size: .75rem; }

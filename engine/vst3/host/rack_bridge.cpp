@@ -80,7 +80,9 @@ void RackBridge::run()
         const auto deadline = Clock::now() + block_timeout;
         if (!transfer(to_worker, &request, sizeof(request), true, deadline)
             || !transfer(to_worker, const_cast<float*>(input->samples.data()), bytes, true, deadline)
-            || !transfer(from_worker, destination->samples.data(), bytes, false, deadline))
+            || !transfer(to_worker, const_cast<float*>(input->right_samples.data()), bytes, true, deadline)
+            || !transfer(from_worker, destination->samples.data(), bytes, false, deadline)
+            || !transfer(from_worker, destination->right_samples.data(), bytes, false, deadline))
             break;
         destination->sequence = input->sequence;
         destination->request = request;

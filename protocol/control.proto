@@ -39,6 +39,7 @@ message RackSlot {
   bool bypass = 3;
   repeated float parameters = 4;
   optional float wet = 5;
+  optional uint32 right_sources = 6;
 }
 
 message Rack {

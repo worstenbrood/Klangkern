@@ -12,8 +12,8 @@ enum Control {
   CONTROL_MUTE = 3;
   CONTROL_SOLO = 4;
   CONTROL_SOURCE = 5;
-  CONTROL_EFFECT = 6;
-  CONTROL_EFFECT_DRIVE = 7;
+  reserved 6, 7;
+  reserved "CONTROL_EFFECT", "CONTROL_EFFECT_DRIVE";
   CONTROL_PHYSICAL = 8;
   CONTROL_CAPTURE_PORT = 9;
   CONTROL_PLAYBACK_PORT = 10;
@@ -78,8 +78,8 @@ message ChannelStatus {
   bool mute = 4;
   bool solo = 5;
   uint32 source = 6;
-  uint32 effect = 7;
-  float effect_drive = 8;
+  reserved 7, 8;
+  reserved "effect", "effect_drive";
   float input_peak = 9;
   float peak = 10;
   float low = 11;

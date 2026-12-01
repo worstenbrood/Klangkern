@@ -18,7 +18,7 @@ internal static class EngineStatusJson
         Channels = status.Channels.Select(channel => new
         {
             channel.Id, channel.Gain, channel.Volume, channel.Mute, channel.Solo, channel.Source,
-            channel.Effect, channel.EffectDrive, channel.InputPeak, channel.Peak, channel.Low, channel.Mid, channel.High,
+            channel.InputPeak, channel.Peak, channel.Low, channel.Mid, channel.High,
             PhysicalConnected = channel.HasPhysicalConnected ? (bool?)channel.PhysicalConnected : null,
             CapturePort = channel.HasCapturePort ? channel.CapturePort : null,
             PlaybackPort = channel.HasPlaybackPort ? channel.PlaybackPort : null,

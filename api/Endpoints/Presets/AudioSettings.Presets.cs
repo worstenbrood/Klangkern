@@ -283,17 +283,8 @@ internal sealed partial class AudioSettings
                 PortNames(mixer.Outputs.Select(output => output.Port)));
             configuration = configuration with { PortProfiles = profiles };
         }
-        if (effects is not null)
-        {
-            var outputs = effects.Outputs.Select((output, index) => (output, index)).ToArray();
-            devicePatchbays["effects"] = JsonSerializer.SerializeToElement(new
-            {
-                OutputEffects = outputs.ToDictionary(entry => entry.index + 1, entry => entry.output.Effect),
-                OutputDrive = outputs.ToDictionary(entry => entry.index + 1, entry => entry.output.Drive),
-            }, JsonOptions);
-            if (effects.Rack is { } rack)
-                devicePatchbays["effectRack"] = JsonSerializer.SerializeToElement(new { rack.Slots, rack.Routes }, JsonOptions);
-        }
+        if (effects?.Rack is { } rack)
+            devicePatchbays["effectRack"] = JsonSerializer.SerializeToElement(new { rack.Slots, rack.Routes }, JsonOptions);
         return configuration with { Patchbays = patchbays };
     }
 

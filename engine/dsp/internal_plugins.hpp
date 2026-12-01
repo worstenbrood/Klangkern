@@ -52,7 +52,7 @@ inline constexpr std::array plugins{
     Plugin{"saturation", "Saturation", 1,
         {{{"drive", "Drive", Type::Float, 0.f, max_saturation_drive, default_saturation_drive, .1f, ""}}},
         [](float sample, float mix, const Values& values) noexcept {
-            return apply_saturation(sample, 1.f, mix, values[0]);
+            return apply_saturation(sample, mix, values[0]);
         }, mono_input, mono_output},
     Plugin{"trim", "Trim", 1, {{{"gain", "Gain", Type::Float, 0.f, 2.f, 1.f, .01f, "×"}}},
         [](float sample, float mix, const Values& values) noexcept {

@@ -24,7 +24,6 @@ internal sealed record SavedPreset(string Name, DateTimeOffset SavedAt, AudioSet
 internal sealed record PresetInput(float Gain, string Port);
 internal sealed record PresetOutput(float Volume, bool Mute, bool Solo, uint Source, string Port,
     float Low, float Mid, float High);
-internal sealed record PresetOutputEffect(uint Effect, float Drive);
 
 internal static class PresetChannelCounts
 {
@@ -43,11 +42,9 @@ internal sealed record MixerPreset(string DeviceProfile, PresetInput[] Inputs, P
                 channel.Low, channel.Mid, channel.High)).ToArray());
 }
 
-internal sealed record EffectsPreset(int CaptureChannels, PresetOutputEffect[] Outputs, EffectRack? Rack)
+internal sealed record EffectsPreset(int CaptureChannels, int? PlaybackChannels, EffectRack? Rack)
 {
-    public static EffectsPreset Capture(Wire.Status status) => new(status.CaptureChannelCount(),
-        status.Channels.Take(status.PlaybackChannelCount())
-            .Select(channel => new PresetOutputEffect(channel.Effect, channel.EffectDrive)).ToArray(),
+    public static EffectsPreset Capture(Wire.Status status) => new(status.CaptureChannelCount(), status.PlaybackChannelCount(),
         status.EffectRack is { } rack ? new EffectRack(0,
             rack.Slots.Select(slot => new EffectRackSlot(checked((int)slot.Kind), (int)slot.Sources,
                 slot.Bypass, slot.Parameters.ToArray(), slot.HasWet ? slot.Wet : null)).ToArray(),

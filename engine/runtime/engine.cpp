@@ -16,8 +16,6 @@ bool Engine::register_ports(jack_client_t* client)
         volumes[channel] = unity_volume;
         mutes[channel] = true;
         sources[channel] = channel + first_channel;
-        saturation_drive[channel] = default_saturation_drive;
-        applied_drive[channel] = default_saturation_drive;
         for (auto& gain : eq_gains[channel])
             gain = unity_gain;
         equalizers[channel].configure(static_cast<float>(jack_get_sample_rate(client)));
@@ -33,7 +31,7 @@ bool Engine::register_ports(jack_client_t* client)
 }
 
 namespace {
-template <typename Value, typename Apply>
+template <typename Apply>
 void restore_patch(const char* variable, Apply apply)
 {
     const auto* patch = std::getenv(variable);
@@ -45,7 +43,7 @@ void restore_patch(const char* variable, Apply apply)
     while (std::getline(routes, line)) {
         std::istringstream route(line);
         unsigned output;
-        Value value;
+        unsigned value;
         std::string extra;
         if (!(route >> output >> value) || (route >> extra)
             || output < first_channel || output > channel_count)
@@ -57,21 +55,9 @@ void restore_patch(const char* variable, Apply apply)
 
 void Engine::restore_mixer()
 {
-    restore_patch<unsigned>(mixer_patch_env, [this](unsigned channel, unsigned source) {
+    restore_patch(mixer_patch_env, [this](unsigned channel, unsigned source) {
         if (source <= channel_count)
             sources[channel].store(source, std::memory_order_relaxed);
-    });
-    restore_patch<unsigned>(effects_patch_env, [this](unsigned channel, unsigned enabled) {
-        if (enabled <= legacy_effect_saturation) {
-            saturation[channel].store(enabled == legacy_effect_saturation, std::memory_order_relaxed);
-            saturation_mix[channel] = static_cast<float>(enabled);
-        }
-    });
-    restore_patch<float>(effect_drive_env, [this](unsigned channel, float drive) {
-        if (drive >= minimum_saturation_drive && drive <= max_saturation_drive) {
-            saturation_drive[channel].store(drive, std::memory_order_relaxed);
-            applied_drive[channel] = drive;
-        }
     });
 }
 

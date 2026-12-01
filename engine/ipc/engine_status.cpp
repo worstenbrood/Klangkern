@@ -58,8 +58,6 @@ wire::Reply Engine::status_reply(jack_client_t* client)
         entry->set_mute(mutes[channel].load());
         entry->set_solo((solo & (1u << channel)) != 0);
         entry->set_source(sources[channel].load());
-        entry->set_effect(saturation[channel].load() ? legacy_effect_saturation : legacy_effect_off);
-        entry->set_effect_drive(saturation_drive[channel].load());
         entry->set_input_peak(input_peaks[channel].load());
         entry->set_peak(output_peaks[channel].load());
         const auto& eq = eq_decibels[channel];

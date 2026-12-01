@@ -136,10 +136,6 @@ wire::Error Engine::update_channel(const wire::ChannelUpdate& command, jack_clie
         solo_mask.store(command.enabled() ? solo | bit : solo & ~bit, std::memory_order_relaxed);
         return ERROR_NONE;
     }
-    case CONTROL_EFFECT:
-        if (!command.has_selection() || command.selection() > legacy_effect_saturation) return invalid;
-        saturation[channel] = command.selection() == legacy_effect_saturation;
-        return ERROR_NONE;
     default:
         break;
     }
@@ -150,8 +146,6 @@ wire::Error Engine::update_channel(const wire::ChannelUpdate& command, jack_clie
         gains[channel] = value;
     else if (operation == CONTROL_VOLUME && value >= minimum_volume && value <= maximum_volume)
         volumes[channel] = value;
-    else if (operation == CONTROL_EFFECT_DRIVE && value >= minimum_saturation_drive && value <= max_saturation_drive)
-        saturation_drive[channel] = value;
     else {
         const auto band = std::find(eq_bands.begin(), eq_bands.end(), operation);
         if (band == eq_bands.end() || value < minimum_eq_db || value > maximum_eq_db) return invalid;

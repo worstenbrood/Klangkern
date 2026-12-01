@@ -27,8 +27,6 @@ CHANNEL_CAPACITY = 8
 MIXER_CHANNEL_IDS = frozenset(str(channel) for channel in range(1, CHANNEL_CAPACITY + 1))
 RACK_SOURCE_CAPACITY = CHANNEL_CAPACITY * 2
 RACK_DISCONNECTED = RACK_SOURCE_CAPACITY + 1
-LEGACY_MAX_DRIVE = 10
-LEGACY_TRIM_SCALE = 5
 FULLY_WET = 1.0
 MAX_FLOAT32 = 3.4028234663852886e38
 SETTINGS = Path.home() / ".klangkern"
@@ -85,17 +83,7 @@ def effect_rack_settings(rack):
             return ""
         wet_values.append(wet)
         sources = slot.get("sources")
-        if "sources" not in slot:
-            source = slot.get("source")
-            if type(source) is not int or not 0 <= source <= RACK_SOURCE_CAPACITY:
-                return ""
-            sources = 1 << (source - 1) if source else 0
         parameters = slot.get("parameters")
-        if "parameters" not in slot:
-            parameter = slot.get("parameter")
-            if type(parameter) not in (int, float) or not 0 <= parameter <= LEGACY_MAX_DRIVE or kind not in (0, 1, 2):
-                return ""
-            parameters = [] if kind == 0 else [parameter / LEGACY_TRIM_SCALE if kind == 2 else parameter]
         if (type(kind) is not int or kind < 0 or type(sources) is not int or not 0 <= sources < (1 << RACK_SOURCE_CAPACITY)
                 or type(bypass) is not bool or not isinstance(parameters, list) or len(parameters) > RACK_PARAMETER_CAPACITY
                 or any(type(value) not in (int, float) or not -MAX_FLOAT32 <= value <= MAX_FLOAT32 for value in parameters)):
@@ -122,13 +110,7 @@ def port_profile(device):
     routes = patchbays.get("mixer", {}).get("outputSources", {})
     mixer = [f"{output} {source}" for output, source in routes.items()
              if output in MIXER_CHANNEL_IDS and type(source) is int and 0 <= source <= CHANNEL_CAPACITY]
-    selections = patchbays.get("effects", {}).get("outputEffects", {})
-    effects = [f"{output} {effect}" for output, effect in selections.items()
-               if output in MIXER_CHANNEL_IDS and type(effect) is int and effect in (0, 1)]
-    drive = [f"{output} {value}" for output, value in patchbays.get("effects", {}).get("outputDrive", {}).items()
-             if output in MIXER_CHANNEL_IDS and type(value) in (int, float) and 0 <= value <= LEGACY_MAX_DRIVE]
     return {"KLANGKERN_PORT_PROFILE": "\n".join(lines), "KLANGKERN_MIXER_PATCH": "\n".join(mixer),
-            "KLANGKERN_EFFECTS_PATCH": "\n".join(effects), "KLANGKERN_EFFECT_DRIVE": "\n".join(drive),
             "KLANGKERN_EFFECT_RACK_PLUGINS": effect_rack_settings(patchbays.get("effectRack"))}
 
 

@@ -53,16 +53,6 @@ internal static class MixerEndpoints
 
         channels.MapPut("/source", (int id, Source body, CancellationToken token) =>
             SetSourceAsync(audioSettings, engine, id, body, token));
-        channels.MapPut("/effect", (int id, Effect body, CancellationToken token) =>
-            HasChannelId(id) && body.Value is 0 or 1
-                ? audioSettings.SaveRouteAsync(engine,
-                    new() { Channel = (uint)id, Control = Wire.Control.Effect, Selection = (uint)body.Value.Value }, token)
-                : Task.FromResult(Results.BadRequest()));
-        channels.MapPut("/effectDrive", (int id, EffectDrive body, CancellationToken token) =>
-            HasChannelId(id) && body.Value is >= 0 and <= 10
-                ? audioSettings.SaveRouteAsync(engine,
-                    new() { Channel = (uint)id, Control = Wire.Control.EffectDrive, Level = body.Value.Value }, token)
-                : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/physicalConnected", (int id, PhysicalConnection body, CancellationToken token) =>
             HasChannelId(id) && body.Value is bool connected
                 ? audioSettings.SendControlAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Physical, Enabled = connected }, token)
@@ -140,8 +130,6 @@ internal static class MixerEndpoints
     private sealed record Mute(bool Value);
     private sealed record Solo(bool? Value);
     private sealed record Source(int? Value);
-    private sealed record Effect(int? Value);
-    private sealed record EffectDrive(float? Value);
     private sealed record PhysicalConnection(bool? Value);
     private sealed record HardwarePort(string? Value);
     private sealed record Eq(float? Value);

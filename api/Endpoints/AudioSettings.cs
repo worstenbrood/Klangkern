@@ -119,26 +119,14 @@ internal sealed partial class AudioSettings(string directory)
             if (result?.Ack is null)
                 return MixerEndpoints.RouteResult(result);
 
-            if (update.ValueCase is Wire.ChannelUpdate.ValueOneofCase.Selection or Wire.ChannelUpdate.ValueOneofCase.Level)
+            if (control == Wire.Control.Source)
             {
                 var patchbays = configuration.Patchbays ?? new();
                 if (!patchbays.TryGetValue(active, out var devicePatchbays))
                     patchbays[active] = devicePatchbays = new();
-                var routing = channels.ToDictionary(
-                    entry => (int)entry.Id, entry => RouteNumber(PreviousRoute(entry, control)));
-                routing[id] = RouteNumber(update);
-                if (control == Wire.Control.Source)
-                    devicePatchbays["mixer"] = JsonSerializer.SerializeToElement(new MixerPatchbay(routing), JsonOptions);
-                else
-                {
-                    var effectSettings = devicePatchbays.TryGetValue("effects", out var existing)
-                        && existing.ValueKind == JsonValueKind.Object
-                        ? existing.EnumerateObject().ToDictionary(property => property.Name, property => property.Value)
-                        : new Dictionary<string, JsonElement>();
-                    effectSettings[control == Wire.Control.Effect ? "outputEffects" : "outputDrive"] =
-                        JsonSerializer.SerializeToElement(routing, JsonOptions);
-                    devicePatchbays["effects"] = JsonSerializer.SerializeToElement(effectSettings, JsonOptions);
-                }
+                var routing = channels.ToDictionary(entry => (int)entry.Id, entry => entry.Source);
+                routing[id] = update.Selection;
+                devicePatchbays["mixer"] = JsonSerializer.SerializeToElement(new MixerPatchbay(routing), JsonOptions);
                 configuration = configuration with { Patchbays = patchbays };
             }
             else
@@ -173,18 +161,12 @@ internal sealed partial class AudioSettings(string directory)
         }
     }
 
-    private static JsonElement RouteNumber(Wire.ChannelUpdate update) =>
-        update.ValueCase == Wire.ChannelUpdate.ValueOneofCase.Level
-            ? JsonSerializer.SerializeToElement(update.Level) : JsonSerializer.SerializeToElement(update.Selection);
-
     private static Wire.ChannelUpdate PreviousRoute(Wire.ChannelStatus channel, Wire.Control control)
     {
         var update = new Wire.ChannelUpdate { Channel = channel.Id, Control = control };
         switch (control)
         {
             case Wire.Control.Source: update.Selection = channel.Source; break;
-            case Wire.Control.Effect: update.Selection = channel.Effect; break;
-            case Wire.Control.EffectDrive: update.Level = channel.EffectDrive; break;
             case Wire.Control.CapturePort: update.Port = channel.CapturePort; break;
             case Wire.Control.PlaybackPort: update.Port = channel.PlaybackPort; break;
         }
@@ -340,5 +322,5 @@ internal sealed partial class AudioSettings(string directory)
         Dictionary<string, Dictionary<string, JsonElement>>? Patchbays = null, Dictionary<Guid, SavedPreset>? Presets = null,
         Vst3Configuration? Vst3 = null);
     private sealed record PortProfile(Dictionary<int, string> Capture, Dictionary<int, string> Playback);
-    private sealed record MixerPatchbay(Dictionary<int, JsonElement> OutputSources);
+    private sealed record MixerPatchbay(Dictionary<int, uint> OutputSources);
 }

@@ -22,27 +22,25 @@ internal sealed class PresetEngine(EngineClient engine)
                 throw new PresetConflict("A physical port saved in this mixer preset is unavailable.");
         }
 
-        if (effects is not null && (effects.CaptureChannels != current.CaptureChannelCount()
-            || effects.Outputs.Length != current.PlaybackChannelCount()))
+        if (effects is null) return;
+        if (effects.CaptureChannels != current.CaptureChannelCount()
+            || (effects.PlaybackChannels is int playbackChannels && playbackChannels != current.PlaybackChannelCount()))
             throw new PresetConflict("This effects preset needs the same input and output channel counts.");
-        if (effects?.Rack is { } rack)
+        if (effects.Rack is not { } rack || current.EffectRack is null || !rack.IsValid())
+            throw new PresetConflict("The saved effects rack is unavailable or invalid.");
+        if ((rack with { Revision = current.EffectRack.Revision }).ToWire().Equals(current.EffectRack)) return;
+        foreach (var group in rack.Slots!.Where(slot => slot.Kind != 0).GroupBy(slot => (uint)slot.Kind))
         {
-            if (current.EffectRack is null || !rack.IsValid())
-                throw new PresetConflict("The saved effects rack is unavailable or invalid.");
-            if ((rack with { Revision = current.EffectRack.Revision }).ToWire().Equals(current.EffectRack)) return;
-            foreach (var group in rack.Slots!.Where(slot => slot.Kind != 0).GroupBy(slot => (uint)slot.Kind))
-            {
-                var plugin = current.EffectPlugins.FirstOrDefault(entry => entry.Kind == group.Key);
-                if (plugin is null || (plugin.Format == "vst3"
-                    && current.Vst3AvailableKinds.Count(kind => kind == group.Key) < group.Count()))
-                    throw new PresetConflict("A plugin or instance required by this effects preset is unavailable.");
-            }
+            var plugin = current.EffectPlugins.FirstOrDefault(entry => entry.Kind == group.Key);
+            if (plugin is null || (plugin.Format == "vst3"
+                && current.Vst3AvailableKinds.Count(kind => kind == group.Key) < group.Count()))
+                throw new PresetConflict("A plugin or instance required by this effects preset is unavailable.");
         }
     }
 
     public async Task ApplyAsync(Wire.Status current, MixerPreset? mixer, EffectsPreset? effects)
     {
-        var updates = Changes(current, mixer, effects).ToArray();
+        var updates = Changes(current, mixer).ToArray();
         var rack = effects?.Rack is { } saved && current.EffectRack is { } live
             ? (saved with { Revision = live.Revision }).ToWire() : null;
         if (updates.Length == 0 && (rack is null || rack.Equals(current.EffectRack))) return;
@@ -83,45 +81,33 @@ internal sealed class PresetEngine(EngineClient engine)
         }
     }
 
-    private static IEnumerable<Wire.ChannelUpdate> Changes(Wire.Status current, MixerPreset? mixer, EffectsPreset? effects)
+    private static IEnumerable<Wire.ChannelUpdate> Changes(Wire.Status current, MixerPreset? mixer)
     {
-        if (mixer is not null)
+        if (mixer is null) yield break;
+
+        for (var index = 0; index < mixer.Inputs.Length; index++)
         {
-            for (var index = 0; index < mixer.Inputs.Length; index++)
-            {
-                var input = mixer.Inputs[index];
-                var live = current.Channels[index];
-                if (input.Gain != live.Gain) yield return Level(live.Id, Wire.Control.Gain, input.Gain);
-                if (input.Port != live.CapturePort)
-                    yield return new() { Channel = live.Id, Control = Wire.Control.CapturePort, Port = input.Port };
-            }
+            var input = mixer.Inputs[index];
+            var live = current.Channels[index];
+            if (input.Gain != live.Gain) yield return Level(live.Id, Wire.Control.Gain, input.Gain);
+            if (input.Port != live.CapturePort)
+                yield return new() { Channel = live.Id, Control = Wire.Control.CapturePort, Port = input.Port };
         }
 
-        for (var index = 0; index < current.PlaybackChannelCount(); index++)
+        for (var index = 0; index < mixer.Outputs.Length; index++)
         {
             var live = current.Channels[index];
-            if (mixer is not null)
-            {
-                var output = mixer.Outputs[index];
-                if (output.Volume != live.Volume) yield return Level(live.Id, Wire.Control.Volume, output.Volume);
-                if (output.Low != live.Low) yield return Level(live.Id, Wire.Control.Low, output.Low);
-                if (output.Mid != live.Mid) yield return Level(live.Id, Wire.Control.Mid, output.Mid);
-                if (output.High != live.High) yield return Level(live.Id, Wire.Control.High, output.High);
-                if (output.Solo != live.Solo)
-                    yield return new() { Channel = live.Id, Control = Wire.Control.Solo, Enabled = output.Solo };
-                if (output.Source != live.Source)
-                    yield return new() { Channel = live.Id, Control = Wire.Control.Source, Selection = output.Source };
-                if (output.Port != live.PlaybackPort)
-                    yield return new() { Channel = live.Id, Control = Wire.Control.PlaybackPort, Port = output.Port };
-            }
-
-            if (effects is not null)
-            {
-                var effect = effects.Outputs[index];
-                if (effect.Effect != live.Effect)
-                    yield return new() { Channel = live.Id, Control = Wire.Control.Effect, Selection = effect.Effect };
-                if (effect.Drive != live.EffectDrive) yield return Level(live.Id, Wire.Control.EffectDrive, effect.Drive);
-            }
+            var output = mixer.Outputs[index];
+            if (output.Volume != live.Volume) yield return Level(live.Id, Wire.Control.Volume, output.Volume);
+            if (output.Low != live.Low) yield return Level(live.Id, Wire.Control.Low, output.Low);
+            if (output.Mid != live.Mid) yield return Level(live.Id, Wire.Control.Mid, output.Mid);
+            if (output.High != live.High) yield return Level(live.Id, Wire.Control.High, output.High);
+            if (output.Solo != live.Solo)
+                yield return new() { Channel = live.Id, Control = Wire.Control.Solo, Enabled = output.Solo };
+            if (output.Source != live.Source)
+                yield return new() { Channel = live.Id, Control = Wire.Control.Source, Selection = output.Source };
+            if (output.Port != live.PlaybackPort)
+                yield return new() { Channel = live.Id, Control = Wire.Control.PlaybackPort, Port = output.Port };
         }
     }
 

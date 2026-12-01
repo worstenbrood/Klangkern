@@ -146,13 +146,6 @@ int Engine::process(jack_nframes_t frame_count) noexcept
         float level = source_changed ? 0.f : levels[channel];
         const float step = frame_count ? (target - level) / frame_count : 0.f;
         float peak = 0.f;
-        const float input_gain = input ? input_gains[source - first_channel] : 0.f;
-        const float effect_target = saturation[channel].load(std::memory_order_relaxed) ? 1.f : 0.f;
-        float effect_mix = saturation_mix[channel];
-        const float effect_step = frame_count ? (effect_target - effect_mix) / frame_count : 0.f;
-        const float drive_target = saturation_drive[channel].load(std::memory_order_relaxed);
-        float drive = applied_drive[channel];
-        const float drive_step = frame_count ? (drive_target - drive) / frame_count : 0.f;
         auto& equalizer = equalizers[channel];
         ThreeBandEqualizer::Gains band_gains{};
         for (unsigned band = 0; band < ThreeBandEqualizer::band_count; ++band)
@@ -161,8 +154,6 @@ int Engine::process(jack_nframes_t frame_count) noexcept
 
         for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
             level += step;
-            effect_mix += effect_step;
-            drive += drive_step;
             float sample = 0.f;
             if (plan.inputs) {
                 sample = effect_rack::render(audio_rack, plan, route,
@@ -172,8 +163,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
                     });
                 sample = equalizer.process(sample);
             } else if (input) {
-                sample = apply_saturation(equalizer.process(process_sample(input[frame], 1.f, false)),
-                    input_gain, effect_mix, drive);
+                sample = equalizer.process(process_sample(input[frame], 1.f, false));
             }
             output[frame] = process_sample(sample, level, false);
             peak = std::fmax(peak, std::fabs(output[frame]));
@@ -181,8 +171,6 @@ int Engine::process(jack_nframes_t frame_count) noexcept
 
         equalizer.end_block();
         levels[channel] = target;
-        saturation_mix[channel] = effect_target;
-        applied_drive[channel] = drive_target;
         previous_sources[channel] = path;
         output_peaks[channel].store(peak, std::memory_order_relaxed);
         // A hardware connection must wait until the mute ramp has completed.

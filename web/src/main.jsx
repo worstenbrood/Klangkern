@@ -112,8 +112,7 @@ function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ value: sent }),
         });
-        if (response.status === 409 && (key === 'source' || key === 'effect' || key === 'effectDrive'
-          || key === 'capturePort' || key === 'playbackPort')) {
+        if (response.status === 409 && (key === 'source' || key === 'capturePort' || key === 'playbackPort')) {
           const problem = await response.json();
           throw Error(problem.detail ?? 'Could not change output routing.');
         }
@@ -138,8 +137,6 @@ function App() {
     mute: pending[`${channel.id}/mute`] ?? channel.mute,
     solo: pending[`${channel.id}/solo`] ?? channel.solo,
     source: pending[`${channel.id}/source`] ?? channel.source,
-    effect: pending[`${channel.id}/effect`] ?? channel.effect,
-    effectDrive: pending[`${channel.id}/effectDrive`] ?? channel.effectDrive,
     capturePort: pending[`${channel.id}/capturePort`] ?? channel.capturePort,
     playbackPort: pending[`${channel.id}/playbackPort`] ?? channel.playbackPort,
     high: pending[`${channel.id}/high`] ?? channel.high,

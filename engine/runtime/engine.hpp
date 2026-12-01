@@ -53,8 +53,6 @@ private:
     std::array<jack_port_t*, channel_count> inputs{}, outputs{};
     std::array<std::atomic<float>, channel_count> gains{}, volumes{}, input_peaks{}, output_peaks{};
     std::array<std::atomic<unsigned>, channel_count> sources{};
-    std::array<std::atomic<bool>, channel_count> saturation{};
-    std::array<std::atomic<float>, channel_count> saturation_drive{};
     std::array<std::array<std::atomic<float>, ThreeBandEqualizer::band_count>, channel_count> eq_gains{};
     std::array<ThreeBandEqualizer::Gains, channel_count> eq_decibels{}; // Control thread only.
     std::array<std::atomic<bool>, channel_count> mutes{};
@@ -74,8 +72,6 @@ private:
 
     // Only the audio callback uses these values to carry the ramp between blocks.
     std::array<float, channel_count> levels{};
-    std::array<float, channel_count> saturation_mix{};
-    std::array<float, channel_count> applied_drive{};
     std::array<unsigned, channel_count> previous_sources{};
     std::array<ThreeBandEqualizer, channel_count> equalizers{};
     effect_rack::Rack audio_rack;

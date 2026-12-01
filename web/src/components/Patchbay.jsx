@@ -7,8 +7,6 @@ const panelWidth = 800;
 const panelHeight = 390;
 const inputY = 105;
 const outputY = 262;
-const effectY = 184;
-const effectJackOffset = 28;
 const maximumCableSlack = 26;
 const cableBendFactor = 0.48;
 const dragThreshold = 5;
@@ -52,25 +50,12 @@ function PatchCable({ input, start, end, horizontal, preview = false }) {
   );
 }
 
-function EffectSlot({ output, change }) {
-  const { id, effect } = output;
-  return (
-    <select className="patch-effect-select" aria-label={`Effect for output ${id}`}
-      value={effect ?? ''} disabled={effect === undefined}
-      onChange={event => change(id, 'effect', Number(event.target.value))}>
-      {effect === undefined && <option value="">Unavailable</option>}
-      <option value="0">Bypass</option>
-      <option value="1">Saturation</option>
-    </select>
-  );
-}
-
-export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change, effects = false, patchToolbar }) {
+export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change, patchToolbar }) {
   const [selected, setSelected] = useState(null);
   const [drag, setDrag] = useState(null);
   const gesture = useRef(null);
   const panel = useRef(null);
-  const layoutKey = `${inputs.length}:${outputs.length}:${effects}`;
+  const layoutKey = `${inputs.length}:${outputs.length}`;
   const { positions, horizontal } = useJackLayout(panel, layoutKey);
 
   function connect(output, input) {
@@ -120,13 +105,12 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
   const help = (
     <p className={patchToolbar ? 'patch-toolbar-help' : 'patch-help'} aria-live="polite">
       {selected ? `IN ${selected} selected. Choose a muted output.`
-        : effects ? 'Mute an output to patch its input. Select Saturation to route through its effect slot.'
         : 'Connect an input jack to a muted output by tapping or dragging. Select hardware per jack.'}
     </p>
   );
 
   return (
-    <section className="mixer-section" aria-label={effects ? 'Effects patchbay' : 'Patchbay'} onKeyDown={event => {
+    <section className="mixer-section" aria-label="Patchbay" onKeyDown={event => {
       if (event.key === 'Escape') {
         cancelDrag();
         setSelected(null);
@@ -134,20 +118,17 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
     }}>
       {patchToolbar ? createPortal(help, patchToolbar) : help}
       <div className="patch-scroll">
-        <div className={effects ? 'patch-panel' : 'patch-panel patch-panel-hardware'} ref={panel}
+        <div className="patch-panel patch-panel-hardware" ref={panel}
           style={{ '--panel-ratio': panelWidth / panelHeight, '--input-row': `${100 * inputY / panelHeight}%`,
-            '--output-row': `${100 * outputY / panelHeight}%`,
-            '--effect-row': `${100 * effectY / panelHeight}%`,
-            '--effect-in-row': `${100 * (effectY - effectJackOffset) / panelHeight}%`,
-            '--effect-out-row': `${100 * (effectY + effectJackOffset) / panelHeight}%` }}
+            '--output-row': `${100 * outputY / panelHeight}%` }}
           onPointerMove={moveDrag} onPointerUp={finishDrag}
           onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}>
           <div className="patch-bank input-jacks" data-patch-bank>
             {inputs.map(({ id, capturePort }) => (
               <div className="patch-input" key={id}>
-                {!effects && <HardwarePortSelect label={`Hardware port for input ${id}`} ports={capturePorts} value={capturePort}
+                <HardwarePortSelect label={`Hardware port for input ${id}`} ports={capturePorts} value={capturePort}
                   disabled={outputs.some(output => output.source === id && !output.mute)}
-                  onChange={value => change(id, 'capturePort', value)} />}
+                  onChange={value => change(id, 'capturePort', value)} />
                 <PatchJack label={`IN ${id}`} color={cableColors[id - 1]} aria-label={`Input jack ${id}`}
                 data-patch-point={`in-${id}`} aria-pressed={selected === id} onPointerDown={event => startDrag(event, id)}
                 onClick={event => {
@@ -157,40 +138,13 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
             ))}
           </div>
           <svg className="patch-cables" aria-hidden="true">
-            {outputs.filter(({ source }) => inputs.some(input => input.id === source)).map(({ id, source, effect }) => (
-              effects && effect === 1
-                ? <React.Fragment key={id}>
-                    <PatchCable input={source} start={positions[`in-${source}`]} end={positions[`effect-in-${id}`]} />
-                    <PatchCable input={source} start={positions[`effect-out-${id}`]} end={positions[`out-${id}`]} />
-                  </React.Fragment>
-                : <PatchCable key={id} input={source} start={positions[`in-${source}`]} end={positions[`out-${id}`]}
+            {outputs.filter(({ source }) => inputs.some(input => input.id === source)).map(({ id, source }) => (
+              <PatchCable key={id} input={source} start={positions[`in-${source}`]} end={positions[`out-${id}`]}
                     horizontal={horizontal} />
             ))}
             {drag && <PatchCable preview input={drag.input} start={positions[`in-${drag.input}`]}
               end={drag.point} horizontal={horizontal} />}
           </svg>
-          {effects && (
-            <>
-              <div className="patch-bank effect-slot-row">
-                {outputs.map(output => <EffectSlot key={output.id} output={output} change={change} />)}
-              </div>
-              <div className="patch-bank effect-in-jacks" data-patch-bank>
-                {outputs.map(output => (
-                  <button key={output.id} type="button" className="patch-jack effect-jack"
-                    data-output-jack={output.id} data-patch-point={`effect-in-${output.id}`}
-                    aria-label={`Effect input for output ${output.id}`}
-                    disabled={output.effect !== 1 || !output.mute || output.source === undefined}
-                    onClick={() => connect(output, selected)} />
-                ))}
-              </div>
-              <div className="patch-bank effect-out-jacks" data-patch-bank>
-                {outputs.map(output => <span key={output.id} className="patch-jack effect-jack"
-                  data-patch-point={`effect-out-${output.id}`} role="img"
-                  aria-label={`Effect output for OUT ${output.id}`} title={`Effect OUT → OUT ${output.id}`}
-                  data-bypass={output.effect !== 1} />)}
-              </div>
-            </>
-          )}
           <div className="patch-bank output-jacks" data-patch-bank>
             {outputs.map(channel => {
               const { id, source, mute, playbackPort } = channel;
@@ -212,8 +166,8 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
                         {editable ? 'Unplug' : 'Locked'}
                       </button>
                     </div>
-                    {!effects && <HardwarePortSelect label={`Hardware port for output ${id}`} ports={playbackPorts}
-                      value={playbackPort} disabled={!mute} onChange={value => change(id, 'playbackPort', value)} />}
+                    <HardwarePortSelect label={`Hardware port for output ${id}`} ports={playbackPorts}
+                      value={playbackPort} disabled={!mute} onChange={value => change(id, 'playbackPort', value)} />
                   </div>
                 </div>
               );

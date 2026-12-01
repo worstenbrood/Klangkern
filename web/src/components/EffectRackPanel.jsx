@@ -68,9 +68,6 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
             </div>
           </div>
           <div className="rack-parameters">
-            {slot.wet != null && <PluginParameter accessibleLabel={`Dry/Wet effect ${index + 1}`}
-              parameter={dryWet} value={slot.wet} disabled={busy}
-              update={wet => setSlot(index, { ...slot, wet })} />}
             {plugin?.parameters.map((parameter, parameterIndex) => (
               <PluginParameter key={parameter.id} accessibleLabel={`${parameter.name} effect ${index + 1}`}
                 parameter={parameter} disabled={busy}
@@ -79,6 +76,9 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
                   parameters: slot.parameters.map((current, position) => position === parameterIndex ? value : current),
                 })} />
             ))}
+            {slot.wet != null && <PluginParameter accessibleLabel={`Dry/Wet effect ${index + 1}`}
+              parameter={dryWet} value={slot.wet} disabled={busy}
+              update={wet => setSlot(index, { ...slot, wet })} />}
           </div>
           <div className="rack-effect-actions">
             <RackIconButton label={`Remove effect ${index + 1}`} disabled={busy}

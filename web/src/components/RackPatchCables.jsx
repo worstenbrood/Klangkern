@@ -5,7 +5,7 @@ const minimumCableBend = 26;
 const cableBendFactor = 0.4;
 const cableVariation = 24;
 
-export function RackJack({ port, label, selected, disabled, pick, connect, patchTo }) {
+export function RackJack({ port, label, color, selected, disabled, pick, connect, patchTo }) {
   const dropHandled = useRef(false);
 
   function startPatch(event) {
@@ -24,7 +24,7 @@ export function RackJack({ port, label, selected, disabled, pick, connect, patch
   }
 
   return (
-    <button type="button" className="patch-jack rack-jack" data-rack-port={port} data-patch-point={port}
+    <button type="button" className="patch-jack rack-jack" style={{ '--jack-color': color }} data-rack-port={port} data-patch-point={port}
       data-rack-destination={connect ? '' : undefined}
       aria-label={label} title={label} aria-pressed={pick ? selected : undefined} disabled={disabled}
       onPointerDown={patchTo ? startPatch : undefined} onPointerUp={patchTo ? finishPatch : undefined}
@@ -45,7 +45,7 @@ export function RackCables({ panel, links, selected, select, busy }) {
   const layout = links.map(({ from, to }) => `${from}:${to}`).join(',');
   const { positions } = useJackLayout(panel, layout);
 
-  const cables = links.flatMap(({ from, to, label, fallback, disconnect }) => {
+  const cables = links.flatMap(({ from, to, label, fallback, color, disconnect }) => {
     const start = positions[from];
     const end = positions[to];
     if (!start || !end) return [];
@@ -54,7 +54,7 @@ export function RackCables({ panel, links, selected, select, busy }) {
     const seed = Array.from(id).reduce((hash, character) => Math.imul(hash, 31) + character.charCodeAt(0), 0);
     const offset = (seed >>> 0) % (2 * cableVariation + 1) - cableVariation;
     const shape = `M${start.join(',')} C${start[0] + offset},${start[1] + bend} ${end[0] + offset},${end[1] - bend} ${end.join(',')}`;
-    return [{ id, shape, label, fallback, disconnect }];
+    return [{ id, shape, label, fallback, color, disconnect }];
   });
 
   return <>
@@ -72,7 +72,7 @@ export function RackCables({ panel, links, selected, select, busy }) {
         </path>)}
     </svg>
     <svg className="rack-cables rack-cable-overlay" aria-hidden="true">
-      {cables.map(({ id, shape, fallback }) => <path key={id} className="rack-cable-line" d={shape}
+      {cables.map(({ id, shape, fallback, color }) => <path key={id} className="rack-cable-line" d={shape} style={{ '--rack-input-color': color }}
         data-highlighted={selected === id || hovered === id || focused === id}
         strokeDasharray={fallback ? '4 5' : undefined} />)}
     </svg>

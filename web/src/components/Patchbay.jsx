@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { inputColor } from './patchbayColors.js';
 import { useJackLayout } from './useJackLayout.js';
 import './patchbay.css';
 
@@ -10,7 +11,6 @@ const outputY = 262;
 const maximumCableSlack = 26;
 const cableBendFactor = 0.48;
 const dragThreshold = 5;
-const cableColors = ['#e9a365', '#7ecfb1', '#79adea', '#e48091', '#d2bd6d', '#a8a0ed', '#77c5d0', '#db92d0'];
 
 function cablePath([startX, startY], [endX, endY], horizontal) {
   const distance = horizontal ? endX - startX : endY - startY;
@@ -45,7 +45,7 @@ function PatchCable({ input, start, end, horizontal, preview = false }) {
   return (
     <g>
       {!preview && <path className="cable-shadow" d={path} />}
-      <path className={preview ? 'drag-cable' : undefined} stroke={cableColors[input - 1]} d={path} />
+      <path className={preview ? 'drag-cable' : undefined} stroke={inputColor(input)} d={path} />
     </g>
   );
 }
@@ -129,7 +129,7 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
                 <HardwarePortSelect label={`Hardware port for input ${id}`} ports={capturePorts} value={capturePort}
                   disabled={outputs.some(output => output.source === id && !output.mute)}
                   onChange={value => change(id, 'capturePort', value)} />
-                <PatchJack label={`IN ${id}`} color={cableColors[id - 1]} aria-label={`Input jack ${id}`}
+                <PatchJack label={`IN ${id}`} color={inputColor(id)} aria-label={`Input jack ${id}`}
                 data-patch-point={`in-${id}`} aria-pressed={selected === id} onPointerDown={event => startDrag(event, id)}
                 onClick={event => {
                   if (event.detail === 0) setSelected(current => current === id ? null : id);
@@ -151,7 +151,7 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
               const editable = mute && source !== undefined;
               return (
                 <div className="patch-output" key={id}>
-                  <PatchJack label={`OUT ${id}`} color={cableColors[source - 1]} data-output-jack={id}
+                  <PatchJack label={`OUT ${id}`} color={inputColor(source)} data-output-jack={id}
                     data-patch-point={`out-${id}`}
                     aria-label={`Output jack ${id}, ${source ? `connected to input ${source}` : 'disconnected'}`}
                     disabled={!editable} onClick={() => connect(channel, selected)} />

@@ -1,12 +1,15 @@
 import React, { useMemo } from 'react';
 import { PluginParameter } from './PluginParameter.jsx';
 import { EffectEnabled } from './EffectEnabled.jsx';
+import { effectColor } from './patchbayColors.js';
 import { RackIconButton } from './RackIconButton.jsx';
 import { disconnectedRoute, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit } from './rackSlots.js';
 import './effect-rack.css';
 
 const emptySlot = { kind: 0, sources: 0, bypass: false, parameters: [] };
-const dryWet = { name: 'Dry/Wet', type: 'float', min: 0, max: 1, step: 0.01, default: 1, unit: '%' };
+const dryWet = { name: 'Dry/Wet', type: 'float', min: -1, max: 1, step: 0.05, default: 0, unit: '' };
+const toWet = mix => (mix + 1) / 2;
+const fromWet = wet => wet * 2 - 1;
 
 export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType }) {
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
@@ -48,7 +51,10 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
           const plugin = effectChoices.find(plugin => plugin.kind === kind);
           if (!plugin) return;
           const parameters = plugin.parameters.map(parameter => parameter.default);
-          setSlot(firstFree, { ...emptySlot, kind, parameters, rightSources: isStereoInput(plugin) ? 0 : null });
+          setSlot(firstFree, {
+            ...emptySlot, kind, parameters, wet: toWet(dryWet.default),
+            rightSources: isStereoInput(plugin) ? 0 : null,
+          });
         }}>
           <option value="" disabled>{firstFree < 0 ? 'Rack full'
             : effectChoices.length ? 'Add effect' : 'No VST3 effects available'}</option>
@@ -57,7 +63,8 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
         </select>
       </div>
       {populated.map(({ slot, index, plugin }) => (
-        <article className="effect-unit" data-effect-enabled={!slot.bypass} key={`${index}:${slot.kind}`}>
+        <article className="effect-unit" data-effect-enabled={!slot.bypass}
+          style={{ '--rack-effect-color': effectColor(index, slot.kind) }} key={`${index}:${slot.kind}`}>
           <div className="rack-effect-heading">
             <EffectEnabled label={`Enable effect ${index + 1}`} checked={!slot.bypass} disabled={busy}
               onChange={checked => setSlot(index, { ...slot, bypass: !checked })} />
@@ -77,8 +84,8 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
                 })} />
             ))}
             {slot.wet != null && <PluginParameter accessibleLabel={`Dry/Wet effect ${index + 1}`}
-              parameter={dryWet} value={slot.wet} disabled={busy}
-              update={wet => setSlot(index, { ...slot, wet })} />}
+              parameter={dryWet} value={fromWet(slot.wet)} disabled={busy}
+              update={mix => setSlot(index, { ...slot, wet: toWet(mix) })} />}
           </div>
           <div className="rack-effect-actions">
             <RackIconButton label={`Remove effect ${index + 1}`} disabled={busy}

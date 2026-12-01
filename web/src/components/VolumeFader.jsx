@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { amplitudeToDecibels, decibelsToAmplitude } from '../decibels.js';
 import { LevelMeter } from './LevelMeter.jsx';
 import { steppedValue, ValueEditor } from './ValueEditor.jsx';
@@ -6,6 +6,8 @@ import './mixer-controls.css';
 
 const lowestFaderDecibels = -60;
 const decibelStep = 0.1;
+const doubleClickWindow = 300;
+const dragThreshold = 6;
 const volumeRange = { min: lowestFaderDecibels - decibelStep, max: 3, step: decibelStep, reset: 0 };
 const faderScaleStyle = {
   '--fader-unity-offset': (volumeRange.max - volumeRange.reset) / (volumeRange.max - volumeRange.min),
@@ -25,37 +27,86 @@ export function VolumeFader({
   const range = useRef(null);
   const pointer = useRef('');
   const gesture = useRef(null);
+  const dragged = useRef(false);
+  const pendingClick = useRef(null);
   const { min, max, step } = volumeRange;
   const decibels = amplitudeToDecibels(value);
   const faderValue = decibels === -Infinity ? min : Math.min(max, Math.max(lowestFaderDecibels, decibels));
   const displayValue = formatDecibels(decibels);
 
+  useEffect(() => () => clearTimeout(pendingClick.current), []);
+
   function changeDecibels(next) {
     onChange(decibelsToAmplitude(next === min ? -Infinity : next));
   }
 
-  function drag(y) {
-    const active = gesture.current;
-    const fraction = (active.bottom - y) / active.travel;
-    const next = steppedValue(min + fraction * (max - min), min, max, step);
-    if (next === active.lastValue) return;
-    active.lastValue = next;
-    changeDecibels(next);
+  function valueAt(track, y) {
+    const bounds = track.getBoundingClientRect();
+    const thumb = parseFloat(window.getComputedStyle(track).getPropertyValue('--fader-thumb-height'));
+    const bottom = bounds.bottom - thumb / 2;
+    const travel = Math.max(1, bounds.height - thumb);
+    return steppedValue(min + (bottom - y) / travel * (max - min), min, max, step);
+  }
+
+  function cancelClick() {
+    clearTimeout(pendingClick.current);
+    pendingClick.current = null;
+  }
+
+  function reset() {
+    cancelClick();
+    if (!disabled && faderValue !== volumeRange.reset) changeDecibels(volumeRange.reset);
   }
 
   function startDrag(event) {
     if (disabled || !event.isPrimary || event.button !== 0) return;
     pointer.current = event.pointerType;
+    dragged.current = false;
     if (event.pointerType !== 'mouse') return;
     event.preventDefault();
-    const track = event.currentTarget;
-    const bounds = track.getBoundingClientRect();
-    const thumb = parseFloat(window.getComputedStyle(track).getPropertyValue('--fader-thumb-height'));
-    gesture.current = { bottom: bounds.bottom - thumb / 2, travel: Math.max(1, bounds.height - thumb),
-      lastValue: steppedValue(faderValue, min, max, step) };
-    track.setPointerCapture(event.pointerId);
+    gesture.current = {
+      x: event.clientX, y: event.clientY,
+      lastValue: steppedValue(faderValue, min, max, step),
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
     range.current.focus({ preventScroll: true });
-    drag(event.clientY);
+  }
+
+  function moveDrag(event) {
+    const track = event.currentTarget;
+    const active = gesture.current;
+    if (!active || disabled || !track.hasPointerCapture(event.pointerId)) return;
+    if (!dragged.current) {
+      if (Math.hypot(event.clientX - active.x, event.clientY - active.y) < dragThreshold) return;
+      dragged.current = true;
+      cancelClick();
+    }
+    const next = valueAt(track, event.clientY);
+    if (next === active.lastValue) return;
+    active.lastValue = next;
+    changeDecibels(next);
+  }
+
+  function click(event) {
+    if (disabled) return;
+    if (event.detail === 0) {
+      setEditorOpen(true);
+      return;
+    }
+    if (dragged.current) return;
+    const mouse = pointer.current === 'mouse';
+    if (pendingClick.current !== null || (mouse && event.detail > 1)) {
+      reset();
+      return;
+    }
+    const next = mouse ? valueAt(event.currentTarget, event.clientY) : null;
+    // Wait for a possible double click before changing the audio level.
+    pendingClick.current = setTimeout(() => {
+      pendingClick.current = null;
+      if (!range.current || range.current.disabled) return;
+      if (mouse) changeDecibels(next);
+      else setEditorOpen(true);
+    }, doubleClickWindow);
   }
 
   return (
@@ -63,13 +114,10 @@ export function VolumeFader({
       <span>{label}</span>
       <span className="fader" style={faderScaleStyle}>
         {peak !== undefined && <LevelMeter peak={peak} label="OUT" accessibleLabel={meterLabel} />}
-        <span className="fader-track" onPointerDown={startDrag}
-          onPointerMove={event => {
-            if (!disabled && gesture.current && event.currentTarget.hasPointerCapture(event.pointerId))
-              drag(event.clientY);
-          }}
+        <span className="fader-track" title="Drag to adjust. Double-click or double-tap to reset to 0 dB."
+          onPointerDown={startDrag} onPointerMove={moveDrag}
           onLostPointerCapture={() => { gesture.current = null; }}
-          onClick={() => { if (!disabled && pointer.current !== 'mouse') setEditorOpen(true); }}>
+          onClick={click}>
           <input ref={range} aria-label={accessibleLabel} aria-valuetext={displayValue} aria-orientation="vertical"
             type="range" min={min} max={max} step={step} value={faderValue}
             disabled={disabled} onChange={event => changeDecibels(event.target.valueAsNumber)}

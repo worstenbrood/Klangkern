@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RackCables, RackJack } from './RackPatchCables.jsx';
+import { effectColor, inputColor } from './patchbayColors.js';
 import { RackIconButton } from './RackIconButton.jsx';
 import { disconnectedRoute, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit } from './rackSlots.js';
 import './patchbay.css';
@@ -13,7 +14,14 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
   useEffect(() => { setSelected(null); setSelectedCable(null); }, [rack.revision]);
   const disconnected = disconnectedRoute(rack);
   const lastSource = rightSource(rack, rack.slots.length - 1);
-  const populated = populatedSlots(rack, plugins);
+  const populated = populatedSlots(rack, plugins).map(effect => ({
+    ...effect,
+    color: effectColor(effect.index, effect.slot.kind),
+  }));
+  const sourceColors = new Map([
+    ...inputs.map(({ id }) => [id, inputColor(id)]),
+    ...populated.flatMap(({ color, outputPorts }) => outputPorts.map(({ source }) => [source, color])),
+  ]);
   const setSlot = (index, value) => save(replaceSlot(rack, index, value));
   const destinations = new Map(populated.flatMap(({ index, slot, inputPorts }) =>
     inputPorts.map(input => [input.port, { index, slot, input, stereo: inputPorts.length === 2 }])));
@@ -28,7 +36,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
   }
 
   function selectJack(source, label) {
-    return <RackJack port={`s${source}`} label={label} disabled={busy} selected={selected === source}
+    return <RackJack port={`s${source}`} label={label} color={sourceColors.get(source)} disabled={busy} selected={selected === source}
       patchTo={port => connectSource(source, port)}
       pick={() => {
         setSelectedCable(null);
@@ -68,7 +76,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
   function link(source, to, disconnect, fallback = false) {
     const from = `s${source}`;
     if (portNames.has(from) && portNames.has(to)) {
-      links.push({ from, to, disconnect, fallback, label: `Cable from ${portNames.get(from)} to ${portNames.get(to)}` });
+      links.push({ from, to, disconnect, fallback, color: sourceColors.get(source), label: `Cable from ${portNames.get(from)} to ${portNames.get(to)}` });
     }
   }
   destinations.forEach(({ input }, port) => {
@@ -91,13 +99,15 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
         <div className="rack-patch-row rack-io-row" data-patch-bank>
           {inputs.map(({ id }) => <div key={id}><span>IN {id}</span>{selectJack(id, `Input ${id} source jack`)}</div>)}
         </div>
-        {populated.map(({ slot, index, plugin, inputPorts, outputPorts }) => {
-          return <div className="rack-patch-row rack-effect-row" data-patch-bank key={index}>
+        {populated.map(({ slot, index, plugin, inputPorts, outputPorts, color }) => {
+          const controlCount = (plugin?.parameters.length ?? 0) + Number(slot.wet != null);
+          return <div className="rack-patch-row rack-effect-row" data-patch-bank
+            style={{ '--rack-effect-color': color }} data-stacked-controls={controlCount >= 3 ? '' : undefined} key={index}>
             <strong>{plugin?.name ?? 'Unknown effect'} {index + 1}</strong>
             <div className="rack-effect-ports">
               {inputPorts.map(({ port, name }) => (
                 <div className="rack-effect-port" key={port}>
-                  <RackJack port={port} label={`Effect ${index + 1} ${name} jack`} disabled={busy}
+                  <RackJack port={port} color={color} label={`Effect ${index + 1} ${name} jack`} disabled={busy}
                     connect={() => connectSource(selected, port)} />
                   <span>{name}</span>
                 </div>

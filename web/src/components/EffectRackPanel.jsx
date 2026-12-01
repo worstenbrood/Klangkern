@@ -1,19 +1,18 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { PluginParameter } from './PluginParameter.jsx';
 import { EffectEnabled } from './EffectEnabled.jsx';
 import { RackIconButton } from './RackIconButton.jsx';
-import { populatedSlots, replaceSlot } from './rackSlots.js';
+import { disconnectedRoute, populatedSlots, replaceSlot, sourceBit } from './rackSlots.js';
 import './effect-rack.css';
 
 const emptySlot = { kind: 0, sources: 0, bypass: false, parameters: [] };
-const sourceBit = source => 1 << (source - 1);
 
 export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType }) {
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
   const inputCapacity = rack.routes.length;
-  const disconnected = inputCapacity + rack.slots.length + 1;
-  const populated = populatedSlots(rack, plugins);
-  const effectChoices = plugins.filter(plugin => plugin.format === effectType);
+  const disconnected = disconnectedRoute(rack);
+  const populated = useMemo(() => populatedSlots(rack, plugins), [rack, plugins]);
+  const effectChoices = useMemo(() => plugins.filter(plugin => plugin.format === effectType), [plugins, effectType]);
   const setSlot = (index, value) => save(replaceSlot(rack, index, value));
 
   function hasFreeWorker(kind) {

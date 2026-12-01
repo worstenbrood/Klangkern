@@ -32,11 +32,10 @@ function HardwarePortSelect({ label, ports, value, disabled, onChange }) {
   );
 }
 
-function PatchJack({ label, color, children, ...buttonProps }) {
+function PatchJack({ label, color, ...buttonProps }) {
   return (
     <button type="button" className="patch-jack" style={{ '--jack-color': color }} {...buttonProps}>
       <span>{label}</span>
-      {children}
     </button>
   );
 }

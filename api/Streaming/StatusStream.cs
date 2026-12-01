@@ -17,15 +17,20 @@ internal sealed class StatusStream(EngineClient engine, AudioSettings settings) 
     private static readonly byte[] Offline = "null"u8.ToArray();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private const string ConfigurationQuery = "configuration";
-    private readonly ConcurrentDictionary<Channel<JsonObject>, bool> subscribers = new();
+    private readonly ConcurrentDictionary<Channel<StatusFrame>, bool> subscribers = new();
     private readonly CpuLoadSampler cpuLoad = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(PollInterval);
+        JsonObject? previous = null;
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            if (subscribers.IsEmpty) continue;
+            if (subscribers.IsEmpty)
+            {
+                previous = null;
+                continue;
+            }
 
             var status = await engine.GetStatusAsync(stoppingToken);
             var configuration = settings.Version();
@@ -33,8 +38,10 @@ internal sealed class StatusStream(EngineClient engine, AudioSettings settings) 
                 ? EngineStatusJson.Project(status, await cpuLoad.SampleAsync(stoppingToken), configuration)
                 : new { configuration };
             var snapshot = JsonSerializer.SerializeToNode(projection, JsonOptions)!.AsObject();
-            foreach (var subscriber in subscribers.Keys)
-                subscriber.Writer.TryWrite(snapshot);
+            var frame = new StatusFrame(snapshot, previous);
+            foreach (var (subscriber, _) in subscribers)
+                subscriber.Writer.TryWrite(frame);
+            previous = snapshot;
         }
     }
 
@@ -58,7 +65,7 @@ internal sealed class StatusStream(EngineClient engine, AudioSettings settings) 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
         // Meter snapshots expire quickly. Slow clients only need the latest one.
-        var queue = Channel.CreateBounded<JsonObject>(new BoundedChannelOptions(PendingSnapshotLimit)
+        var queue = Channel.CreateBounded<StatusFrame>(new BoundedChannelOptions(PendingSnapshotLimit)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
@@ -103,21 +110,35 @@ internal sealed class StatusStream(EngineClient engine, AudioSettings settings) 
         }
     }
 
-    private static async Task SendUpdates(WebSocket socket, ChannelReader<JsonObject> queue,
+    private static async Task SendUpdates(WebSocket socket, ChannelReader<StatusFrame> queue,
         bool includeOfflineConfiguration, bool useDeltas, CancellationToken token)
     {
         JsonObject? previous = null;
-        await foreach (var snapshot in queue.ReadAllAsync(token))
+        await foreach (var frame in queue.ReadAllAsync(token))
         {
             // Compare with the last delivered snapshot, after the queue has discarded stale samples.
-            var message = useDeltas ? StatusDelta.Create(previous, snapshot) : snapshot;
-            if (message is null) continue;
-            var payload = !includeOfflineConfiguration && !useDeltas && snapshot["channels"] is null
-                ? Offline : JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions);
+            var payload = useDeltas ? frame.DeltaFrom(previous)
+                : !includeOfflineConfiguration && frame.Snapshot["channels"] is null ? Offline : frame.Full;
+            if (payload is null) continue;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(SocketOperationTimeout);
             await socket.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
-            previous = snapshot;
+            previous = frame.Snapshot;
         }
+    }
+
+    private sealed class StatusFrame(JsonObject snapshot, JsonObject? baseline)
+    {
+        private readonly Lazy<byte[]> full = new(() => JsonSerializer.SerializeToUtf8Bytes(snapshot, JsonOptions));
+        private readonly Lazy<byte[]?> delta = new(() => EncodeDelta(baseline, snapshot));
+
+        public JsonObject Snapshot => snapshot;
+        public byte[] Full => full.Value;
+
+        public byte[]? DeltaFrom(JsonObject? previous) => previous is null ? Full
+            : ReferenceEquals(previous, baseline) ? delta.Value : EncodeDelta(previous, snapshot);
+
+        private static byte[]? EncodeDelta(JsonObject? previous, JsonObject snapshot) =>
+            StatusDelta.Create(previous, snapshot) is { } message ? JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions) : null;
     }
 }

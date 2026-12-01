@@ -1,3 +1,6 @@
+export const sourceBit = source => 1 << (source - 1);
+export const disconnectedRoute = rack => rack.routes.length + rack.slots.length + 1;
+
 export function populatedSlots(rack, plugins) {
   const definitions = new Map(plugins.map(plugin => [plugin.kind, plugin]));
   return rack.slots.flatMap((slot, index) => {

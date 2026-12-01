@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RackCables, RackJack } from './RackPatchCables.jsx';
 import { RackIconButton } from './RackIconButton.jsx';
-import { populatedSlots, replaceSlot } from './rackSlots.js';
+import { disconnectedRoute, populatedSlots, replaceSlot, sourceBit } from './rackSlots.js';
 import './patchbay.css';
 import './effect-rack.css';
 
-const sourceBit = source => 1 << (source - 1);
 
 export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, change }) {
   const [selected, setSelected] = useState(null);
@@ -14,7 +13,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
   useEffect(() => { setSelected(null); setSelectedCable(null); }, [rack.revision]);
   const inputCapacity = rack.routes.length;
   const sourceCapacity = inputCapacity + rack.slots.length;
-  const disconnected = sourceCapacity + 1;
+  const disconnected = disconnectedRoute(rack);
   const populated = populatedSlots(rack, plugins);
   const setSlot = (index, value) => save(replaceSlot(rack, index, value));
 

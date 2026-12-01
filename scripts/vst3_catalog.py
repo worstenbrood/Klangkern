@@ -23,8 +23,7 @@ MAXIMUM_CATALOG_BYTES = 128 * 1024
 SCAN_BUDGET_SECONDS = 12
 SCAN_TIMEOUT_SECONDS = 3
 CONTINUOUS_STEP = 0.001
-# Reserved numeric IDs are aliases for classes used by older saved racks and presets.
-LEGACY_KINDS = {"0CDBB66985D548A9BFD8371909D24BB3": 3}
+FIRST_HASHED_KIND = 4
 
 
 @dataclass(frozen=True)
@@ -53,7 +52,7 @@ def scan_source(configuration, args, settings_directory):
 
 def kind_for(class_id):
     digest = hashlib.sha256(class_id.encode("ascii")).digest()
-    return LEGACY_KINDS.get(class_id, 4 + int.from_bytes(digest[:4], "big") % ((1 << 31) - 4))
+    return FIRST_HASHED_KIND + int.from_bytes(digest[:4], "big") % ((1 << 31) - FIRST_HASHED_KIND)
 
 
 def quoted(value):

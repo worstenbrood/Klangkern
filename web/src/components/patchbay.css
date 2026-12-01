@@ -113,3 +113,44 @@
   outline: 2px solid #e9a365;
   outline-offset: 3px;
 }
+
+@media (max-width: 640px) {
+  .patch-panel-hardware {
+    --patch-cable-direction: horizontal;
+    --patch-row-height: 92px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(18px, 8vw, 42px) minmax(0, 1fr);
+    align-items: start;
+    min-width: 0;
+    aspect-ratio: auto;
+    padding: 8px;
+  }
+  .patch-panel-hardware .patch-bank {
+    position: relative;
+    inset: auto;
+    grid-row: 1;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: var(--patch-row-height);
+    transform: none;
+  }
+  .patch-panel-hardware .input-jacks { grid-column: 1; }
+  .patch-panel-hardware .output-jacks { grid-column: 3; }
+  .patch-panel-hardware .patch-input,
+  .patch-panel-hardware .patch-output {
+    display: grid;
+    width: 100%;
+    gap: 6px;
+    align-items: center;
+  }
+  .patch-panel-hardware .patch-input { grid-template-columns: minmax(0, 1fr) auto; }
+  .patch-panel-hardware .patch-output { grid-template-columns: auto minmax(0, 1fr); }
+  .patch-panel-hardware .patch-jack { width: var(--knob-touch-size); height: var(--knob-touch-size); }
+  .patch-panel-hardware .patch-output .patch-jack { touch-action: manipulation; }
+  .patch-panel-hardware .patch-output-controls,
+  .patch-panel-hardware .patch-input .patch-port-select { position: static; transform: none; }
+  .patch-panel-hardware .patch-port-select { width: 100%; }
+  .patch-panel-hardware .patch-output-actions { display: grid; grid-template-columns: minmax(26px, auto) minmax(0, 1fr); }
+  .patch-panel-hardware .patch-output-actions button { min-width: 0; padding-inline: 2px; }
+  .patch-panel-hardware .patch-output-actions button,
+  .patch-panel-hardware .patch-port-select { min-height: 36px; }
+}

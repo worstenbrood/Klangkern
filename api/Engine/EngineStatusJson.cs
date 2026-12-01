@@ -1,11 +1,13 @@
 using Klangkern.Control;
+using Klangkern.Api.Endpoints;
 
 namespace Klangkern.Api.Engine;
 
 /// <summary>Converts a typed engine snapshot into the public mixer JSON contract.</summary>
 internal static class EngineStatusJson
 {
-    public static object Project(Status status, double? cpuLoadPercent = null) => new
+    public static object Project(Status status, double? cpuLoadPercent = null,
+        AudioSettings.ConfigurationVersion? configuration = null) => new
     {
         status.SampleRate, status.BufferSize,
         CaptureBits = status.HasCaptureBits ? (uint?)status.CaptureBits : null,
@@ -39,6 +41,6 @@ internal static class EngineStatusJson
             }),
         }),
         status.Vst3AvailableKinds, status.Vst3UnavailableSlots,
-        cpuLoadPercent,
+        cpuLoadPercent, configuration,
     };
 }

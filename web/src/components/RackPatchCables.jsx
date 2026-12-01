@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef } from 'react';
+import { useJackLayout } from './useJackLayout.js';
 
 const minimumCableBend = 26;
 const cableBendFactor = 0.4;
@@ -22,7 +23,7 @@ export function RackJack({ port, label, selected, disabled, pick, connect, patch
   }
 
   return (
-    <button type="button" className="patch-jack rack-jack" data-rack-port={port}
+    <button type="button" className="patch-jack rack-jack" data-rack-port={port} data-patch-point={port}
       data-rack-destination={connect ? '' : undefined}
       aria-label={label} title={label} aria-pressed={pick ? selected : undefined} disabled={disabled}
       onPointerDown={patchTo ? startPatch : undefined} onPointerUp={patchTo ? finishPatch : undefined}
@@ -38,24 +39,8 @@ export function RackJack({ port, label, selected, disabled, pick, connect, patch
 }
 
 export function RackCables({ panel, links, selected, select, busy }) {
-  const [positions, setPositions] = useState({});
   const layout = links.map(({ from, to }) => `${from}:${to}`).join(',');
-  useEffect(() => {
-    const element = panel.current;
-    if (!element) return;
-    function measure() {
-      const bounds = element.getBoundingClientRect();
-      setPositions(Object.fromEntries(Array.from(element.querySelectorAll('[data-rack-port]'), jack => {
-        const rect = jack.getBoundingClientRect();
-        return [jack.dataset.rackPort, [rect.left - bounds.left + rect.width / 2, rect.top - bounds.top + rect.height / 2]];
-      })));
-    }
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    for (const row of element.querySelectorAll('.rack-patch-row')) observer.observe(row);
-    return () => observer.disconnect();
-  }, [panel, layout]);
+  const { positions } = useJackLayout(panel, layout);
 
   return <svg className="rack-cables" role="group" aria-label="Patch cables">
     {links.map(({ from, to, label, fallback, disconnect }) => {

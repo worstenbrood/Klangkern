@@ -18,6 +18,18 @@ internal sealed partial class AudioSettings(string directory)
     private static readonly int[] BufferSizes = [64, 128, 256, 512, 1024, 2048];
     private static readonly int[] BitDepths = [0, 16, 32];
     private readonly SemaphoreSlim writes = new(1, 1);
+    private long audioVersion;
+    private long presetsVersion;
+
+    internal ConfigurationVersion Version()
+    {
+        var runtime = DateTime.MinValue;
+        try { runtime = File.GetLastWriteTimeUtc(Path.Combine(directory, RuntimeFile)); }
+        catch (Exception exception) when (IsConfigurationFailure(exception)) { }
+        return new(Interlocked.Read(ref audioVersion), Interlocked.Read(ref presetsVersion), runtime);
+    }
+
+    internal readonly record struct ConfigurationVersion(long Audio, long Presets, DateTime Runtime);
 
     public async Task<IResult> GetAsync(CancellationToken token)
     {
@@ -55,6 +67,7 @@ internal sealed partial class AudioSettings(string directory)
                 Revision = Guid.NewGuid(), SampleRate = sampleRate, BufferSize = bufferSize, BitDepth = bitDepth,
             };
             await WriteConfigurationAsync(configuration with { Device = selected }, token);
+            Interlocked.Increment(ref audioVersion);
             return Results.Ok(new { selected = device.Id, sampleRate, bufferSize, bitDepth });
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)

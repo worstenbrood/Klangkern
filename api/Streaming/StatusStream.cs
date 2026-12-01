@@ -3,18 +3,20 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading.Channels;
 using Klangkern.Api.Engine;
+using Klangkern.Api.Endpoints;
 
 namespace Klangkern.Api.Streaming;
 
 /// <summary>Shares a single engine status poll across all connected mixer clients.</summary>
-internal sealed class StatusStream(EngineClient engine) : BackgroundService
+internal sealed class StatusStream(EngineClient engine, AudioSettings settings) : BackgroundService
 {
     private const int PendingSnapshotLimit = 1;
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan SocketOperationTimeout = TimeSpan.FromSeconds(2);
     private static readonly byte[] Offline = "null"u8.ToArray();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly ConcurrentDictionary<Channel<byte[]>, byte> subscribers = new();
+    private const string ConfigurationQuery = "configuration";
+    private readonly ConcurrentDictionary<Channel<byte[]>, bool> subscribers = new();
     private readonly CpuLoadSampler cpuLoad = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -25,12 +27,13 @@ internal sealed class StatusStream(EngineClient engine) : BackgroundService
             if (subscribers.IsEmpty) continue;
 
             var status = await engine.GetStatusAsync(stoppingToken);
+            var configuration = settings.Version();
             var payload = status is not null
                 ? JsonSerializer.SerializeToUtf8Bytes(
-                    EngineStatusJson.Project(status, await cpuLoad.SampleAsync(stoppingToken)), JsonOptions)
-                : Offline;
-            foreach (var subscriber in subscribers.Keys)
-                subscriber.Writer.TryWrite(payload);
+                    EngineStatusJson.Project(status, await cpuLoad.SampleAsync(stoppingToken), configuration), JsonOptions)
+                : JsonSerializer.SerializeToUtf8Bytes(new { configuration }, JsonOptions);
+            foreach (var (subscriber, includeOfflineConfiguration) in subscribers)
+                subscriber.Writer.TryWrite(status is null && !includeOfflineConfiguration ? Offline : payload);
         }
     }
 
@@ -59,7 +62,7 @@ internal sealed class StatusStream(EngineClient engine) : BackgroundService
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
         });
-        subscribers.TryAdd(queue, 0);
+        subscribers.TryAdd(queue, context.Request.Query[ConfigurationQuery] == "1");
         var receive = socket.ReceiveAsync(new byte[1].AsMemory(), lifetime.Token).AsTask();
         var send = SendUpdates(socket, queue.Reader, lifetime.Token);
 

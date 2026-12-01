@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PluginParameter } from './PluginParameter.jsx';
+import { EffectEnabled } from './EffectEnabled.jsx';
 import { RackCables, RackJack } from './RackPatchCables.jsx';
 import './effect-rack.css';
 
@@ -102,9 +103,13 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
       {populated.map(({ slot, index, plugin }) => (
         <article className="effect-unit" key={`${index}:${slot.kind}`}>
           <div className="rack-effect-heading">
-            <h2>{plugin?.name ?? 'Unknown effect'} {index + 1}</h2>
-            {plugin?.format !== 'internal' && vst3UnavailableSlots.includes(index + 1)
-              && <small>Plugin unavailable · wet signal muted</small>}
+            <EffectEnabled label={`Enable effect ${index + 1}`} checked={!slot.bypass} disabled={busy}
+              onChange={checked => setSlot(index, { ...slot, bypass: !checked })} />
+            <div>
+              <h2>{plugin?.name ?? 'Unknown effect'} {index + 1}</h2>
+              {plugin?.format !== 'internal' && vst3UnavailableSlots.includes(index + 1)
+                && <small>Plugin unavailable</small>}
+            </div>
           </div>
           <div className="rack-parameters">
             {plugin?.parameters.map((parameter, parameterIndex) => (
@@ -117,10 +122,6 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
             ))}
           </div>
           <div className="rack-effect-actions">
-            {plugin?.format === 'internal' &&
-              <RackIconButton label={`Bypass effect ${index + 1}`} disabled={busy} aria-pressed={slot.bypass}
-                path="M3 12h3l4 4h3m-7-4 4-4h11m-4-4 4 4-4 4m0 4h4"
-                onClick={() => setSlot(index, { ...slot, bypass: !slot.bypass })} />}
             <RackIconButton label={`Remove effect ${index + 1}`} disabled={busy}
               path="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6" onClick={() => remove(index)} />
           </div>
@@ -162,11 +163,11 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
       }}>
         <RackCables panel={panel} links={links} selected={selectedCable} busy={busy}
           select={cable => { setSelected(null); setSelectedCable(cable); }} />
-        <div className="rack-patch-row rack-io-row">
+        <div className="rack-patch-row rack-io-row" data-patch-bank>
           {inputs.map(({ id }) => <div key={id}><span>IN {id}</span>{selectJack(id, `Input ${id} source jack`)}</div>)}
         </div>
         {populated.map(({ slot, index, plugin, inputName, outputName }) => {
-          return <div className="rack-patch-row rack-effect-row" key={index}>
+          return <div className="rack-patch-row rack-effect-row" data-patch-bank key={index}>
             <strong>{plugin?.name ?? 'Unknown effect'} {index + 1}</strong>
             <div className="rack-effect-port">
               <RackJack port={`e${index + 1}`} label={`Effect ${index + 1} ${inputName} jack`} disabled={busy}
@@ -182,7 +183,7 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
               onClick={() => setSlot(index, { ...slot, sources: 0 })} />
           </div>;
         })}
-        <div className="rack-patch-row rack-io-row">
+        <div className="rack-patch-row rack-io-row" data-patch-bank>
           {outputs.map(({ id, mute }) => {
             const route = rack.routes[id - 1];
             const routeTo = source => routeOutput(id, source);

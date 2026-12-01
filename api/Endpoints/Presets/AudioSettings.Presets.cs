@@ -60,6 +60,7 @@ internal sealed partial class AudioSettings
             var presets = configuration.Presets ?? new();
             presets.Add(id, preset);
             await WriteConfigurationAsync(configuration with { Presets = presets }, token);
+            Interlocked.Increment(ref presetsVersion);
             return Results.Created("/api/presets", preset.Describe(id));
         }
         catch (Exception exception) when (IsConfigurationFailure(exception))
@@ -134,6 +135,7 @@ internal sealed partial class AudioSettings
                 var requested = device! with { Revision = Guid.NewGuid() };
                 settings = original with { Device = requested };
                 await WriteConfigurationAsync(settings, CancellationToken.None);
+                Interlocked.Increment(ref audioVersion);
                 wroteConfiguration = true;
                 var restarting = runtime?.Active != requested.Id || !SameAudio(requested, runtime.LastGood);
                 current = await WaitForAudioAsync(engine, requested, requireRevision: restarting);
@@ -181,8 +183,11 @@ internal sealed partial class AudioSettings
         try
         {
             if (wroteConfiguration)
+            {
                 await WriteConfigurationAsync(switched && previousDevice is not null
                     ? original with { Device = previousDevice with { Revision = Guid.NewGuid() } } : original, CancellationToken.None);
+                if (switched) Interlocked.Increment(ref audioVersion);
+            }
             if (previous is null || (!switched && !attemptedControls)) return true;
 
             var current = switched && previousDevice is not null

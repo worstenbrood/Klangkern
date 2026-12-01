@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if (( $# < 3 || $# > 5 )); then
-    printf 'Usage: %s PROBE BUNDLE CLASS [--verify-adelay|--stream RATE]\n' "$0" >&2
+    printf 'Usage: %s PROBE BUNDLE CLASS [--verify-delay PARAMETER|--stream RATE]\n' "$0" >&2
     exit 2
 fi
 
@@ -35,7 +35,7 @@ ulimit -c 0
 runner=(timeout --kill-after=2s "$scan_timeout")
 if [[ ${2:-} == --stream && $# == 3 && $1 =~ ^[0-9A-Fa-f]{32}$ ]]; then
     runner=()
-elif (( $# > 1 )) && [[ $# != 2 || $2 != --verify-adelay ]]; then
+elif (( $# > 1 )) && [[ $# != 3 || $2 != --verify-delay ]]; then
     printf 'Unsupported sandbox mode.\n' >&2
     exit 2
 fi

@@ -93,21 +93,6 @@ struct Rack {
         return true;
     }
 
-    // Older racks could bypass a VST3 slot separately from its published parameter.
-    void migrate_vst_bypass() noexcept {
-        for (auto& slot : slots) {
-            if (!slot.bypass || !internal_plugins::is_external(slot.kind)) continue;
-            const auto* plugin = internal_plugins::find(slot.kind);
-            if (!plugin) continue;
-            for (unsigned i = 0; i < plugin->parameter_count; ++i) {
-                if (!plugin->parameters[i].host_bypass) continue;
-                slot.parameters[i] = 1.f;
-                break;
-            }
-            slot.bypass = false;
-        }
-    }
-
     bool same_path(const Rack& other, unsigned output) const noexcept {
         if (routes[output] != other.routes[output])
             return false;

@@ -12,6 +12,7 @@ var socketPath = Environment.GetEnvironmentVariable(socketPathVariable)
     ?? Path.Combine(settingsDirectory, defaultSocketName);
 
 builder.Services.AddSingleton(new EngineClient(socketPath));
+builder.Services.AddSingleton(new AudioSettings(settingsDirectory));
 builder.Services.AddSingleton<StatusStream>();
 builder.Services.AddHostedService(services => services.GetRequiredService<StatusStream>());
 
@@ -19,7 +20,7 @@ var app = builder.Build();
 app.UseWebSockets();
 app.UseDefaultFiles();
 app.UseStaticFiles();
-var audioSettings = new AudioSettings(settingsDirectory);
+var audioSettings = app.Services.GetRequiredService<AudioSettings>();
 app.MapMixerEndpoints(audioSettings);
 app.MapGet("/api/settings/audio", (CancellationToken token) => audioSettings.GetAsync(token));
 app.MapPut("/api/settings/audio", (AudioSettings.AudioSelection selection, CancellationToken token) =>

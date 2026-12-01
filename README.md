@@ -1,4 +1,4 @@
-# KLANGKERN — 0.1.0
+# KLANGKERN — 0.2.0
 
 Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, ASP.NET Core 8 REST API, React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
 
@@ -16,7 +16,7 @@ The engine publishes its built-in plugin catalog in `effectPlugins` through `GET
 
 Each output has a native three-band EQ before its fader, with fixed splits at 250 Hz and 2.5 kHz and up to ±12 dB per band. The bands start at 0 dB. The OUT meter measures the resulting signal after EQ, fader, mute and solo.
 
-The browser receives mixer status over `/api/status/ws`. While clients are connected, the API reads one shared snapshot from the engine up to ten times per second over the Unix socket. The browser reconnects if the WebSocket closes. HTTP `GET /api/status` remains available for diagnostics.
+The browser receives mixer and effect changes over `/api/status/ws`. While clients are connected, the API reads one shared snapshot from the engine up to ten times per second over the Unix socket. The same stream tells clients when to refresh audio settings or the preset list. The browser reconnects if the WebSocket closes. HTTP `GET /api/status` remains available for diagnostics.
 
 The patchbay lets each muted output select an input (1–8) or disconnect its source (0). An input can feed several outputs. Input gain applies to every route from that input. IN meters show the peak after input gain and before output volume, mute and solo. Routes reset to 1:1 when the engine starts, all outputs start muted, and physical JACK connections are made separately.
 Raspberry Pi OS Lite 64-bit, Pi 5, PiMIDI and Raspiaudio 8xIN8xOUT. Install the vendor drivers for your exact OS/kernel first, following https://blokas.io/pimidi/ and https://raspiaudio.com/product/8xin8xout/. No device-tree overlays are assumed by this project. Check coexistence before proceeding.
@@ -35,6 +35,8 @@ mkdir -p api/wwwroot
 cp -a web/dist/. api/wwwroot/
 dotnet build api
 ```
+
+The web header shows the version from `web/package.json` and the commit used for the build. When building from an exported source tree, set `KLANGKERN_GIT_COMMIT` to the full commit hash of that export.
 
 Configure JACK realtime permissions through the package setup; log out and back in if group membership changes. Use `aplay -l` and `arecord -l` to find the exact ALSA card, replace CARD_ID below. Do not start a second JACK server if one already runs. Stop competing sound servers if they own the device.
 
@@ -87,7 +89,7 @@ Choose a sound card, sample rate, PCM bit depth and buffer size under **Settings
 
 ### Save and load presets
 
-Under **Settings → Presets**, give the current setup a name and select which sections to save. Choose any of the saved sections when loading a preset. Presets are stored in the same `audio-config.json` as the active settings.
+Open the **Presets** tab and choose **Save preset** to name the current setup and select which sections to save. **Load preset** opens the preset list and lets you choose which saved sections to apply. Presets are stored in the same `audio-config.json` as the active settings.
 
 - **Audio settings** stores the selected card, sample rate, PCM bit depth and buffer size.
 - **Mixer** stores input gain, output faders, EQ, mute, solo, and the mixer and physical jack routes for that card.
@@ -97,7 +99,7 @@ Loading routes or effects can briefly mute outputs. Loading Mixer restores the p
 
 On a loopback test API, `POST /api/presets` with `{"name":"Rehearsal","mixer":true,"effects":true}` saves those two sections. Change a gain and an effect parameter, then `POST /api/presets/<id>/load` with `{"effects":true}`. Check `GET /api/status` for the restored effect setting and the current gain. Repeat with `{"mixer":true}` to restore the gain. Run this with a named JACK dummy server and a separate configuration directory to avoid changing live audio.
 
-On touchscreens, swipe a rotary vertically to adjust, tap once to open the precision controls, or double-tap to reset it to its default.
+On touchscreens, tap a rotary or fader to open the precision controls. Double-tap a rotary to reset it to its default. Swiping across the controls scrolls the page or mixer bank.
 
 ## Validation
 
@@ -141,10 +143,10 @@ cmake -S engine/vst3 -B /tmp/kk-vst3-probe -DCMAKE_BUILD_TYPE=Release \
   -DKLANGKERN_VST3_SDK=/tmp/kk-vst3-sdk
 cmake --build /tmp/kk-vst3-probe -j2
 bash scripts/probe-vst3.sh /tmp/kk-vst3-probe/klangkern-vst3-probe \
-  /tmp/kk-vst3-examples/VST3/Release/adelay.vst3 ADelay --verify-adelay
+  /tmp/kk-vst3-examples/VST3/Release/adelay.vst3 ADelay --verify-delay Delay
 ```
 
-The command reports `ADELAY_OK` for 240 and 480 samples of delay at 48 kHz. The JSON includes the VST3 class ID, Delay (0–1 sec) and Bypass. No plugin binaries are needed in the repository.
+The command reports `DELAY_OK` for 240 and 480 samples of delay at 48 kHz. The JSON includes the VST3 class ID, Delay (0–1 sec) and Bypass. No plugin binaries are needed in the repository.
 
 The same executable has a development `--jack` mode for a private JACK server. It registers one disconnected stereo client named `klangkern_vst3` and prints the plugin catalog followed by a ready record. Send one line with a parameter ID and a normalized value (0–1), then read its JSON acknowledgement before sending the next command. For ADelay, `100 0.0050052083` requests approximately 5 ms. EOF or `quit` ends the worker. Use an isolated JACK environment for plugin tests. The offline wrapper deliberately has no access to the live JACK server.
 
@@ -158,7 +160,7 @@ python3 scripts/audio-launcher.py --engine engine/build/klangkern \
 
 In **Effects**, select **VST3** as the effect type and choose a plugin from **Add effect**. The scanner reads class and parameter IDs, labels, defaults, steps and audio bus names inside Bubblewrap. The rack stores normalized parameter values and uses a stable class-derived ID for patch persistence. It accepts native ARM64 VST3 effects with one symmetric mono or stereo input/output bus and up to 32 editable parameters. The patchbay labels these bus jacks with the plugin's names when available. The catalog has up to eight plugin classes and two isolated instances per class. These instances share the rack's eight slots with internal effects. Incompatible plugins can be inspected in `~/.klangkern/vst3.log`.
 
-The engine duplicates its mono send for stereo plugins and uses the left return. Each wet VST3 stage adds two JACK periods. Pipes are handled on separate threads. The audio callback uses bounded queues and outputs silence for a missing wet block. When a VST3 publishes a bypass parameter, it retains a dry path if the worker fails. A saved slot whose plugin is missing keeps its parameters and cables.
+The engine duplicates its mono send for stereo plugins and uses the left return. Each wet VST3 stage adds two JACK periods. Pipes are handled on separate threads. The audio callback uses bounded queues and outputs silence for a missing wet block. Clear an effect's checkbox to pass its dry input while keeping the cables and parameter values. A VST3's own bypass parameter also passes the dry signal if the worker fails. A saved slot whose plugin is missing keeps its parameters and cables.
 
 The ARM64 integration test used JACK dummy at 48 kHz with 128-frame periods and patched IN 3 → ADelay → Trim → OUT 1. An impulse arrived after 496 samples at the 240-sample setting and after 736 samples at the 480-sample setting when changed through the API. After terminating the worker, enabling Bypass passed the impulse directly. The effect cables and parameters were restored with all outputs muted after restarting the launcher.
 
@@ -167,4 +169,4 @@ The same test discovered ADelay and AGain Sample Accurate from one folder and sw
 The multi-instance test chained ADelay → AGain and measured 752 samples with a 240-sample delay. Two ADelay instances with independent 240- and 480-sample settings measured 1232 samples together, including four 128-frame transport periods. The test rejected a third instance of the same class and restored both instances after restart with outputs muted.
 
 ## Codex handover
-Start with [CODEX_START.md](CODEX_START.md) and [AGENTS.md](AGENTS.md). Additional architecture, milestones, measurements, original photos and both concept renders are under `docs/`. The software in this handover is the existing 0.1.0 prototype, not a new feature release.
+Start with [CODEX_START.md](CODEX_START.md) and [AGENTS.md](AGENTS.md). Additional architecture, milestones, measurements, original photos and both concept renders are under `docs/`.

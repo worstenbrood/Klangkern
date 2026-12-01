@@ -567,7 +567,6 @@ wire::Reply update_rack(const wire::Rack& message)
         next.routes[i] = message.routes(i);
     }
     if (!next.valid()) return control_result(wire::ERROR_INVALID_RACK);
-    next.migrate_vst_bypass();
     if (message.revision() != rack_revision) return control_result(wire::ERROR_STALE_RACK);
     if (!assign_workers(next, rack, true)) return control_result(wire::ERROR_VST3_UNAVAILABLE);
     std::array<bool, channel_count> changed{};
@@ -794,7 +793,6 @@ int main(int argc, char** argv)
         std::istringstream settings(saved_rack);
         effect_rack::Rack restored;
         if (restored.read(settings)) {
-            restored.migrate_vst_bypass();
             assign_workers(restored, rack, false);
             rack = restored;
             rack_exchange.publish(rack);

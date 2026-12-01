@@ -96,8 +96,8 @@ void write_catalog(const VST3::Hosting::ClassInfo& info, IComponent& component, 
     std::cout << "]}\n";
 }
 
-// Offline fixture for Steinberg's free ADelay example. ADelay is a pure delay.
-void verify_adelay(IComponent& component, IEditController& controller)
+// Offline fixture for stereo delays with a normalized 0–1 second time control.
+void verify_delay(IComponent& component, IEditController& controller, const std::string& parameter_name)
 {
     constexpr int frames = 128;
     constexpr int sample_rate = 48000;
@@ -117,12 +117,12 @@ void verify_adelay(IComponent& component, IEditController& controller)
     ParameterInfo delay{};
     bool found = false;
     for (int32 index = 0; index < controller.getParameterCount(); ++index) {
-        if (controller.getParameterInfo(index, delay) == kResultOk && StringConvert::convert(delay.title) == "Delay") {
+        if (controller.getParameterInfo(index, delay) == kResultOk && StringConvert::convert(delay.title) == parameter_name) {
             found = true;
             break;
         }
     }
-    require(found, "Could not find the ADelay time parameter");
+    require(found, "Could not find the requested delay time parameter");
 
     std::array<std::array<float, frames>, 2> input{}, output{};
     Sample32* input_channels[]{input[0].data(), input[1].data()};
@@ -158,30 +158,31 @@ void verify_adelay(IComponent& component, IEditController& controller)
             for (int i = 0; i < frames; ++i) {
                 if (std::fabs(output[0][i]) > .01f) {
                     require(detected == -1 && std::fabs(output[0][i] - .5f) < .001f
-                        && std::fabs(output[1][i] - .25f) < .001f, "Unexpected ADelay output");
+                        && std::fabs(output[1][i] - .25f) < .001f, "Unexpected delay output");
                     detected = frame + i;
                 }
             }
         }
-        require(detected == delay_samples, "ADelay did not place the impulse at the requested time");
+        require(detected == delay_samples, "Delay did not place the impulse at the requested time");
     }
     processor->setProcessing(false);
     component.setActive(false);
-    std::cerr << "ADELAY_OK: stereo impulses at 240 and 480 samples\n";
+    std::cerr << "DELAY_OK: stereo impulses at 240 and 480 samples\n";
 }
 }
 
 int main(int argc, char** argv)
 {
     if (argc < 3 || argc > 5) {
-        std::cerr << "Usage: klangkern-vst3-probe BUNDLE CLASS [--verify-adelay|--jack|--stream RATE]\n";
+        std::cerr << "Usage: klangkern-vst3-probe BUNDLE CLASS [--verify-delay PARAMETER|--jack|--stream RATE]\n";
         return 2;
     }
     try {
         const std::string mode = argc >= 4 ? argv[3] : "";
         const bool streaming = mode == "--stream";
+        const bool verify = mode == "--verify-delay";
         const bool scanning = std::string(argv[2]) == "--scan" && argc == 3;
-        require(streaming ? argc == 5 : argc <= 4 && (mode.empty() || mode == "--verify-adelay" || mode == "--jack"),
+        require(streaming || verify ? argc == 5 : argc <= 4 && (mode.empty() || mode == "--jack"),
             "Unknown VST3 mode or invalid arguments");
         unsigned rate = 0;
         if (streaming) {
@@ -190,9 +191,6 @@ int main(int argc, char** argv)
             require(end == std::string(argv[4]).size() && value >= 8000 && value <= 192000, "Invalid sample rate");
             rate = static_cast<unsigned>(value);
         }
-        const bool verify = mode == "--verify-adelay";
-        require(!verify || (std::string(argv[2]) == "ADelay" && std::string(argv[3]) == "--verify-adelay"),
-            "Impulse verification supports ADelay only");
         HostApplication host;
         PluginContextFactory::instance().setPluginContext(&host);
         std::string error;
@@ -214,7 +212,7 @@ int main(int argc, char** argv)
                 if (streaming)
                     return run_vst3_stream(*component, *controller, rate);
                 if (verify)
-                    verify_adelay(*component, *controller);
+                    verify_delay(*component, *controller, argv[4]);
                 write_catalog(info, *component, *controller);
                 if (mode == "--jack")
                     return run_vst3_jack(*component, *controller);

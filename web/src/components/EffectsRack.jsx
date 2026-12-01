@@ -1,5 +1,6 @@
 import React from 'react';
 import { RotaryKnob } from './GainKnob.jsx';
+import { EffectEnabled } from './EffectEnabled.jsx';
 
 const driveSensitivity = { normal: 0.05, fine: 0.01 };
 const defaultDrive = 3;
@@ -18,11 +19,8 @@ export function EffectsRack({ outputs, change }) {
             formatValue={value => value.toFixed(1)} dragSensitivity={driveSensitivity}
             resetHint="Drag up or down. Hold Shift for finer adjustment. Double-click to reset Drive."
             disabled={effectDrive === undefined} onChange={value => change(id, 'effectDrive', value)} />
-          <button type="button" className="mixer-button effect-bypass" aria-label={`Bypass effect on output ${id}`}
-            aria-pressed={effect === 0} disabled={effect === undefined}
-            onClick={() => change(id, 'effect', effect === 1 ? 0 : 1)}>
-            {effect === 1 ? 'Active' : 'Bypass'}
-          </button>
+          <EffectEnabled label={`Enable effect on output ${id}`} checked={effect === 1}
+            disabled={effect === undefined} onChange={checked => change(id, 'effect', checked ? 1 : 0)} />
         </article>
       ))}
     </section>

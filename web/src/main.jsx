@@ -14,7 +14,13 @@ import './style.css';
 
 const eqBands = ['High', 'Mid', 'Low'];
 const eqDragSensitivity = { normal: 0.05, fine: 0.01 };
-const tabs = ['Mixer', 'Effects', 'Settings'];
+const tabs = ['Mixer', 'Effects', 'Settings', 'Presets'];
+const connectionLabels = {
+  connecting: 'Connecting',
+  online: 'Engine online',
+  offline: 'Engine offline',
+  reconnecting: 'Reconnecting',
+};
 
 function audioStatus({ sampleRate, bufferSize, captureBits, playbackBits, xruns }) {
   const bits = captureBits && playbackBits && captureBits !== playbackBits
@@ -67,14 +73,14 @@ function OutputChannel({ channel, change }) {
 
 function App() {
   const [data, setData] = useState(null);
+  const [configuration, setConfiguration] = useState(null);
   const [error, setError] = useState('');
-  const [connectionStatus, setConnectionStatus] = useState('Connecting');
+  const [connectionStatus, setConnectionStatus] = useState('connecting');
   const [pending, setPending] = useState({});
   const [showPatch, setShowPatch] = useState(false);
   const [showEffectsPatch, setShowEffectsPatch] = useState(false);
   const [rackBusy, setRackBusy] = useState(false);
   const [activeTab, setActiveTab] = useState('Mixer');
-  const [audioSettingsVersion, setAudioSettingsVersion] = useState(0);
   const requests = React.useRef({});
 
   useEffect(() => {
@@ -83,19 +89,22 @@ function App() {
     let socket;
     const url = new URL('/api/status/ws', window.location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('configuration', '1');
 
     function connect() {
       socket = new WebSocket(url);
       socket.onmessage = event => {
         if (!active) return;
         const status = JSON.parse(event.data);
-        setData(status);
-        setConnectionStatus(status ? '' : 'Engine offline');
+        setData(status?.channels ? status : null);
+        setConfiguration(status?.configuration ?? null);
+        setConnectionStatus(status?.channels ? 'online' : 'offline');
       };
       socket.onclose = () => {
         if (!active) return;
         setData(null);
-        setConnectionStatus('Reconnecting');
+        setConfiguration(null);
+        setConnectionStatus('reconnecting');
         retry = setTimeout(connect, 1000);
       };
     }
@@ -199,13 +208,16 @@ function App() {
     <main>
       <header className="mixer-header">
         <div className="mixer-heading">
-          <h1>KLANGKERN<span> / ENGINE 0.1</span></h1>
-          <p>
-            {channels ? `${inputs.length} IN × ${outputs.length} OUT` : 'AUDIO'} · REALTIME DSP{' '}
-            <span className="audio-status">- {data
-              ? audioStatus(data)
-              : connectionStatus}</span>
-          </p>
+          <h1>KLANGKERN{' '}<span className="build-version">/ ENGINE {__BUILD_VERSION__}</span></h1>
+          <div className="mixer-description">
+            <p>{channels ? `${inputs.length} IN × ${outputs.length} OUT` : 'AUDIO'} · REALTIME DSP</p>
+            <p className="audio-status">
+              <span className="connection-dot" data-state={connectionStatus} title={connectionLabels[connectionStatus]}
+                role={data ? 'img' : undefined} aria-label={data ? connectionLabels[connectionStatus] : undefined}
+                aria-hidden={!data} />
+              <span>{data ? audioStatus(data) : connectionLabels[connectionStatus]}</span>
+            </p>
+          </div>
         </div>
         <CpuLoad percent={data?.cpuLoadPercent} />
       </header>
@@ -218,12 +230,10 @@ function App() {
         ))}
       </div>
       <div id="panel-Settings" role="tabpanel" aria-labelledby="tab-Settings" hidden={activeTab !== 'Settings'}>
-        {activeTab === 'Settings' && (
-          <>
-            <AudioSettings key={audioSettingsVersion} />
-            <Presets onAudioLoad={() => setAudioSettingsVersion(version => version + 1)} />
-          </>
-        )}
+        {activeTab === 'Settings' && <AudioSettings revision={configuration?.audio} runtime={configuration?.runtime} />}
+      </div>
+      <div id="panel-Presets" role="tabpanel" aria-labelledby="tab-Presets" hidden={activeTab !== 'Presets'}>
+        {activeTab === 'Presets' && <Presets revision={configuration?.presets} />}
       </div>
       <div id="panel-Effects" role="tabpanel" aria-labelledby="tab-Effects" hidden={activeTab !== 'Effects'}>
         <div className="mixer-toolbar">
@@ -236,7 +246,7 @@ function App() {
               vst3AvailableKinds={data.vst3AvailableKinds ?? []} vst3UnavailableSlots={data.vst3UnavailableSlots ?? []}
               patch={showEffectsPatch}
               inputs={inputs} outputs={outputs} change={change} save={saveRack} busy={rackBusy} />
-            {!showEffectsPatch && outputs.some(output => output.effect === 1) && (
+            {!showEffectsPatch && outputs.length > 0 && (
               <details><summary>Mixer output effects</summary><EffectsRack outputs={outputs} change={change} /></details>
             )}
           </>

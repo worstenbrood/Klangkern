@@ -20,7 +20,7 @@ MAXIMUM_CATALOG_BYTES = 128 * 1024
 SCAN_BUDGET_SECONDS = 12
 SCAN_TIMEOUT_SECONDS = 3
 CONTINUOUS_STEP = 0.001
-# Preserve racks saved by the initial ADelay-only release.
+# Reserved numeric IDs are aliases for classes used by older saved racks and presets.
 LEGACY_KINDS = {"0CDBB66985D548A9BFD8371909D24BB3": 3}
 
 

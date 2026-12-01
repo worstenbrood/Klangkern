@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 
 const settingsUrl = '/api/settings/audio';
 
-export function AudioSettings() {
+export function AudioSettings({ revision, runtime }) {
   const [settings, setSettings] = useState(null);
   const [choice, setChoice] = useState(null);
   const [parameters, setParameters] = useState({});
@@ -15,18 +15,15 @@ export function AudioSettings() {
       try {
         const response = await fetch(settingsUrl, { signal: lifetime.signal });
         if (!response.ok) throw Error('Could not read audio settings.');
-        setSettings(await response.json());
+        const latest = await response.json();
+        if (!lifetime.signal.aborted) setSettings(latest);
       } catch (error) {
         if (!lifetime.signal.aborted) setFeedback(error.message);
       }
     }
     refresh();
-    const timer = setInterval(refresh, 1000);
-    return () => {
-      lifetime.abort();
-      clearInterval(timer);
-    };
-  }, []);
+    return () => lifetime.abort();
+  }, [revision, runtime]);
 
   const selected = choice ?? settings?.selected ?? '';
   const active = settings?.runtime?.active;

@@ -39,6 +39,12 @@
   [data-effect-slot][data-drag-ready="true"] { cursor: grab; }
 }
 [data-effect-slot][data-drop-target="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
+[data-effect-slot][data-dragging] {
+  position: relative;
+  z-index: 4;
+  pointer-events: none;
+  box-shadow: 0 6px 18px #0e1013;
+}
 .rack-parameters { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: .75rem; }
 .rack-parameters > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .rack-patch { position: relative; display: grid; gap: 2rem; padding: 1rem; background: #191b1f; border-radius: 4px; }

@@ -2,12 +2,19 @@ import React, { useRef, useState } from 'react';
 import { RackIconButton } from './RackIconButton.jsx';
 import { moveEffect } from './rackSlots.js';
 
+const dragThreshold = 4;
+
 export function useEffectReorder(rack, populated, save, busy) {
   const drag = useRef(null);
   const [dropSlot, setDropSlot] = useState(null);
   const reorderable = populated.length > 1;
 
   function finish() {
+    const active = drag.current;
+    if (active) {
+      active.row.removeAttribute('data-dragging');
+      active.row.style.removeProperty('translate');
+    }
     drag.current = null;
     setDropSlot(null);
   }
@@ -20,21 +27,31 @@ export function useEffectReorder(rack, populated, save, busy) {
   }
 
   function target(event) {
-    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-effect-slot]');
-    return row && event.currentTarget.contains(row) ? Number(row.dataset.effectSlot) : null;
+    for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
+      const row = element.closest('[data-effect-slot]');
+      if (row && row !== drag.current.row && event.currentTarget.contains(row))
+        return Number(row.dataset.effectSlot);
+    }
+    return null;
   }
 
   const groupProps = {
     onPointerMove(event) {
       const active = drag.current;
       if (active?.pointerId !== event.pointerId) return;
-      const slot = target(event);
-      setDropSlot(slot === active.index ? null : slot);
+      if (active.revision !== rack.revision || busy) return finish();
+      const x = event.clientX - active.x;
+      const y = event.clientY - active.y;
+      if (!active.moved && Math.hypot(x, y) < dragThreshold) return;
+      active.moved = true;
+      active.row.setAttribute('data-dragging', '');
+      active.row.style.translate = `${x}px ${y}px`;
+      setDropSlot(target(event));
     },
     onPointerUp(event) {
       const active = drag.current;
       if (active?.pointerId !== event.pointerId) return;
-      if (active.revision === rack.revision) move(active.index, target(event));
+      if (active.moved && active.revision === rack.revision) move(active.index, target(event));
       else finish();
     },
     onPointerCancel: cancel,
@@ -68,7 +85,10 @@ export function useEffectReorder(rack, populated, save, busy) {
               !event.isPrimary || event.button !== 0 ||
               event.target.closest('button, input, label, .knob')) return;
           event.preventDefault();
-          drag.current = { pointerId: event.pointerId, revision: rack.revision, index };
+          drag.current = {
+            pointerId: event.pointerId, revision: rack.revision, index, row: event.currentTarget,
+            x: event.clientX, y: event.clientY, moved: false,
+          };
           event.currentTarget.setPointerCapture(event.pointerId);
         },
       },

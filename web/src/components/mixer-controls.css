@@ -108,18 +108,6 @@
   background: #0b0c0e;
 }
 .level-meter meter { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-.meter-column .level-meter::before, .meter-column .level-meter::after {
-  content: '';
-  position: absolute;
-  inset: 2px 1px;
-  mask-image: repeating-linear-gradient(to top, #000 0 76%, transparent 76% 100%);
-  mask-size: 100% calc(100% / 15);
-}
-.meter-column .level-meter::before { background: #363d39; }
-.meter-column .level-meter::after {
-  background: linear-gradient(to top, #61ac83 0 73.33%, #d6b04a 73.33% 93.33%, #e17765 93.33%);
-  clip-path: inset(calc(100% - var(--level)) 0 0);
-}
 .meter-row {
   display: grid;
   gap: 5px;
@@ -134,10 +122,10 @@
   position: absolute;
   inset: 2px;
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
   gap: 1px;
 }
+.meter-row .meter-segments { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.meter-column .meter-segments { inset-inline: 1px; grid-auto-rows: minmax(0, 1fr); gap: 2px; }
 .meter-segments > span { background: #363d39; }
 .meter-segments > [data-state="normal"] { background: #61ac83; }
 .meter-segments > [data-state="warning"] { background: #d6b04a; }

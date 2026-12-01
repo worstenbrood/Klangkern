@@ -1,11 +1,5 @@
+use super::wire::{ChannelUpdate, Rack, Reply, Status, StatusQuery, reply, request};
 use std::path::PathBuf;
-
-#[cfg_attr(not(unix), allow(dead_code))]
-pub mod wire {
-    include!(concat!(env!("OUT_DIR"), "/klangkern.control.rs"));
-}
-
-use wire::{ChannelUpdate, Rack, Reply, Status, StatusQuery, reply, request};
 
 #[derive(Clone)]
 pub struct Engine(pub PathBuf);
@@ -41,14 +35,15 @@ impl Engine {
         };
 
         const MAX_FRAME: usize = 256 * 1024;
-        let bytes = wire::Request {
+        const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
+        let bytes = super::wire::Request {
             operation: Some(operation),
         }
         .encode_to_vec();
         if bytes.is_empty() || bytes.len() > MAX_FRAME {
             return None;
         }
-        timeout(Duration::from_secs(2), async {
+        timeout(REQUEST_TIMEOUT, async {
             let mut socket = UnixStream::connect(&self.0).await.ok()?;
             socket.write_u32(bytes.len() as u32).await.ok()?;
             socket.write_all(&bytes).await.ok()?;

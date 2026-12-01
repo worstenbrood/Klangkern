@@ -1,0 +1,35 @@
+use super::{Device, PortProfile, Vst3Configuration};
+use crate::settings::presets::SavedPreset;
+use serde::{Deserialize, Serialize};
+use serde_json::Value as JsonValue;
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(in crate::settings) struct Configuration {
+    pub(in crate::settings) device: Option<Device>,
+    pub(in crate::settings) port_profiles: Option<BTreeMap<String, PortProfile>>,
+    pub(in crate::settings) patchbays: Option<BTreeMap<String, BTreeMap<String, JsonValue>>>,
+    pub(in crate::settings) presets: Option<BTreeMap<Uuid, SavedPreset>>,
+    pub(in crate::settings) vst3: Option<Vst3Configuration>,
+}
+
+impl Configuration {
+    pub(in crate::settings) fn patchbay(
+        &mut self,
+        device: &str,
+    ) -> &mut BTreeMap<String, JsonValue> {
+        self.patchbays
+            .get_or_insert_default()
+            .entry(device.to_owned())
+            .or_default()
+    }
+
+    pub(in crate::settings) fn ports(&mut self, device: &str) -> &mut PortProfile {
+        self.port_profiles
+            .get_or_insert_default()
+            .entry(device.to_owned())
+            .or_default()
+    }
+}

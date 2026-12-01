@@ -1,0 +1,138 @@
+use crate::{
+    settings::CONFIG_FILE, settings::Configuration, settings::PortProfile, settings::Runtime,
+};
+use chrono::{DateTime, Utc};
+use serde::de::DeserializeOwned;
+use serde_json::Value as JsonValue;
+use serde_json::json;
+use std::{
+    collections::BTreeMap, io, path::PathBuf, sync::atomic::AtomicU64, sync::atomic::Ordering,
+};
+use tokio::{fs, io::AsyncWriteExt, sync::Mutex};
+use uuid::Uuid;
+
+use crate::engine::limits::{FIRST_CHANNEL, MAX_ENGINE_CHANNELS};
+
+const MISSING_RUNTIME_TIMESTAMP: &str = "0001-01-01T00:00:00";
+const LEGACY_AUDIO_DEVICE_FILE: &str = "audio-device.json";
+const LEGACY_PORT_PROFILE_PREFIX: &str = "hardware-ports.";
+const LEGACY_PORT_PROFILE_EXTENSION: &str = ".conf";
+const LEGACY_PORT_FIELDS: usize = 3;
+const CONFIG_TEMP_PREFIX: &str = "audio-config";
+const CONFIG_TEMP_EXTENSION: &str = "tmp";
+
+pub struct Settings {
+    pub(super) directory: PathBuf,
+    pub writes: Mutex<()>,
+    pub(super) audio_version: AtomicU64,
+    pub(super) presets_version: AtomicU64,
+}
+
+impl Settings {
+    pub fn new(directory: PathBuf) -> Self {
+        Self {
+            directory,
+            writes: Mutex::new(()),
+            audio_version: AtomicU64::new(0),
+            presets_version: AtomicU64::new(0),
+        }
+    }
+
+    pub async fn version(&self) -> JsonValue {
+        let runtime = fs::metadata(self.directory.join(super::RUNTIME_FILE))
+            .await
+            .ok()
+            .and_then(|metadata| metadata.modified().ok())
+            .map(|time| {
+                DateTime::<Utc>::from(time).to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)
+            })
+            .unwrap_or_else(|| MISSING_RUNTIME_TIMESTAMP.to_owned());
+        json!({"audio": self.audio_version.load(Ordering::Relaxed),
+            "presets": self.presets_version.load(Ordering::Relaxed), "runtime": runtime})
+    }
+
+    async fn read<T: DeserializeOwned>(&self, name: &str) -> io::Result<T> {
+        Ok(serde_json::from_slice(
+            &fs::read(self.directory.join(name)).await?,
+        )?)
+    }
+
+    pub(super) async fn runtime(&self) -> Option<Runtime> {
+        self.read(super::RUNTIME_FILE).await.ok()
+    }
+
+    pub(super) async fn configuration(&self) -> io::Result<Configuration> {
+        match self.read(CONFIG_FILE).await {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            result => return result,
+        }
+        let mut profiles = BTreeMap::new();
+        match fs::read_dir(&self.directory).await {
+            Ok(mut entries) => {
+                while let Some(entry) = entries.next_entry().await? {
+                    let name = entry.file_name();
+                    let Some(name) = name
+                        .to_str()
+                        .and_then(|name| name.strip_prefix(LEGACY_PORT_PROFILE_PREFIX))
+                        .and_then(|name| name.strip_suffix(LEGACY_PORT_PROFILE_EXTENSION))
+                    else {
+                        continue;
+                    };
+                    let mut ports = PortProfile::default();
+                    let content = fs::read_to_string(entry.path()).await?;
+                    for line in content.lines() {
+                        let mut fields = line.splitn(LEGACY_PORT_FIELDS, ' ');
+                        let map = match fields.next() {
+                            Some("capture") => &mut ports.capture,
+                            Some("playback") => &mut ports.playback,
+                            _ => continue,
+                        };
+                        if let (Some(id), Some(port)) = (
+                            fields.next().and_then(|value| value.parse::<u32>().ok()),
+                            fields.next(),
+                        ) {
+                            if (FIRST_CHANNEL..=MAX_ENGINE_CHANNELS).contains(&id) {
+                                if let Some(port) = serde_json::from_str::<Option<String>>(port)? {
+                                    map.insert(id, port);
+                                }
+                            }
+                        }
+                    }
+                    profiles.insert(name.to_owned(), ports);
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        Ok(Configuration {
+            device: self.read(LEGACY_AUDIO_DEVICE_FILE).await.ok(),
+            port_profiles: Some(profiles),
+            ..Configuration::default()
+        })
+    }
+
+    pub(super) async fn write_configuration(&self, config: &Configuration) -> io::Result<()> {
+        let bytes = serde_json::to_vec(config)?;
+        fs::create_dir_all(&self.directory).await?;
+        let temp = self.directory.join(format!(
+            "{CONFIG_TEMP_PREFIX}.{}.{CONFIG_TEMP_EXTENSION}",
+            Uuid::new_v4().simple()
+        ));
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temp)
+            .await?;
+        let result = async {
+            file.write_all(&bytes).await?;
+            file.flush().await?;
+            drop(file);
+            fs::rename(&temp, self.directory.join(CONFIG_FILE)).await
+        }
+        .await;
+        if result.is_err() {
+            let _ = fs::remove_file(temp).await;
+        }
+        result
+    }
+}

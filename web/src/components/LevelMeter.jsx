@@ -12,21 +12,20 @@ const horizontalSegments = Array.from({ length: segmentCount }, (_, index) => {
 export function LevelMeter({ peak, label, accessibleLabel, horizontal = false }) {
   const level = Math.max(0, Math.min(1, peak ?? 0));
   const db = amplitudeToDecibels(peak);
-  const meterFill = horizontal
-    ? Math.max(0, Math.min(100, 100 * (db - inputMeterFloor) / -inputMeterFloor))
-    : Math.ceil(level * segmentCount) / segmentCount * 100;
+  const litSegments = horizontal
+    ? Math.max(0, Math.min(segmentCount, Math.round((db - inputMeterFloor) / -inputMeterFloor * segmentCount)))
+    : Math.ceil(level * segmentCount);
   const reading = peak === undefined ? '—'
     : db < inputMeterFloor ? `<${inputMeterFloor} dBFS` : `${db.toFixed(1)} dBFS`;
   return (
     <span className={horizontal ? 'meter-row' : 'meter-column'}>
-      <span className="level-meter" style={{ '--level': `${meterFill}%` }}>
+      <span className="level-meter" style={horizontal ? undefined : { '--level': `${litSegments / segmentCount * 100}%` }}>
         <meter aria-label={accessibleLabel} min="0" max="1" value={level}
           aria-valuetext={horizontal ? reading : undefined} />
         {horizontal && <span className="meter-segments" aria-hidden="true">
-          {horizontalSegments.map((state, index) => {
-            const fill = Math.max(0, Math.min(1, meterFill * segmentCount / 100 - index));
-            return <span key={index} data-state={state} style={{ '--segment-fill': `${fill * 100}%` }} />;
-          })}
+          {horizontalSegments.map((state, index) => (
+            <span key={index} data-state={index < litSegments ? state : undefined} />
+          ))}
         </span>}
       </span>
       <span aria-hidden="true">{horizontal ? reading : peak === undefined ? '—' : label}</span>

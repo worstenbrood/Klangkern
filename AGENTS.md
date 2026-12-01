@@ -3,7 +3,7 @@ Read README.md, docs/ARCHITECTURE.md, docs/ROADMAP.md and docs/hardware/MEASUREM
 
 ## Working rules
 - Preserve the native C++ realtime engine boundary; no heap allocation, locks, logging, IPC or blocking calls inside audio callbacks. Smooth gain/bypass, handle non-finite samples, track XRUNs.
-- Keep ASP.NET Core and React as separate control-plane layers; use Unix socket IPC. Prefer typed contracts, validation and tests. UI failure must not interrupt audio.
+- Keep the Rust API and React as separate control-plane layers; use Unix socket IPC. Prefer typed contracts, validation and tests. UI failure must not interrupt audio.
 - Never auto-connect physical outputs or unmute on first boot. Explicit user-controlled routing, low-volume testing and safe recovery. No public API without authentication. Plugin binaries are executable untrusted code; authenticate uploads, validate architecture, scan in isolated processes, constrain permissions and prevent path traversal.
 - Target native Linux aarch64 plugins. Do not promise Windows or x86 VST compatibility. Evaluate Carla native API and licensing before embedding; verify exact release support for VST3/LV2/CLAP, ARM64 and headless operation. Do not claim compatibility without a test.
 - Verify exact vendor driver instructions and kernel compatibility before modifying boot config. Do not guess GPIO overlays or device identifiers. Preserve existing config and provide rollback.

@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Exercise the API's offline HTTP and WebSocket contracts without audio hardware."""
+
+import argparse
+import base64
+import http.client
+import json
+import os
+import re
+import socket
+import struct
+from urllib.parse import urlsplit
+
+
+def request(base, method, path, status, body=None, raw=None):
+    connection = http.client.HTTPConnection(base.hostname, base.port, timeout=5)
+    headers = {"Content-Type": "application/json"} if body is not None or raw is not None else {}
+    try:
+        connection.request(method, path, json.dumps(body) if body is not None else raw, headers)
+        response = connection.getresponse()
+        data = response.read()
+        assert response.status == status, (method, path, response.status, data)
+        if response.getheader("Content-Type", "").split(";", 1)[0].endswith(("/json", "+json")):
+            return json.loads(data)
+        return data
+    finally:
+        connection.close()
+
+
+def websocket(base, path, expected, origin=None):
+    with socket.create_connection((base.hostname, base.port), timeout=5) as connection:
+        headers = [
+            f"GET {path} HTTP/1.1", f"Host: {base.netloc}", "Connection: Upgrade",
+            "Upgrade: websocket", "Sec-WebSocket-Version: 13",
+            "Sec-WebSocket-Key: " + base64.b64encode(os.urandom(16)).decode(),
+        ]
+        if origin:
+            headers.append("Origin: " + origin)
+        connection.sendall(("\r\n".join(headers) + "\r\n\r\n").encode())
+        with connection.makefile("rb") as stream:
+            status = int(stream.readline().split()[1])
+            assert status == expected, (path, status)
+            if status != 101:
+                return None
+            while (line := stream.readline()) != b"\r\n":
+                assert line, "WebSocket headers were truncated"
+            opcode, size = stream.read(2)
+            assert opcode == 0x81 and size < 128, (opcode, size)
+            if size == 126:
+                size = struct.unpack(">H", stream.read(2))[0]
+            elif size == 127:
+                size = struct.unpack(">Q", stream.read(8))[0]
+            return json.loads(stream.read(size))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("url", help="Loopback HTTP URL of an API connected to a nonexistent engine socket")
+    parser.add_argument("--web", action="store_true", help="Also verify a built React frontend")
+    options = parser.parse_args()
+    base = urlsplit(options.url)
+    status = request(base, "GET", "/api/status", 503)
+    assert status["detail"] == "Audio engine unavailable"
+    assert request(base, "GET", "/api/settings/audio", 200)["options"] == {
+        "sampleRates": [44100, 48000, 88200, 96000, 176400, 192000],
+        "bufferSizes": [64, 128, 256, 512, 1024, 2048], "bitDepths": [0, 16, 32],
+    }
+    request(base, "GET", "/api/presets", 200)
+    request(base, "POST", "/api/presets", 400, {"name": "no sections"})
+    request(base, "POST", "/api/presets", 503, {"name": "offline", "mixer": True})
+    request(base, "POST", "/api/presets", 503, {"NAME": "offline", "MIXER": True})
+    request(base, "POST", "/api/presets/00000000-0000-0000-0000-000000000000/load", 404, {"mixer": True})
+    request(base, "DELETE", "/api/presets/not-a-guid", 404)
+    request(base, "PUT", "/api/settings/audio", 400, {"id": "nonexistent-device"})
+    request(base, "PUT", "/api/settings/vst3", 400, {"directory": "relative/path"})
+    request(base, "PUT", "/api/effects/rack", 400, {"slots": [], "routes": []})
+    rack = {"slots": [{"parameters": []} for _ in range(8)], "routes": [0] * 8}
+    request(base, "PUT", "/api/effects/rack", 503, rack)
+    request(base, "PUT", "/api/effects/rack", 503, {"SLOTS": [{"Parameters": ["0.25"]}] * 8, "ROUTES": ["0"] * 8})
+    for control, value in {
+        "gain": 1.0, "volume": 1.4125375446, "mute": True, "solo": False, "source": 0,
+        "physicalConnected": False, "capturePort": "", "playbackPort": "", "low": -12, "mid": 0, "high": 12,
+    }.items():
+        request(base, "PUT", f"/api/channels/1/{control}", 503, {"value": value})
+        request(base, "PUT", f"/api/channels/0/{control}", 400, {"value": value})
+    request(base, "PUT", "/api/channels/1/gain", 400, {"value": 2.01})
+    request(base, "PUT", "/api/channels/1/gain", 400, raw="{")
+    request(base, "PUT", "/api/channels/1/unknown", 404, {"value": 0})
+    request(base, "GET", "/api/channels/1/unknown", 404)
+    request(base, "GET", "/api/status/ws", 400)
+    request(base, "GET", "/api/nonexistent", 404)
+    request(base, "GET", "/missing.js", 404)
+    assert websocket(base, "/api/status/ws", 101) is None
+    payload = websocket(base, "/api/status/ws?configuration=1&delta=1", 101, f"http://{base.netloc}")
+    assert set(payload["configuration"]) == {"audio", "presets", "runtime"}
+    websocket(base, "/api/status/ws", 403, "http://example.invalid")
+    if options.web:
+        index = request(base, "GET", "/", 200)
+        for view in ("/mixer", "/mixer/patchbay", "/effects", "/effects/patchbay", "/presets", "/settings"):
+            assert request(base, "GET", view, 200) == index
+        asset = re.search(rb'src="(/assets/[^"]+)"', index)
+        assert asset, "The React entry asset was missing from index.html"
+        assert request(base, "GET", asset[1].decode(), 200)
+        request(base, "GET", "/unknown-view", 404)
+    print("Offline API contract passed")
+
+
+if __name__ == "__main__":
+    main()

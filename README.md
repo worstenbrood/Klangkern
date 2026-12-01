@@ -1,6 +1,6 @@
 # KLANGKERN — 0.4.0
 
-Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, ASP.NET Core 11 REST API, React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
+Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, Rust REST API (Axum and Tokio), React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
 
 ## Target
 
@@ -25,7 +25,7 @@ The patchbay lets each muted output select an input (1–8) or disconnect its so
 Raspberry Pi OS Lite 64-bit, Pi 5, PiMIDI and Raspiaudio 8xIN8xOUT. Install the vendor drivers for your exact OS/kernel first, following https://blokas.io/pimidi/ and https://raspiaudio.com/product/8xin8xout/. No device-tree overlays are assumed by this project. Check coexistence before proceeding.
 
 ## Build
-Install an ARM64 .NET 11 SDK from Microsoft's official distribution and Node.js 22 (with npm). Verify `dotnet --list-sdks`, `node --version`.
+Install a stable ARM64 Rust toolchain from [rustup](https://rustup.rs/) and Node.js 22 (with npm). The API was built with Rust 1.100.1. Verify `rustc --version`, `cargo --version` and `node --version`.
 
 ```sh
 sudo apt update
@@ -34,9 +34,7 @@ bash scripts/diagnose.sh
 cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
 cmake --build engine/build -j4
 (cd web && npm install && npm run build)
-mkdir -p api/wwwroot
-cp -a web/dist/. api/wwwroot/
-dotnet build api
+cargo build --locked --release --manifest-path api/Cargo.toml
 ```
 
 The web header shows the version from `web/package.json` and the commit used for the build. When building from an exported source tree, set `KLANGKERN_GIT_COMMIT` to the full commit hash of that export.
@@ -67,8 +65,10 @@ install -d -m 700 ~/.klangkern
 ```
 Terminal 3 (same user):
 ```sh
-ASPNETCORE_URLS=http://127.0.0.1:5080 dotnet run --project api --no-launch-profile
+./api/target/release/klangkern-api
 ```
+Run the binary from the repository root or set `KLANGKERN_WEB_ROOT` to the absolute path of the deployed `web/dist`. The API listens on IPv4 loopback on port 5080. Use `KLANGKERN_API_PORT` to change the port and `KLANGKERN_SOCKET` to override `~/.klangkern/engine.sock`. Existing launcher and API settings continue to live in `~/.klangkern`.
+
 Verify `curl http://127.0.0.1:5080/api/status` and `jack_lsp -tp`. Ports are deliberately NOT auto-connected. With speakers turned down, connect only a known safe input/output pair (substitute actual JACK port names):
 ```sh
 jack_connect system:capture_1 klangkern:in_1
@@ -77,6 +77,20 @@ curl -X PUT http://127.0.0.1:5080/api/channels/1/gain -H 'Content-Type: applicat
 curl -X PUT http://127.0.0.1:5080/api/channels/1/mute -H 'Content-Type: application/json' -d '{"value":false}'
 ```
 From workstation: `ssh -L 5080:127.0.0.1:5080 USER@PI_IP` then browse http://localhost:5080. Keep terminal open. Never expose API directly to untrusted networks.
+
+### API contract tests
+
+Run the Rust tests on Linux to include a mock engine over a real Unix socket. The HTTP and WebSocket smoke test uses an intentionally missing engine socket and leaves the audio configuration untouched. Run from the repository root.
+
+```sh
+cargo test --locked --manifest-path api/Cargo.toml
+test_home=$(mktemp -d)
+HOME="$test_home" KLANGKERN_API_PORT=15081 KLANGKERN_SOCKET="$test_home/missing.sock" ./api/target/release/klangkern-api
+# In another terminal
+python3 api/tests/offline_contract.py http://127.0.0.1:15081 --web
+```
+
+Omit `--web` when testing without a React build.
 
 ### Restore all eight physical outputs
 
@@ -121,18 +135,23 @@ On touchscreens, tap a rotary or fader to open the precision controls. Double-ta
 
 Native engine sources are grouped under `engine/runtime` (JACK lifecycle and audio callback), `engine/dsp` (signal processing), `engine/routing` (rack and hardware routing), `engine/ipc` (Protobuf control and status), `engine/vst3` (plugin workers and bridges), and `engine/tests` (hardware-independent DSP tests). `engine/main.cpp` handles command-line arguments and signals. `engine/runtime/engine_config.hpp` holds engine defaults and control limits.
 
-The engine and API generate their IPC types from `protocol/control.proto`. The Unix socket exchanges one binary request and reply per connection. Each frame starts with a four-byte unsigned big-endian size and is limited to 256 KiB. Serialization and validation run on the control thread. The API still serves JSON over HTTP and WebSocket, and the launcher still uses `audio-config.json`.
+The engine and API generate their IPC types from `protocol/control.proto`. The Unix socket exchanges one binary request and reply per connection. Each frame starts with a four-byte unsigned big-endian size and is limited to 256 KiB. Serialization and validation run on the control thread. The API serves JSON over HTTP and WebSocket. The launcher and API share `audio-config.json`.
 
 The mixer validates each input or output control against the corresponding physical JACK port count for the active card, up to the engine's eight-channel capacity per direction. A mixer route additionally validates its source against the input count. Source 0 disconnects the route.
 
 For the multi-input rack check on JACK dummy, also feed a constant 0.125 into IN 1 and patch it to the same Saturation IN as IN 3. With Drive 3 and Trim at 0.5×, both routed outputs should peak near 0.353. Removing only IN 1 returns the peak to 0.286. This passed on the ARM64 Pi, along with restoring both cables after a restart and loading an older single-input rack.
 
 `g++ -std=c++17 engine/tests/engine_tests.cpp -o /tmp/kk-test && /tmp/kk-test` covers rack chain resolution, fan-out, bypass, missing slots and cycle rejection. For an integration check, use a named JACK dummy server and a separate launcher home and API port. Send a constant 0.25 JACK signal into IN 3, patch Saturation (Drive 3) → Trim (Gain 0.5×) to OUT 1 and OUT 2, then unmute both dummy outputs. `/api/status` should report about 0.286 peak on both, or 0.571 when Trim is bypassed. Repatching while either output plays and patching a feedback cycle must return HTTP 409. Restart the launcher and confirm the same rack and cables appear with all outputs muted. These checks passed on the ARM64 Pi with JACK dummy.
-`g++ -std=c++17 engine/tests/engine_tests.cpp -o /tmp/kk-test && /tmp/kk-test` passed in generation environment. Shell syntax and Vite config syntax checked. Full native build, .NET build, npm install and Pi hardware tests not performed here (SDK/JACK headers/dependencies unavailable). No systemd services or image provided yet. Peak is latest audio block, not held peak; gain/mute changes not smoothed yet, may click. UI polls rather than using SignalR. No state persistence yet. Socket control is serial and intended for trusted same-user API.
+
+## Rust API migration validation
+
+The same offline HTTP and WebSocket contract suite passed against the original .NET API and the Rust API. The Linux Rust tests verified status and command framing with a mock engine over a Unix socket, persisted routing and rack updates, reads and writes with an existing configuration, and preset rollback. The C++ DSP test, React production build, and HTTP checks for all six React views also passed. On Linux x86-64, a JACK dummy session with the native engine reported eight muted channels, accepted a gain change, and retained that gain while the Rust API process was restarted.
+
+Emulated Linux ARM64 built and ran the release binary. All three Rust tests passed on ARM64, along with the HTTP, WebSocket and React smoke checks. The same release also passed the JACK dummy smoke test with the ARM64 C++ engine, including a gain change, serving the React mixer view and keeping the engine state through an API restart. The Rust migration has not yet been deployed to or tested on a physical Raspberry Pi.
 
 ## ARM64 smoke test (2026-11-30)
 
-The existing DSP test passed on a Raspberry Pi 5 running Debian 13 and kernel `6.18.65-v8-16k+`. The native engine, ASP.NET Core API and Vite frontend built with JACK 1.9.22, .NET SDK 8.0.428 and Node.js 20.19.2.
+The existing DSP test passed on a Raspberry Pi 5 running Debian 13 and kernel `6.18.65-v8-16k+`. Before the API migration, the native engine, ASP.NET Core API and Vite frontend built with JACK 1.9.22, .NET SDK 8.0.428 and Node.js 20.19.2.
 
 To reproduce, build as above and start a non-realtime JACK dummy server with `jackd -r -n klangkern-smoke -d dummy -r 48000 -p 256`. Set `JACK_DEFAULT_SERVER=klangkern-smoke` in the engine terminal and start the API on loopback. Verify the mixer HTML at `/` and check `/api/status` for eight muted channels, zero peaks, 48 kHz and a 256-frame buffer. Use `jack_lsp -c` with the same server name to check for eight engine inputs, eight outputs and no connections. Set channel 1 gain to 0.25, unmute and remute it on the dummy server, and verify each change via status. Gain 3 must return HTTP 400. Once the engine exits, status must return HTTP 503.
 

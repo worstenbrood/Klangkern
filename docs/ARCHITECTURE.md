@@ -5,7 +5,7 @@ Target: Raspberry Pi 5, Raspberry Pi OS Lite 64-bit, PiMIDI 2 in/2 out, Raspiaud
 
 ```mermaid
 flowchart TD
- UI[React web UI] <--> API[ASP.NET Core API / future SignalR]
+ UI[React web UI] <--> API[Rust API / REST and WebSocket]
  API <--> IPC[Length-prefixed Protobuf over a Unix socket]
  IPC <--> ENG[Native C++ realtime engine / future plugin graph]
  ENG <--> JACK[JACK / ALSA audio]
@@ -15,7 +15,7 @@ flowchart TD
  API <--> DB[Future SQLite presets and mappings]
 ```
 
-Existing: eight mono input-to-output paths, gain 0–2, mute, block peaks, XRUN counter, serial Unix socket, REST control, React polling mixer. No automatic JACK connection. Inspect source for exact behavior. Proposed: Carla integration (evaluate external process vs library, licensing and crash isolation), LV2/VST3 and optionally CLAP, drag-and-drop node routing, mono/stereo buses, plugin parameter metadata and generic generated controls (native plugin GUI is not a browser UI), MIDI learn/CC/note routing/clock, plugin state, presets, metering, SignalR, SQLite, authenticated upload and system status. Use React Flow or equivalent if appropriate. Native plugin scanning outside realtime process. Handle latency compensation and graph updates safely; reject feedback cycles initially. Preserve independent audio operation if API goes down.
+The Rust API exposes the mixer, effect rack, audio settings, VST3 folder and preset routes. It serves the React build and publishes shared status snapshots and deltas through a WebSocket. The API uses the existing Protobuf schema and writes the launcher configuration atomically. It binds to loopback. The C++ engine owns routing, realtime audio, metering and plugins. No automatic JACK connection. Inspect source for exact behavior. Proposed: Carla integration (evaluate external process vs library, licensing and crash isolation), LV2/VST3 and optionally CLAP, drag-and-drop node routing, mono/stereo buses, plugin parameter metadata and generic generated controls (native plugin GUI is not a browser UI), MIDI learn/CC/note routing/clock, plugin state, presets, metering, SQLite, authenticated upload and system status. Use React Flow or equivalent if appropriate. Native plugin scanning outside realtime process. Handle latency compensation and graph updates safely; reject feedback cycles initially. Preserve independent audio operation if API goes down.
 
 Audio starting point: 48 kHz, 128 frames, 3 periods; try 256 if unstable, then 64 if stable. These are targets, not verified supported settings. Measure analog round-trip with loopback and count XRUNs under load. Aim below 10 ms if feasible. No guaranteed performance.
 

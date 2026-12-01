@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { inputColor } from './patchbayColors.js';
+import { RackIconButton } from './RackIconButton.jsx';
 import { useJackLayout } from './useJackLayout.js';
 import './patchbay.css';
 
@@ -156,18 +157,16 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
                     aria-label={`Output jack ${id}, ${source ? `connected to input ${source}` : 'disconnected'}`}
                     disabled={!editable} onClick={() => connect(channel, selected)} />
                   <div className="patch-output-controls">
+                    <HardwarePortSelect label={`Hardware port for output ${id}`} ports={playbackPorts}
+                      value={playbackPort} disabled={!mute} onChange={value => change(id, 'playbackPort', value)} />
                     <div className="patch-output-actions">
                       <button type="button" className="patch-mute"
                         aria-label={`Mute output ${id}`} aria-pressed={mute}
                         onClick={() => change(id, 'mute', !mute)}>M</button>
-                      <button type="button" className="patch-disconnect"
-                        aria-label={`Disconnect output ${id}`} disabled={!editable || !source}
-                        onClick={() => change(id, 'source', 0)}>
-                        {editable ? 'Unplug' : 'Locked'}
-                      </button>
+                      <RackIconButton className="patch-disconnect" label={`Disconnect output ${id}`}
+                        path="M7 3v4m4-4v4M5 7h8v2a4 4 0 0 1-8 0zm4 6v8m6-4 5 5m0-5-5 5"
+                        disabled={!editable || !source} onClick={() => change(id, 'source', 0)} />
                     </div>
-                    <HardwarePortSelect label={`Hardware port for output ${id}`} ports={playbackPorts}
-                      value={playbackPort} disabled={!mute} onChange={value => change(id, 'playbackPort', value)} />
                   </div>
                 </div>
               );

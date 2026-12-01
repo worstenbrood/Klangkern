@@ -108,19 +108,19 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
             style={{ '--rack-effect-color': color }} data-stacked-controls={controlCount >= 3 ? '' : undefined} key={index}>
             <strong>{plugin?.name ?? 'Unknown effect'} {index + 1}</strong>
             <div className="rack-effect-ports">
-              {inputPorts.map(({ port, name }) => (
+              {inputPorts.map(({ port, name }, channel) => (
                 <div className="rack-effect-port" key={port}>
                   <RackJack port={port} color={color} label={`Effect ${index + 1} ${name} jack`} disabled={busy}
                     connect={() => connectSource(selected, port)} />
-                  <span>{name}</span>
+                  <span>{outputPorts[channel]?.name ?? name}</span>
                 </div>
               ))}
             </div>
             <div className="rack-effect-ports">
-              {outputPorts.map(({ source, name }) => (
+              {outputPorts.map(({ source, name }, channel) => (
                 <div className="rack-effect-port" key={source}>
                   {selectJack(source, `Effect ${index + 1} ${name} jack`)}
-                  <span>{name}</span>
+                  <span>{inputPorts[channel]?.name ?? name}</span>
                 </div>
               ))}
             </div>

@@ -11,12 +11,14 @@
   user-select: none;
 }
 .patch-bank {
+  --patch-bank-columns: 8;
   position: absolute;
   z-index: 2;
   left: 0;
   right: 0;
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--patch-bank-columns), minmax(0, 1fr));
+  container-type: inline-size;
   justify-items: center;
   transform: translateY(-50%);
 }
@@ -56,8 +58,12 @@
   display: grid;
   gap: 3px;
 }
-.patch-output-actions { display: flex; justify-content: start; gap: 3px; }
+.patch-output-actions { display: flex; justify-content: center; gap: 3px; }
 .patch-output-controls button {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
   border: 1px solid #555960;
   border-radius: 3px;
   background: #22252a;
@@ -68,7 +74,8 @@
 }
 .patch-mute[aria-pressed="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 .patch-port-select {
-  width: 72px;
+  width: min(106px, calc(100cqw / var(--patch-bank-columns) - 4px));
+  max-width: none;
   min-height: 24px;
   padding: 3px 22px 3px 5px;
   background-position: right 11px center, right 6px center;
@@ -99,7 +106,7 @@
     --patch-control-height: 36px;
     --patch-bank-gap: clamp(18px, 8vw, 42px);
     --patch-jack-label-space: 22px;
-    --patch-row-height: calc(var(--patch-control-height) + var(--patch-jack-label-space) + var(--knob-touch-size) + 8px);
+    --patch-row-height: calc(2 * var(--patch-control-height) + var(--patch-jack-label-space) + var(--knob-touch-size) + 14px);
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--patch-bank-gap) minmax(0, 1fr);
     align-items: start;
@@ -121,8 +128,8 @@
   .patch-panel-hardware .patch-output {
     display: grid;
     width: 100%;
-    grid-template-rows: var(--patch-control-height) var(--knob-touch-size);
-    gap: var(--patch-jack-label-space) 6px;
+    grid-template-rows: repeat(2, var(--patch-control-height)) calc(var(--knob-touch-size) + var(--patch-jack-label-space));
+    gap: 3px 6px;
     align-items: center;
   }
   .patch-panel-hardware .patch-input { grid-template-columns: minmax(0, 1fr) auto; }
@@ -131,17 +138,12 @@
   .patch-panel-hardware .patch-output .patch-jack { touch-action: manipulation; }
   .patch-panel-hardware .patch-input .patch-port-select { position: static; transform: none; }
   .patch-panel-hardware .patch-output-controls { display: contents; }
-  .patch-panel-hardware .patch-jack,
-  .patch-panel-hardware .patch-port-select { grid-row: 2; }
-  .patch-panel-hardware .patch-port-select { width: 100%; }
-  .patch-panel-hardware .patch-output-actions {
-    grid-row: 1;
-    grid-column: 1 / -1;
-    transform: translateX(calc(-100% - var(--patch-bank-gap)));
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, var(--knob-touch-size)));
-  }
-  .patch-panel-hardware .patch-output-actions button { min-width: 0; padding-inline: 2px; }
+  .patch-panel-hardware .patch-jack { grid-row: 3; align-self: end; }
+  .patch-panel-hardware .patch-input .patch-jack { grid-column: 2; }
+  .patch-panel-hardware .patch-output .patch-jack { grid-column: 1; }
+  .patch-panel-hardware .patch-port-select { grid-area: 1 / 1 / 2 / -1; width: 100%; }
+  .patch-panel-hardware .patch-output-actions { grid-area: 2 / 1 / 3 / -1; }
+  .patch-panel-hardware .patch-output-actions button { min-width: var(--patch-control-height); padding-inline: 2px; }
   .patch-panel-hardware .patch-output-actions button,
   .patch-panel-hardware .patch-port-select { min-height: var(--patch-control-height); }
 }

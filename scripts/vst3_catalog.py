@@ -2,12 +2,14 @@
 
 from dataclasses import dataclass
 import hashlib
+import importlib.util
 import json
 import math
 import os
 from pathlib import Path
 import re
 import shutil
+from struct import Struct
 import subprocess
 import tempfile
 import time
@@ -20,6 +22,7 @@ INSTANCES_PER_PLUGIN = 2
 MAXIMUM_BUNDLES = 32
 MAXIMUM_PARAMETERS = 32
 MAXIMUM_CATALOG_BYTES = 128 * 1024
+FRAME_HEADER = Struct(">I")
 SCAN_BUDGET_SECONDS = 12
 SCAN_TIMEOUT_SECONDS = 3
 CONTINUOUS_STEP = 0.001
@@ -76,7 +79,36 @@ def bundles(root, single, deadline):
                     yield candidate
 
 
-def descriptors(wrap, bundle, environment, log, timeout):
+def load_worker_schema(worker):
+    binding = Path(worker).with_name("vst3_worker_pb2.py")
+    spec = importlib.util.spec_from_file_location("vst3_worker_pb2", binding)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def catalog_messages(data, schema):
+    from google.protobuf.message import DecodeError
+
+    offset = 0
+    while offset < len(data):
+        if len(data) - offset < FRAME_HEADER.size:
+            raise ValueError("Truncated VST3 catalog frame header")
+        size = FRAME_HEADER.unpack_from(data, offset)[0]
+        offset += FRAME_HEADER.size
+        if not 0 < size <= len(data) - offset:
+            raise ValueError("Invalid VST3 catalog frame size")
+        try:
+            reply = schema.Reply.FromString(data[offset:offset + size])
+        except DecodeError as error:
+            raise ValueError("Invalid VST3 catalog message") from error
+        offset += size
+        if not reply.HasField("plugin"):
+            raise ValueError("Expected VST3 plugin metadata")
+        yield reply.plugin
+
+
+def descriptors(wrap, bundle, environment, log, timeout, schema):
     with tempfile.TemporaryFile() as output:
         try:
             result = subprocess.run([*wrap, str(bundle), "--scan"], env=environment,
@@ -88,34 +120,37 @@ def descriptors(wrap, bundle, environment, log, timeout):
         except (OSError, subprocess.SubprocessError) as error:
             print(f"VST3 scan skipped {bundle.name}: {error}", file=log, flush=True)
             return
-    for line in data.splitlines():
+    try:
+        plugins = list(catalog_messages(data, schema))
+    except ValueError as error:
+        print(f"VST3 scan skipped {bundle.name}: {error}", file=log, flush=True)
+        return
+    for plugin in plugins:
         try:
-            plugin = json.loads(line)
-            class_id = plugin["id"].upper()
-            parameters = plugin["parameters"]
-            if not re.fullmatch(r"[0-9A-F]{32}", class_id) or not isinstance(parameters, list):
+            class_id = plugin.class_id.upper()
+            parameters = plugin.parameters
+            if not re.fullmatch(r"[0-9A-F]{32}", class_id):
                 continue
             if len(parameters) > MAXIMUM_PARAMETERS:
                 continue
-            inputs, outputs = plugin["inputs"], plugin["outputs"]
+            inputs, outputs = plugin.inputs, plugin.outputs
             if len(inputs) != 1 or len(outputs) != 1:
-                print(f"VST3 rack skipped {plugin['name']}: requires one input and one output audio bus", file=log, flush=True)
+                print(f"VST3 rack skipped {plugin.name}: requires one input and one output audio bus", file=log, flush=True)
                 continue
             input_bus, output_bus = inputs[0], outputs[0]
-            if any(type(bus["channels"]) is not int or bus["channels"] not in (1, 2)
-                   for bus in (input_bus, output_bus)):
+            if any(bus.channels not in (1, 2) for bus in (input_bus, output_bus)):
                 continue
-            fields = [quoted(class_id), quoted(plugin["name"]),
-                      quoted(input_bus["name"]), str(input_bus["channels"]),
-                      quoted(output_bus["name"]), str(output_bus["channels"]), str(len(parameters))]
+            fields = [quoted(class_id), quoted(plugin.name),
+                      quoted(input_bus.name), str(input_bus.channels),
+                      quoted(output_bus.name), str(output_bus.channels), str(len(parameters))]
             for parameter in parameters:
-                default = parameter["defaultNormalized"]
-                steps = parameter["steps"]
-                if not math.isfinite(default) or not 0 <= default <= 1 or type(steps) is not int or steps < 0:
+                default = parameter.default_normalized
+                steps = parameter.steps
+                if not math.isfinite(default) or not 0 <= default <= 1 or steps < 0:
                     raise ValueError("Invalid VST3 parameter range")
-                bypass = parameter["hostBypass"] is True
-                unit = parameter["unit"] if parameter["min"] == 0 and parameter["max"] == 1 else ""
-                fields.extend((quoted(str(parameter["id"])), quoted(parameter["name"]), quoted(f" {unit}" if unit else ""),
+                bypass = parameter.host_bypass and steps == 1
+                unit = parameter.unit if parameter.minimum == 0 and parameter.maximum == 1 else ""
+                fields.extend((quoted(str(parameter.id)), quoted(parameter.name), quoted(f" {unit}" if unit else ""),
                                str(default), str(1 / steps if steps else CONTINUOUS_STEP), str(int(bypass))))
             yield class_id, kind_for(class_id), fields
         except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
@@ -126,6 +161,11 @@ def start_workers(scan, environment, log, sample_rate, workers):
     sandbox = environment.get("KLANGKERN_BWRAP") or "bwrap"
     if not shutil.which(sandbox, path=environment.get("PATH")):
         return (), {}, "Bubblewrap is unavailable. Check the launcher configuration."
+    try:
+        schema = load_worker_schema(scan.worker)
+    except (ImportError, OSError, TypeError, RuntimeError) as error:
+        print(f"VST3 worker schema unavailable: {error}", file=log, flush=True)
+        return (), {}, "Install the VST3 worker's Protobuf bindings and Python runtime. See vst3.log."
     root = None
     if scan.directory:
         root = Path(scan.directory).resolve()
@@ -141,7 +181,7 @@ def start_workers(scan, environment, log, sample_rate, workers):
         remaining = deadline - time.monotonic()
         if index >= MAXIMUM_BUNDLES or len(kinds) >= MAXIMUM_PLUGINS or remaining <= 0:
             break
-        for class_id, kind, fields in descriptors(wrap, bundle, environment, log, min(SCAN_TIMEOUT_SECONDS, remaining)):
+        for class_id, kind, fields in descriptors(wrap, bundle, environment, log, min(SCAN_TIMEOUT_SECONDS, remaining), schema):
             if len(kinds) >= MAXIMUM_PLUGINS:
                 break
             if kind in kinds:

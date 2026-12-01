@@ -10,6 +10,7 @@
 #include "stream_worker.hpp"
 #include "block_protocol.hpp"
 #include "parameter_layout.hpp"
+#include "worker_protocol.hpp"
 
 #include <array>
 #include <cmath>
@@ -27,49 +28,28 @@ void require(bool condition, const char* message)
         throw std::runtime_error(message);
 }
 
-void json_string(std::ostream& out, const std::string& value)
+void write_buses(IComponent& component, BusDirection direction,
+    google::protobuf::RepeatedPtrField<klangkern::vst3worker::Bus>& buses)
 {
-    constexpr char hex[] = "0123456789abcdef";
-    out << '"';
-    for (unsigned char c : value) {
-        if (c == '"' || c == '\\')
-            out << '\\' << static_cast<char>(c);
-        else if (c < 0x20)
-            out << "\\u00" << hex[c >> 4] << hex[c & 15];
-        else
-            out << static_cast<char>(c);
-    }
-    out << '"';
-}
-
-void write_buses(IComponent& component, BusDirection direction)
-{
-    std::cout << '[';
     for (int32 index = 0; index < component.getBusCount(kAudio, direction); ++index) {
         BusInfo bus{};
         require(component.getBusInfo(kAudio, direction, index, bus) == kResultOk, "Cannot read VST3 audio bus");
-        if (index) std::cout << ',';
-        std::cout << "{\"name\":";
-        json_string(std::cout, StringConvert::convert(bus.name));
-        std::cout << ",\"channels\":" << bus.channelCount << '}';
+        auto* entry = buses.Add();
+        entry->set_name(StringConvert::convert(bus.name));
+        entry->set_channels(bus.channelCount);
     }
-    std::cout << ']';
 }
 
 void write_catalog(const VST3::Hosting::ClassInfo& info, IComponent& component, IEditController& controller)
 {
     const auto layout = vst3::parameter_layout(controller);
-    std::cout << "{\"id\":";
-    json_string(std::cout, info.ID().toString());
-    std::cout << ",\"name\":";
-    json_string(std::cout, info.name());
-    std::cout << ",\"format\":\"vst3\",\"inputs\":";
-    write_buses(component, kInput);
-    std::cout << ",\"outputs\":";
-    write_buses(component, kOutput);
-    std::cout << ",\"parameters\":[";
+    klangkern::vst3worker::Reply reply;
+    auto* plugin = reply.mutable_plugin();
+    plugin->set_class_id(info.ID().toString());
+    plugin->set_name(info.name());
+    write_buses(component, kInput, *plugin->mutable_inputs());
+    write_buses(component, kOutput, *plugin->mutable_outputs());
     for (unsigned index = 0; index < layout.size; ++index) {
-        if (index) std::cout << ',';
         const auto& parameter = layout.entries[index];
         const auto title = StringConvert::convert(parameter.title);
         const auto unit = StringConvert::convert(parameter.units);
@@ -81,19 +61,18 @@ void write_catalog(const VST3::Hosting::ClassInfo& info, IComponent& component, 
                 && parameter.stepCount >= 0,
             "Non-finite VST3 parameter metadata");
         const bool bypass = (parameter.flags & ParameterInfo::kIsBypass) != 0;
-        const char* type = parameter.stepCount == 0 ? "float" : bypass && parameter.stepCount == 1 ? "boolean" : "integer";
-        std::cout << "{\"id\":" << parameter.id << ",\"name\":";
-        json_string(std::cout, title);
-        std::cout << ",\"type\":\"" << type << "\",\"min\":" << std::fmin(start, end)
-                  << ",\"max\":" << std::fmax(start, end) << ",\"default\":" << initial
-                  << ",\"defaultNormalized\":" << parameter.defaultNormalizedValue << ",\"steps\":" << parameter.stepCount
-                  << ",\"hostBypass\":" << (bypass && parameter.stepCount == 1 ? "true" : "false")
-                  << ",\"readOnly\":" << ((parameter.flags & ParameterInfo::kIsReadOnly) ? "true" : "false")
-                  << ",\"unit\":";
-        json_string(std::cout, unit);
-        std::cout << '}';
+        auto* entry = plugin->add_parameters();
+        entry->set_id(parameter.id);
+        entry->set_name(title);
+        entry->set_unit(unit);
+        entry->set_minimum(std::fmin(start, end));
+        entry->set_maximum(std::fmax(start, end));
+        entry->set_default_plain(initial);
+        entry->set_default_normalized(parameter.defaultNormalizedValue);
+        entry->set_steps(parameter.stepCount);
+        entry->set_host_bypass(bypass && parameter.stepCount == 1);
     }
-    std::cout << "]}\n";
+    vst3_wire::write(reply);
 }
 
 // Offline fixture for stereo delays with a normalized 0–1 second time control.
@@ -174,7 +153,7 @@ void verify_delay(IComponent& component, IEditController& controller, const std:
 int main(int argc, char** argv)
 {
     if (argc < 3 || argc > 5) {
-        std::cerr << "Usage: klangkern-vst3-probe BUNDLE CLASS [--verify-delay PARAMETER|--jack|--stream RATE]\n";
+        std::cerr << "Usage: klangkern-vst3-probe BUNDLE --scan | BUNDLE CLASS [--verify-delay PARAMETER|--jack|--stream RATE]\n";
         return 2;
     }
     try {

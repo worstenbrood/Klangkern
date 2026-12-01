@@ -1,4 +1,5 @@
 #include "jack_worker.hpp"
+#include "worker_protocol.hpp"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/vstspeaker.h"
@@ -11,10 +12,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <iostream>
 #include <memory>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -178,24 +179,57 @@ private:
     jack_nframes_t frame_capacity{};
     bool jack_active{}, plugin_active{}, processing{};
 };
+
+bool read_bytes(char* bytes, std::size_t size, const std::atomic<bool>& online, bool allow_eof = false)
+{
+    std::size_t received = 0;
+    while (received < size && online.load()) {
+        pollfd input{STDIN_FILENO, POLLIN, 0};
+        const auto ready = poll(&input, 1, command_poll_ms);
+        if (ready == 0 || (ready < 0 && errno == EINTR)) continue;
+        if (ready < 0) throw std::runtime_error("Could not poll VST3 worker input");
+        const auto count = read(STDIN_FILENO, bytes + received, size - received);
+        if (count < 0 && errno == EINTR) continue;
+        if (count == 0 && received == 0 && allow_eof) return false;
+        if (count <= 0) throw std::runtime_error("Truncated VST3 worker command");
+        received += static_cast<std::size_t>(count);
+    }
+    return received == size;
+}
 }
 
 int run_vst3_jack(IComponent& component, IEditController& controller)
 {
     Worker worker(component, controller);
     worker.start();
-    std::cout << "{\"ready\":true,\"client\":\"" << client_name << "\"}" << std::endl;
-    pollfd input{STDIN_FILENO, POLLIN, 0};
-    while (worker.online.load()) {
-        if (poll(&input, 1, command_poll_ms) <= 0) continue;
-        std::string line, extra;
-        if (!std::getline(std::cin, line)) break;
-        if (line == "quit") break;
-        std::istringstream command(line);
-        ParamID id;
-        float value;
-        const bool ok = (command >> id >> value) && !(command >> extra) && worker.set_parameter(id, value);
-        std::cout << (ok ? "{\"ok\":true}" : "{\"ok\":false}") << std::endl;
+    using namespace klangkern::vst3worker;
+    Reply ready;
+    ready.set_ready_client(client_name);
+    vst3_wire::write(ready);
+    std::uint32_t network_size;
+    while (read_bytes(reinterpret_cast<char*>(&network_size), sizeof(network_size), worker.online, true)) {
+        const auto size = ntohl(network_size);
+        if (size == 0 || size > vst3_wire::frame_limit)
+            throw std::runtime_error("Invalid VST3 worker command size");
+        std::string frame(size, '\0');
+        if (!read_bytes(frame.data(), size, worker.online)) break;
+
+        Command command;
+        Reply reply;
+        if (!command.ParseFromString(frame) || command.operation_case() == Command::OPERATION_NOT_SET)
+            reply.set_error("Invalid VST3 worker command");
+        else if (command.has_quit()) {
+            reply.set_ok(true);
+            vst3_wire::write(reply);
+            break;
+        } else {
+            const auto& change = command.set_parameter();
+            if (change.has_id() && change.has_normalized() && worker.set_parameter(change.id(), change.normalized()))
+                reply.set_ok(true);
+            else
+                reply.set_error("Unknown parameter or invalid normalized value");
+        }
+        vst3_wire::write(reply);
     }
     return 0;
 }

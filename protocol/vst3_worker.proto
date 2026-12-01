@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package klangkern.vst3worker;
+
+message Bus {
+  string name = 1;
+  int32 channels = 2;
+}
+
+message Parameter {
+  uint32 id = 1;
+  string name = 2;
+  string unit = 3;
+  double minimum = 4;
+  double maximum = 5;
+  double default_normalized = 6;
+  int32 steps = 7;
+  bool host_bypass = 8;
+  double default_plain = 9;
+}
+
+message Plugin {
+  string class_id = 1;
+  string name = 2;
+  repeated Bus inputs = 3;
+  repeated Bus outputs = 4;
+  repeated Parameter parameters = 5;
+}
+
+message ParameterChange {
+  optional uint32 id = 1;
+  optional float normalized = 2;
+}
+
+message Quit {}
+
+message Command {
+  oneof operation {
+    ParameterChange set_parameter = 1;
+    Quit quit = 2;
+  }
+}
+
+message Reply {
+  oneof payload {
+    Plugin plugin = 1;
+    string ready_client = 2;
+    bool ok = 3;
+    string error = 4;
+  }
+}

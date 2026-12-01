@@ -141,9 +141,9 @@ All checks passed with zero XRUNs reported during the short run. JACK reported a
 
 ## VST3 ARM64 host probe
 
-The optional probe loads a native Linux ARM64 VST3 in a separate Bubblewrap process and prints its parameter metadata as JSON. The sandbox has no JACK devices, host home directory or network. ADelay is an open-source delay example from Steinberg's MIT-licensed VST3 SDK. On the Pi 5, SDK tag `v3.8.0_build_66` built the ADelay bundle and the probe verified stereo impulses at two delay settings.
+The optional probe loads a native Linux ARM64 VST3 in a separate Bubblewrap process. `--scan` writes one Protobuf catalog frame per discovered effect class using `protocol/vst3_worker.proto`. The sandbox has no JACK devices, host home directory or network. ADelay is an open-source delay example from Steinberg's MIT-licensed VST3 SDK. On the Pi 5, SDK tag `v3.8.0_build_66` built the ADelay bundle and the probe verified stereo impulses at two delay settings.
 
-On the Pi, use CMake 3.25+, a C++17 compiler, Git, Binutils and Bubblewrap with user namespaces enabled:
+On the Pi, use CMake 3.25+, a C++17 compiler, Git, Binutils, Bubblewrap with user namespaces enabled, `protobuf-compiler`, `libprotobuf-dev` and `python3-protobuf`. Keep the generated `vst3_worker_pb2.py` next to the probe executable so the launcher can decode scan results.
 
 ```sh
 git clone --branch v3.8.0_build_66 --recurse-submodules \
@@ -159,9 +159,9 @@ bash scripts/probe-vst3.sh /tmp/kk-vst3-probe/klangkern-vst3-probe \
   /tmp/kk-vst3-examples/VST3/Release/adelay.vst3 ADelay --verify-delay Delay
 ```
 
-The command reports `DELAY_OK` for 240 and 480 samples of delay at 48 kHz. The JSON includes the VST3 class ID, Delay (0–1 sec) and Bypass. No plugin binaries are needed in the repository.
+The command reports `DELAY_OK` on stderr for 240 and 480 samples of delay at 48 kHz. The catalog frame on stdout includes the VST3 class ID, Delay (0–1 sec) and Bypass. No plugin binaries are needed in the repository.
 
-The same executable has a development `--jack` mode for a private JACK server. It registers one disconnected stereo client named `klangkern_vst3` and prints the plugin catalog followed by a ready record. Send one line with a parameter ID and a normalized value (0–1), then read its JSON acknowledgement before sending the next command. For ADelay, `100 0.0050052083` requests approximately 5 ms. EOF or `quit` ends the worker. Use an isolated JACK environment for plugin tests. The offline wrapper deliberately has no access to the live JACK server.
+The executable has a development `--jack` mode for a private JACK server. It registers one disconnected stereo client named `klangkern_vst3` and sends a `Reply.plugin` frame followed by `Reply.ready_client`. Send a framed `Command.set_parameter` with a catalog parameter ID and a normalized value (0–1), then read `Reply.ok` or `Reply.error`. `Command.quit` or EOF ends the worker. Each scan or JACK control frame uses a four-byte unsigned big-endian size followed by up to 256 KiB of Protobuf data. The production `--stream` mode uses fixed binary audio blocks. Use an isolated JACK environment for plugin tests. The offline wrapper deliberately has no access to the live JACK server.
 
 Put operator-installed `.vst3` bundles in a dedicated directory on the Pi. Once the launcher is configured with a VST3 worker, choose the directory under **Settings → VST3** and select **Save & rescan**. The app saves the path in `audio-config.json` and reloads audio with outputs muted. Saving the same folder rescans it after you add or remove a plugin. If no folder has been saved, the launcher uses `--vst3-dir` or defaults to `~/.klangkern/vst3`.
 

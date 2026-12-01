@@ -4,7 +4,7 @@ Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, AS
 
 ## Target
 
-The mixer has independent gain (0–2×) and volume (0–100%) per channel. Volume starts at unity, mute is on and solo is off. If any channels are soloed, only those channels pass audio, subject to each channel's mute. Gain, volume, mute and solo changes ramp across one audio block.
+The mixer has independent input gain (0–2×) and output faders in dB. Each fader starts at the 0 dB unity mark, adjusts from −60 dB to +3 dB in 0.1 dB steps, and has a bottom position of −∞ dB (silence). The API and presets store fader values as linear gain from 0 to about 1.413. Mute is on and solo is off at startup. If any channels are soloed, only those channels pass audio, subject to each channel's mute. Gain, volume, mute and solo changes ramp across one audio block.
 
 In launcher-managed sessions, changing a virtual mixer cable saves the mixer patchbay for the active audio device in `audio-config.json`, including disconnected outputs. It is restored before audio processing starts. Mixer routing is stored under the named `mixer` patchbay, separately from physical JACK ports and any future effects patchbays.
 
@@ -102,6 +102,8 @@ Choose a sound card, sample rate, PCM bit depth and buffer size under **Settings
 
 Open the **Presets** tab and choose **Save preset** to name the current setup and select which sections to save. Search by name and select a saved preset from the list to choose which sections to apply. The list shows the date and time each preset was saved, with pages on desktop and more results as you scroll on mobile. Presets are stored in the same `audio-config.json` as the active settings.
 
+To delete a saved preset, open it from the list, choose **Remove**, and confirm its name in the dialog.
+
 - **Audio settings** stores the selected card, sample rate, PCM bit depth and buffer size.
 - **Mixer** stores input gain, output faders, EQ, mute, solo, and the mixer and physical jack routes for that card.
 - **Effects** stores the rack, parameter values, rack cables and mixer-output effects.
@@ -161,13 +163,15 @@ The command reports `DELAY_OK` for 240 and 480 samples of delay at 48 kHz. The J
 
 The same executable has a development `--jack` mode for a private JACK server. It registers one disconnected stereo client named `klangkern_vst3` and prints the plugin catalog followed by a ready record. Send one line with a parameter ID and a normalized value (0–1), then read its JSON acknowledgement before sending the next command. For ADelay, `100 0.0050052083` requests approximately 5 ms. EOF or `quit` ends the worker. Use an isolated JACK environment for plugin tests. The offline wrapper deliberately has no access to the live JACK server.
 
-Put operator-installed `.vst3` bundles in a dedicated directory and supply that directory to the launcher. Discovery runs each time the launcher starts an audio session. A launcher restart refreshes the list after files change.
+Put operator-installed `.vst3` bundles in a dedicated directory on the Pi. Once the launcher is configured with a VST3 worker, choose the directory under **Settings → VST3** and select **Save & rescan**. The app saves the path in `audio-config.json` and reloads audio with outputs muted. Saving the same folder rescans it after you add or remove a plugin. If no folder has been saved, the launcher uses `--vst3-dir` or defaults to `~/.klangkern/vst3`.
 
 ```sh
 python3 scripts/audio-launcher.py --engine engine/build/klangkern \
   --vst3-worker /tmp/kk-vst3-probe/klangkern-vst3-probe \
   --vst3-dir "$HOME/.klangkern/vst3"
 ```
+
+The probe uses `bwrap` from `PATH` by default. When Bubblewrap is installed outside `PATH`, set `KLANGKERN_BWRAP` to its absolute executable path in the launcher environment.
 
 In **Effects**, select **VST3** as the effect type and choose a plugin from **Add effect**. The scanner reads class and parameter IDs, labels, defaults, steps and audio bus names inside Bubblewrap. The rack stores normalized parameter values and uses a stable class-derived ID for patch persistence. It accepts native ARM64 VST3 effects with one symmetric mono or stereo input/output bus and up to 32 editable parameters. The patchbay labels these bus jacks with the plugin's names when available. The catalog has up to eight plugin classes and two isolated instances per class. These instances share the rack's eight slots with internal effects. Incompatible plugins can be inspected in `~/.klangkern/vst3.log`.
 

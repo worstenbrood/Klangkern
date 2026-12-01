@@ -11,7 +11,7 @@ import signal
 import socket
 import subprocess
 import time
-from vst3_catalog import MAXIMUM_PARAMETERS as RACK_PARAMETER_CAPACITY, start_workers
+from vst3_catalog import MAXIMUM_PARAMETERS as RACK_PARAMETER_CAPACITY, scan_source, start_workers
 
 
 START_TIMEOUT = 5
@@ -63,12 +63,6 @@ def read_json(filename):
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):
         return None
-
-
-def read_device():
-    configuration = read_json(AUDIO_CONFIG)
-    return validate_device(configuration.get("device")) if configuration is not None else validate_device(
-        read_json("audio-device.json"))
 
 
 def effect_rack_settings(rack):
@@ -138,8 +132,10 @@ def write_settings(filename, contents):
     temporary.replace(destination)
 
 
-def write_runtime(active=None, error=None, last_good=None):
-    write_settings("audio-runtime.json", {"active": active, "error": error, "lastGood": last_good})
+def write_runtime(active=None, error=None, last_good=None, scan=None, vst3_error=None):
+    write_settings("audio-runtime.json", {"active": active, "error": error, "lastGood": last_good,
+                   "vst3Directory": scan.folder if scan else None,
+                   "vst3Revision": scan.revision if scan else None, "vst3Error": vst3_error})
 
 
 def stop(process):
@@ -202,7 +198,7 @@ def pcm_bit_depths(device):
 
 
 
-def start(device, args, environment):
+def start(device, scan, args, environment):
     if device["capture"] and device["playback"]:
         mode = ["-d", device["pcm"]]
     else:
@@ -223,13 +219,15 @@ def start(device, args, environment):
             raise RuntimeError(f"The selected device did not open at {requested}-bit PCM.")
         worker_env = {}
         worker_fds = ()
-        if args.vst3_worker:
+        vst3_error = "The launcher has no VST3 worker configured."
+        if scan.worker:
             try:
                 sample_rate = int(subprocess.check_output(["jack_samplerate"], env=environment, timeout=1,
                                                          stderr=subprocess.DEVNULL))
                 with (SETTINGS / "vst3.log").open("a") as log:
-                    worker_fds, worker_env = start_workers(args, environment, log, sample_rate, workers)
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    worker_fds, worker_env, vst3_error = start_workers(scan, environment, log, sample_rate, workers)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                vst3_error = "The VST3 scanner could not start. See the launcher logs."
                 print(f"VST3 worker unavailable: {error}", flush=True)
         with (SETTINGS / "engine.log").open("a") as log:
             engine = subprocess.Popen([args.engine, args.socket], stdout=log, stderr=log,
@@ -242,7 +240,7 @@ def start(device, args, environment):
             worker.stdin.close()
             worker.stdout.close()
         wait_ready(engine, lambda: engine_ready(args.socket))
-        return jack, engine, workers
+        return jack, engine, workers, vst3_error
     except (OSError, RuntimeError):
         stop(engine)
         stop_workers(workers)
@@ -270,45 +268,51 @@ def run(args):
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    jack = engine = attempted = active = None
+    jack = engine = attempted = active = active_scan = vst3_error = None
     workers = []
     runtime = read_json("audio-runtime.json") or {}
     last_good = validate_device(runtime.get("lastGood")) or validate_device(read_json("audio-last-good.json"))
     write_runtime(last_good=last_good)
     try:
         while running:
-            requested = read_device()
-            if requested is not None and requested != attempted:
-                attempted = requested
-                if active and audio_key(active) == audio_key(requested):
-                    write_runtime(active["id"], last_good=last_good)
+            configuration = read_json(AUDIO_CONFIG)
+            requested = validate_device(configuration.get("device") if configuration is not None
+                                        else read_json("audio-device.json"))
+            scan = scan_source(configuration, args, SETTINGS)
+            if requested is not None and (requested, scan) != attempted:
+                attempted = (requested, scan)
+                if active and audio_key(active) == audio_key(requested) and active_scan == scan:
+                    write_runtime(active["id"], last_good=last_good, scan=active_scan, vst3_error=vst3_error)
                     continue
                 previous = active or last_good
+                previous_scan = active_scan or scan
                 stop(engine)
                 stop_workers(workers)
                 stop(jack)
-                jack = engine = active = None
+                jack = engine = active = active_scan = vst3_error = None
                 workers = []
                 write_runtime(last_good=last_good)
                 try:
-                    jack, engine, workers = start(requested, args, environment)
+                    jack, engine, workers, vst3_error = start(requested, scan, args, environment)
                     active = requested
+                    active_scan = scan
                     last_good = active
-                    write_runtime(active["id"], last_good=last_good)
+                    write_runtime(active["id"], last_good=last_good, scan=active_scan, vst3_error=vst3_error)
                 except (OSError, RuntimeError) as failure:
                     error = str(failure) if isinstance(failure, RuntimeError) else "Could not start audio. See ~/.klangkern/jack.log."
-                    if previous is not None and audio_key(previous) != audio_key(requested):
+                    if previous is not None and (audio_key(previous), previous_scan) != (audio_key(requested), scan):
                         try:
-                            jack, engine, workers = start(previous, args, environment)
+                            jack, engine, workers, vst3_error = start(previous, previous_scan, args, environment)
                             active = previous
+                            active_scan = previous_scan
                         except (OSError, RuntimeError):
                             pass
-                    write_runtime(active["id"] if active else None, error, last_good)
+                    write_runtime(active["id"] if active else None, error, last_good, active_scan, vst3_error)
             if active and (jack.poll() is not None or engine.poll() is not None):
                 stop(engine)
                 stop_workers(workers)
                 stop(jack)
-                active = jack = engine = None
+                active = active_scan = jack = engine = None
                 workers = []
                 write_runtime(error="The audio process stopped. Select a device to start it again.", last_good=last_good)
             time.sleep(POLL_INTERVAL)
@@ -329,8 +333,8 @@ def main():
     vst3_source.add_argument("--vst3-dir", type=lambda path: str(Path(path).resolve()))
     vst3_source.add_argument("--vst3-bundle", type=lambda path: str(Path(path).resolve()))
     args = parser.parse_args()
-    if bool(args.vst3_worker) != bool(args.vst3_dir or args.vst3_bundle):
-        parser.error("--vst3-worker requires --vst3-dir or --vst3-bundle")
+    if (args.vst3_dir or args.vst3_bundle) and not args.vst3_worker:
+        parser.error("--vst3-dir and --vst3-bundle require --vst3-worker")
     SETTINGS.mkdir(mode=0o700, exist_ok=True)
     with (SETTINGS / "audio-launcher.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

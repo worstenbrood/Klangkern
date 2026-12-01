@@ -1,6 +1,52 @@
 import React, { useEffect, useState } from 'react';
 
 const settingsUrl = '/api/settings/audio';
+const vst3SettingsUrl = '/api/settings/vst3';
+
+function Vst3Settings({ settings, saving, setSaving, update }) {
+  const [draft, setDraft] = useState(null);
+  const [message, setMessage] = useState(null);
+  const directory = draft ?? settings?.vst3Directory ?? '';
+  const scanError = settings?.runtime?.vst3Error;
+
+  async function saveFolder(event) {
+    event.preventDefault();
+    setSaving(true);
+    setMessage(null);
+    try {
+      const response = await fetch(vst3SettingsUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ directory }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw Error(result?.detail ?? 'Could not save the VST3 folder.');
+      update(result.vst3Directory);
+      setDraft(null);
+      setMessage({ text: result.detail });
+    } catch (error) {
+      setMessage({ text: error.message, error: true });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="vst3-settings" onSubmit={saveFolder} aria-labelledby="vst3-settings-heading">
+      <h2 id="vst3-settings-heading">VST3</h2>
+      <label htmlFor="vst3-directory">VST3 folder on the Pi</label>
+      <input id="vst3-directory" type="text" spellCheck={false} autoCapitalize="none" autoComplete="off"
+        aria-describedby="vst3-scan-hint" value={directory} disabled={!settings || saving}
+        onChange={event => setDraft(event.target.value)} />
+      <p className="active-audio-card" id="vst3-scan-hint">Rescanning restarts audio with outputs muted.</p>
+      {scanError && scanError !== message?.text && <p role="alert">{scanError}</p>}
+      {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+      <div className="settings-actions">
+        <button type="submit" className="mixer-button" disabled={!settings || saving || !directory.trim()}>Save &amp; rescan</button>
+      </div>
+    </form>
+  );
+}
 
 export function AudioSettings({ revision, runtime }) {
   const [settings, setSettings] = useState(null);
@@ -88,6 +134,8 @@ export function AudioSettings({ revision, runtime }) {
             disabled={saving || !settings?.devices.some(device => device.id === selected)}>Save</button>
         </div>
       </form>
+      <Vst3Settings settings={settings} saving={saving} setSaving={setSaving}
+        update={vst3Directory => setSettings(current => ({ ...current, vst3Directory }))} />
     </div>
   );
 }

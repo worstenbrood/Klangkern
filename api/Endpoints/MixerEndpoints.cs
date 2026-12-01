@@ -11,7 +11,7 @@ internal static class MixerEndpoints
     private const float MinimumGain = 0f;
     private const float MaximumGain = 2f;
     private const float MinimumVolume = 0f;
-    private const float MaximumVolume = 1f;
+    private const float MaximumVolume = 1.4125375446f; // 10^(3 dB / 20)
     private const float MinimumEqDb = -12f;
     private const float MaximumEqDb = 12f;
     private static readonly (string Path, Wire.Control Control)[] EqBands =

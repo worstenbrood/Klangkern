@@ -99,18 +99,19 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
         <div className="rack-patch-row rack-io-row" data-patch-bank>
           {outputs.map(({ id, mute }) => {
             const route = rack.routes[id - 1];
-            const routeTo = source => routeOutput(id, source);
+            const enabled = route !== disconnected;
             return <div key={id}>
+              <span>OUT {id}</span>
               <RackJack port={`o${id}`} label={`Output ${id} destination jack`} disabled={busy || !mute}
                 connect={() => connectSource(selected, `o${id}`)} />
-              <span>OUT {id}</span>
-              <button type="button" className="mixer-button" aria-pressed={mute} onClick={() => change(id, 'mute', !mute)}>Mute</button>
-              <select aria-label={`Output ${id} routing`} value={route === 0 || route === disconnected ? route : ''}
-                disabled={busy || !mute} onChange={event => routeTo(Number(event.target.value))}>
-                <option value="" disabled>Rack</option>
-                <option value="0">Mixer</option>
-                <option value={disconnected}>Off</option>
-              </select>
+              <div className="rack-output-actions">
+                <button type="button" className="mixer-button" aria-label={`Mute channel ${id}`} aria-pressed={mute}
+                  onClick={() => change(id, 'mute', !mute)}>M</button>
+                <button type="button" className="mixer-button" aria-label={`Enable output ${id} routing`}
+                  aria-pressed={enabled} disabled={busy || !mute} onClick={() => routeOutput(id, enabled ? disconnected : 0)}>
+                  {enabled ? 'O' : 'X'}
+                </button>
+              </div>
             </div>;
           })}
         </div>

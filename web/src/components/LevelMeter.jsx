@@ -1,11 +1,12 @@
 import React from 'react';
+import { amplitudeToDecibels } from '../decibels.js';
 import './mixer-controls.css';
 
 const inputMeterFloor = -60;
 
 export function LevelMeter({ peak, label, accessibleLabel, horizontal = false }) {
   const level = Math.max(0, Math.min(1, peak ?? 0));
-  const db = peak > 0 ? 20 * Math.log10(peak) : -Infinity;
+  const db = amplitudeToDecibels(peak);
   const meterFill = horizontal
     ? Math.max(0, Math.min(100, 100 * (db - inputMeterFloor) / -inputMeterFloor))
     : Math.ceil(level * 15) / 15 * 100;

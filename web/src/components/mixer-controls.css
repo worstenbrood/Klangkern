@@ -48,16 +48,33 @@
 .value-editor .mixer-button { min-height: var(--knob-touch-size); font-size: .9rem; }
 .value-editor button[type="submit"]:enabled { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 
-.fader { display: flex; align-items: stretch; gap: 7px; height: clamp(145px, 29vh, 230px); }
+.fader {
+  --fader-thumb-height: 26px;
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  height: clamp(145px, 29vh, 230px);
+}
 .meter-column { position: relative; display: grid; justify-items: center; width: 14px; }
 .meter-column > span:last-child { position: absolute; top: 100%; padding-top: 3px; font-size: .55rem; }
 .volume-control output { margin-top: 9px; }
 .fader-track {
-  --fader-thumb-height: 26px;
   display: grid;
   justify-items: center;
   touch-action: manipulation;
 }
+.fader-unity-mark {
+  position: relative;
+  top: calc(var(--fader-thumb-height) / 2 + (100% - var(--fader-thumb-height)) * var(--fader-unity-offset));
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #e9a365;
+  font-size: .6rem;
+  white-space: nowrap;
+}
+.fader-unity-mark::before { content: ''; width: 5px; height: 1px; background: currentColor; }
 .fader-track:has(input:enabled) { cursor: ns-resize; }
 .fader input {
   appearance: none;

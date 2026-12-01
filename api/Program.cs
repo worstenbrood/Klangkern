@@ -25,10 +25,13 @@ app.MapMixerEndpoints(audioSettings);
 app.MapGet("/api/settings/audio", (CancellationToken token) => audioSettings.GetAsync(token));
 app.MapPut("/api/settings/audio", (AudioSettings.AudioSelection selection, CancellationToken token) =>
     audioSettings.SaveAsync(selection, token));
+app.MapPut("/api/settings/vst3", (AudioSettings.Vst3Folder folder, EngineClient engine, CancellationToken token) =>
+    audioSettings.SaveVst3FolderAsync(engine, folder, token));
 var presets = app.MapGroup("/api/presets");
 presets.MapGet("", (CancellationToken token) => audioSettings.ListPresetsAsync(token));
 presets.MapPost("", (PresetSave preset, EngineClient engine, CancellationToken token) =>
     audioSettings.SavePresetAsync(engine, preset, token));
+presets.MapDelete("/{id:guid}", (Guid id, CancellationToken token) => audioSettings.RemovePresetAsync(id, token));
 presets.MapPost("/{id:guid}/load", (Guid id, PresetSections sections, EngineClient engine, CancellationToken token) =>
     audioSettings.LoadPresetAsync(engine, id, sections, token));
 

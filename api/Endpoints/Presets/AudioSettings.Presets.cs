@@ -70,6 +70,25 @@ internal sealed partial class AudioSettings
         finally { writes.Release(); }
     }
 
+    public async Task<IResult> RemovePresetAsync(Guid id, CancellationToken token)
+    {
+        await writes.WaitAsync(token);
+        try
+        {
+            var configuration = await LoadConfigurationAsync(token);
+            if (configuration.Presets?.Remove(id) != true) return Results.NoContent();
+
+            await WriteConfigurationAsync(configuration, token);
+            Interlocked.Increment(ref presetsVersion);
+            return Results.NoContent();
+        }
+        catch (Exception exception) when (IsConfigurationFailure(exception))
+        {
+            return PresetProblem("Could not remove the preset.", StatusCodes.Status503ServiceUnavailable);
+        }
+        finally { writes.Release(); }
+    }
+
     public async Task<IResult> LoadPresetAsync(EngineClient engine, Guid id, PresetSections sections, CancellationToken token)
     {
         if (!sections.HasSelection())
@@ -213,7 +232,8 @@ internal sealed partial class AudioSettings
         }
     }
 
-    private async Task<Wire.Status> WaitForAudioAsync(EngineClient engine, AudioDevice device, bool requireRevision)
+    private async Task<Wire.Status> WaitForAudioAsync(EngineClient engine, AudioDevice device, bool requireRevision,
+        Guid? vst3Revision = null)
     {
         var start = Stopwatch.GetTimestamp();
         AudioRuntime? runtime;
@@ -222,6 +242,7 @@ internal sealed partial class AudioSettings
             runtime = await ReadAsync<AudioRuntime>(RuntimeFile, CancellationToken.None);
             if (runtime?.Active == device.Id && SameAudio(device, runtime.LastGood)
                 && (!requireRevision || runtime.LastGood?.Revision == device.Revision)
+                && (vst3Revision is null || runtime.Vst3Revision == vst3Revision)
                 && await engine.GetStatusAsync(CancellationToken.None) is { } status
                 && status.DeviceProfile == device.Id && status.SampleRate == device.SampleRate
                 && status.BufferSize == device.BufferSize)

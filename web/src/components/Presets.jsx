@@ -30,14 +30,16 @@ function SectionChoices({ legend, values, available = allSections, change, disab
   );
 }
 
-function PresetDialog({ preset, close, complete }) {
+function PresetDialog({ preset, close, complete, removed }) {
   const saving = !preset;
-  const title = saving ? 'Save preset' : 'Load preset';
   const dialog = useRef(null);
+  const removeTrigger = useRef(null);
   const [name, setName] = useState('');
   const [sections, setSections] = useState(preset?.sections ?? allSections);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
+  const title = confirmRemoval ? 'Remove preset?' : saving ? 'Save preset' : 'Load preset';
   const ready = !pending && hasSelection(sections) && (!saving || name.trim().length > 0);
 
   useEffect(() => { dialog.current.showModal(); }, []);
@@ -45,6 +47,35 @@ function PresetDialog({ preset, close, complete }) {
   function dismiss() {
     dialog.current?.close();
     close();
+  }
+
+  function cancelRemoval() {
+    setError('');
+    setConfirmRemoval(false);
+    requestAnimationFrame(() => removeTrigger.current?.focus());
+  }
+
+  function cancel(event) {
+    event.preventDefault();
+    if (pending) return;
+    if (confirmRemoval) cancelRemoval();
+    else dismiss();
+  }
+
+  async function remove(event) {
+    event.preventDefault();
+    if (pending) return;
+    setPending(true);
+    setError('');
+    try {
+      await presetRequest(`${presetsUrl}/${preset.id}`, { method: 'DELETE' });
+      removed(preset);
+      dismiss();
+    } catch (error) {
+      setError(error.message);
+    } finally {
+      setPending(false);
+    }
   }
 
   async function submit(event) {
@@ -70,12 +101,27 @@ function PresetDialog({ preset, close, complete }) {
 
   return (
     <dialog ref={dialog} className="mixer-dialog preset-dialog" aria-labelledby="preset-dialog-title"
-      onCancel={event => {
-        event.preventDefault();
-        if (!pending) dismiss();
+      aria-describedby={confirmRemoval ? 'preset-remove-description' : undefined}
+      onKeyDown={event => { if (event.key === 'Escape') cancel(event); }}
+      onCancel={event => { if (event.cancelable) cancel(event); }}
+      onClose={() => {
+        if (!pending && !confirmRemoval) close();
+        else {
+          dialog.current.showModal();
+          if (!pending) cancelRemoval();
+        }
       }}>
       <h2 id="preset-dialog-title">{title}</h2>
-      <form aria-busy={pending} onSubmit={submit}>
+      {confirmRemoval ? <form key="remove" aria-busy={pending} onSubmit={remove}>
+        <p id="preset-remove-description">“{preset.name}” will be permanently removed.</p>
+        {error && <p className="mixer-error" role="alert">{error}</p>}
+        <div className="preset-dialog-actions">
+          <button type="button" className="mixer-button" autoFocus disabled={pending} onClick={cancelRemoval}>Cancel</button>
+          <button type="submit" className="mixer-button preset-danger" disabled={pending}>
+            {pending ? 'Removing…' : 'Remove'}
+          </button>
+        </div>
+      </form> : <form key="save-or-load" aria-busy={pending} onSubmit={submit}>
         {saving ? <>
           <label htmlFor="preset-name">Preset name</label>
           <input id="preset-name" type="text" maxLength={maximumNameLength} value={name} disabled={pending}
@@ -86,12 +132,14 @@ function PresetDialog({ preset, close, complete }) {
         {!saving && sections?.mixer && <p className="preset-note">Mixer restores the saved mute and solo states.</p>}
         {error && <p className="mixer-error" role="alert">{error}</p>}
         <div className="preset-dialog-actions">
+          {!saving && <button ref={removeTrigger} type="button" className="mixer-button preset-danger preset-remove-trigger"
+            disabled={pending} onClick={() => { setError(''); setConfirmRemoval(true); }}>Remove</button>}
           <button type="button" className="mixer-button" disabled={pending} onClick={dismiss}>Cancel</button>
           <button type="submit" className="mixer-button preset-primary" disabled={!ready}>
             {saving ? (pending ? 'Saving…' : 'Save') : (pending ? 'Loading…' : 'Load')}
           </button>
         </div>
-      </form>
+      </form>}
     </dialog>
   );
 }
@@ -121,6 +169,11 @@ export function Presets({ revision }) {
     setFeedback(dialog.saving ? `Saved ${preset.name}.` : `Loaded ${preset.name}.`);
   }
 
+  function removed(preset) {
+    setPresets(current => current.filter(item => item.id !== preset.id));
+    setFeedback(`Removed ${preset.name}.`);
+  }
+
   return (
     <section className="preset-panel" aria-label="Presets">
       <div className="preset-actions">
@@ -130,7 +183,7 @@ export function Presets({ revision }) {
       {feedback && <p className="preset-feedback" role="status">{feedback}</p>}
       <PresetList presets={presets} loading={loading} readError={readError}
         select={preset => setDialog({ preset })} />
-      {dialog && <PresetDialog preset={dialog.preset} close={() => setDialog(null)} complete={complete} />}
+      {dialog && <PresetDialog preset={dialog.preset} close={() => setDialog(null)} complete={complete} removed={removed} />}
     </section>
   );
 }

@@ -20,6 +20,8 @@
 .rack-io-row { --rack-io-control-height: 30px; display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); gap: .55rem; }
 .rack-io-row .mixer-button, .rack-io-row select { min-height: var(--rack-io-control-height); }
 .rack-io-row > div { display: grid; justify-items: center; align-content: start; gap: .45rem; }
+.rack-output-actions { display: flex; align-items: center; justify-content: center; gap: 3px; max-width: 100%; }
+.rack-output-actions .mixer-button { width: 24px; height: 24px; min-height: 24px; padding: 0; }
 .rack-effect-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) repeat(3, auto);
@@ -31,17 +33,17 @@
   background: #22252a;
 }
 .rack-effect-row strong { color: #e9a365; overflow-wrap: anywhere; }
-.rack-effect-port { display: grid; justify-items: center; gap: .3rem; }
+.rack-effect-port { display: grid; justify-items: center; align-self: start; gap: .3rem; }
+.rack-effect-row .rack-icon { align-self: start; }
 .rack-icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
 .rack-effect-row span, .rack-io-row span { color: #b9bdc5; font-size: .75rem; }
 .rack-jack.patch-jack { z-index: 2; width: 32px; height: 32px; }
 .rack-jack[aria-pressed="true"] { --jack-color: #e9a365; }
 .rack-cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.rack-cable-overlay { z-index: 3; }
 .rack-cable-line { fill: none; stroke: #e9a365; stroke-width: 2; opacity: .8; }
 .rack-cable-target { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; outline: none; }
-.rack-cable:hover .rack-cable-line,
-.rack-cable:focus-within .rack-cable-line,
-.rack-cable[data-selected="true"] .rack-cable-line { stroke: #ffe2bd; stroke-width: 4; opacity: 1; }
+.rack-cable-line[data-highlighted="true"] { stroke: #ffe2bd; stroke-width: 4; opacity: 1; }
 .rack-effect-row .rack-icon, .rack-io-row .mixer-button, .rack-io-row select { position: relative; z-index: 2; }
 
 .effect-enabled {
@@ -91,6 +93,7 @@
   .rack-io-row select { width: 100%; min-width: 0; }
   .rack-effect-row { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
   .rack-effect-row strong { grid-column: 1 / -1; }
+  .rack-effect-row .rack-icon { transform: translateY(-2px); }
   .rack-effect-port { text-align: center; overflow-wrap: anywhere; }
   .rack-jack.patch-jack { width: 40px; height: 40px; }
 }

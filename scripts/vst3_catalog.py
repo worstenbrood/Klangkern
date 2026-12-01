@@ -1,17 +1,20 @@
 """Discover operator-installed Linux VST3 bundles and provision isolated workers."""
 
+from dataclasses import dataclass
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import time
 
 
 WRAPPER = Path(__file__).with_name("probe-vst3.sh")
+DEFAULT_VST3_DIRECTORY = "vst3"
 MAXIMUM_PLUGINS = 8
 INSTANCES_PER_PLUGIN = 2
 MAXIMUM_BUNDLES = 32
@@ -24,6 +27,30 @@ CONTINUOUS_STEP = 0.001
 LEGACY_KINDS = {"0CDBB66985D548A9BFD8371909D24BB3": 3}
 
 
+@dataclass(frozen=True)
+class Vst3Scan:
+    worker: str | None
+    directory: str | None
+    bundle: str | None = None
+    revision: str | None = None
+
+    @property
+    def folder(self):
+        return str(Path(self.bundle).parent) if self.bundle else self.directory
+
+
+def scan_source(configuration, args, settings_directory):
+    selection = configuration.get("vst3") if configuration is not None else None
+    if isinstance(selection, dict):
+        directory, revision = selection.get("directory"), selection.get("revision")
+        if (isinstance(directory, str) and not any(ord(character) < 32 for character in directory)
+                and Path(directory).is_absolute() and Path(directory).anchor != directory):
+            return Vst3Scan(args.vst3_worker, directory, revision=revision if isinstance(revision, str) else None)
+    if args.vst3_bundle:
+        return Vst3Scan(args.vst3_worker, None, bundle=args.vst3_bundle)
+    return Vst3Scan(args.vst3_worker, args.vst3_dir or str(settings_directory / DEFAULT_VST3_DIRECTORY))
+
+
 def kind_for(class_id):
     digest = hashlib.sha256(class_id.encode("ascii")).digest()
     return LEGACY_KINDS.get(class_id, 4 + int.from_bytes(digest[:4], "big") % ((1 << 31) - 4))
@@ -34,11 +61,13 @@ def quoted(value):
     return json.dumps(cleaned, ensure_ascii=False)
 
 
-def bundles(root, single):
+def bundles(root, single, deadline):
     if single:
         yield Path(single)
         return
     for folder, directories, _ in os.walk(root, followlinks=False):
+        if time.monotonic() >= deadline:
+            return
         directories.sort()
         for name in tuple(directories):
             candidate = Path(folder) / name
@@ -94,14 +123,22 @@ def descriptors(wrap, bundle, environment, log, timeout):
             continue
 
 
-def start_workers(args, environment, log, sample_rate, workers):
+def start_workers(scan, environment, log, sample_rate, workers):
+    sandbox = environment.get("KLANGKERN_BWRAP") or "bwrap"
+    if not shutil.which(sandbox, path=environment.get("PATH")):
+        return (), {}, "Bubblewrap is unavailable. Check the launcher configuration."
+    root = None
+    if scan.directory:
+        root = Path(scan.directory).resolve()
+        if not root.is_dir() or root == root.parent:
+            return (), {}, "The VST3 folder is unavailable on the Pi."
     kinds = set()
     lines = []
     worker_lines = []
     fds = []
-    wrap = ["bash", str(WRAPPER), args.vst3_worker]
+    wrap = ["bash", str(WRAPPER), scan.worker]
     deadline = time.monotonic() + SCAN_BUDGET_SECONDS
-    for index, bundle in enumerate(bundles(args.vst3_dir, args.vst3_bundle)):
+    for index, bundle in enumerate(bundles(root, scan.bundle, deadline)):
         remaining = deadline - time.monotonic()
         if index >= MAXIMUM_BUNDLES or len(kinds) >= MAXIMUM_PLUGINS or remaining <= 0:
             break
@@ -123,4 +160,5 @@ def start_workers(args, environment, log, sample_rate, workers):
                 pipes = (worker.stdin.fileno(), worker.stdout.fileno())
                 fds.extend(pipes)
                 worker_lines.append(" ".join((str(kind), *map(str, pipes))))
-    return fds, {"KLANGKERN_VST3_CATALOG": "\n".join(lines), "KLANGKERN_VST3_WORKERS": "\n".join(worker_lines)}
+    error = None if fds else "No compatible ARM64 VST3 plugins could be loaded. See vst3.log."
+    return fds, {"KLANGKERN_VST3_CATALOG": "\n".join(lines), "KLANGKERN_VST3_WORKERS": "\n".join(worker_lines)}, error

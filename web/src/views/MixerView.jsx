@@ -50,8 +50,9 @@ function OutputChannel({ channel, change }) {
 
 export default function MixerView({ data, inputs, outputs, change }) {
   if (!data) return null;
+  const channelColumns = Math.max(inputs.length, outputs.length);
   return (
-    <div className="mixer-banks">
+    <div className="mixer-banks" style={{ '--mixer-columns': channelColumns }}>
       {inputs.length > 0 && <section className="mixer-section" aria-label="Inputs">
         <div className="mixer-bank" style={{ '--bank-channels': inputs.length }}>
           {inputs.map(channel => <InputChannel key={channel.id} channel={channel} change={change} />)}

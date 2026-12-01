@@ -33,7 +33,9 @@ internal sealed partial class AudioSettings(string directory)
 
     public async Task<IResult> GetAsync(CancellationToken token)
     {
-        var device = (await LoadConfigurationAsync(token)).Device;
+        var configuration = await LoadConfigurationAsync(token);
+        var device = configuration.Device;
+        var runtime = await ReadAsync<AudioRuntime>(RuntimeFile, token);
         return Results.Ok(new
         {
             devices = DiscoverDevices(),
@@ -42,7 +44,8 @@ internal sealed partial class AudioSettings(string directory)
             bufferSize = device?.BufferSize ?? DefaultBufferSize,
             bitDepth = device?.BitDepth ?? 0,
             options = new { sampleRates = SampleRates, bufferSizes = BufferSizes, bitDepths = BitDepths },
-            runtime = await ReadAsync<AudioRuntime>("audio-runtime.json", token),
+            vst3Directory = configuration.Vst3?.Directory ?? runtime?.Vst3Directory ?? Path.Combine(directory, DefaultVst3Directory),
+            runtime,
         });
     }
 
@@ -331,9 +334,11 @@ internal sealed partial class AudioSettings(string directory)
     internal sealed record AudioSelection(string? Id, int? SampleRate, int? BufferSize, int? BitDepth);
     private sealed record AudioDevice(string Id, string Pcm, string Label, bool Capture, bool Playback,
         Guid? Revision = null, int SampleRate = DefaultSampleRate, int BufferSize = DefaultBufferSize, int BitDepth = 0);
-    private sealed record AudioRuntime(string? Active, string? Error, AudioDevice? LastGood);
+    private sealed record AudioRuntime(string? Active, string? Error, AudioDevice? LastGood,
+        string? Vst3Directory = null, Guid? Vst3Revision = null, string? Vst3Error = null);
     private sealed record AudioConfiguration(AudioDevice? Device, Dictionary<string, PortProfile>? PortProfiles,
-        Dictionary<string, Dictionary<string, JsonElement>>? Patchbays = null, Dictionary<Guid, SavedPreset>? Presets = null);
+        Dictionary<string, Dictionary<string, JsonElement>>? Patchbays = null, Dictionary<Guid, SavedPreset>? Presets = null,
+        Vst3Configuration? Vst3 = null);
     private sealed record PortProfile(Dictionary<int, string> Capture, Dictionary<int, string> Playback);
     private sealed record MixerPatchbay(Dictionary<int, JsonElement> OutputSources);
 }

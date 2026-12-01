@@ -38,6 +38,7 @@ message RackSlot {
   uint32 sources = 2;
   bool bypass = 3;
   repeated float parameters = 4;
+  optional float wet = 5;
 }
 
 message Rack {
@@ -103,6 +104,7 @@ message Parameter {
   float default_value = 6;
   float step = 7;
   string unit = 8;
+  bool host_bypass = 9;
 }
 
 message Plugin {

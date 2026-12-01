@@ -172,7 +172,7 @@ int process(jack_nframes_t frame_count, void*)
         if (plugin)
             for (unsigned parameter = 0; parameter < plugin->parameter_count; ++parameter)
                 plugin_bypassed |= plugin->parameters[parameter].host_bypass && slot.parameters[parameter] != 0.f;
-        mix_target[i] = slot.kind && !slot.bypass && !plugin_bypassed ? 1.f : 0.f;
+        mix_target[i] = slot.kind && !slot.bypass && !plugin_bypassed ? slot.wet : 0.f;
         if (frame_count) {
             mix_step[i] = (mix_target[i] - rack_mix[i]) / frame_count;
             if (!plugin || !plugin->process) continue;
@@ -431,6 +431,7 @@ void write_rack(wire::Rack& message)
         entry->set_kind(slot.kind);
         entry->set_sources(slot.sources);
         entry->set_bypass(slot.bypass);
+        entry->set_wet(slot.wet);
         entry->mutable_parameters()->Add(slot.parameters.begin(), slot.parameters.begin() + slot.parameter_count);
     }
     message.mutable_routes()->Add(rack.routes.begin(), rack.routes.end());
@@ -506,6 +507,7 @@ wire::Reply status_reply(jack_client_t* client)
                 value->set_default_value(param.initial);
                 value->set_step(param.step);
                 value->set_unit(param.unit);
+                value->set_host_bypass(param.host_bypass);
             }
         };
         for (unsigned kind = 1; kind < internal_plugins::plugins.size(); ++kind)
@@ -561,6 +563,7 @@ wire::Reply update_rack(const wire::Rack& message)
         auto& target = next.slots[i];
         target.kind = slot.kind();
         target.bypass = slot.bypass();
+        target.wet = slot.has_wet() ? slot.wet() : effect_rack::fully_wet;
         target.sources = slot.sources();
         target.parameter_count = slot.parameters_size();
         std::copy(slot.parameters().begin(), slot.parameters().end(), target.parameters.begin());

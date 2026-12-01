@@ -13,6 +13,13 @@ void test_effect_rack()
     std::istringstream settings("1 5 0 1 3 2 256 0 1 .5" + unused + routes);
     Rack rack;
     assert(rack.read(settings));
+    assert(rack.slots[0].wet == fully_wet);
+    std::istringstream mixed_settings("1 5 0 1 3 2 256 0 1 .5" + unused + routes + " 0 .25 1 1 1 1 1 1");
+    Rack mixed_rack;
+    assert(mixed_rack.read(mixed_settings));
+    assert(mixed_rack.slots[0].wet == 0.f && mixed_rack.slots[1].wet == .25f);
+    mixed_rack.slots[0].wet = 1.1f;
+    assert(!mixed_rack.valid());
     Plan plan;
     assert(rack.resolve(rack.routes[0], plan));
     assert(plan.inputs == (source_bit(1) | source_bit(3))
@@ -23,6 +30,7 @@ void test_effect_rack()
     const float saturated = saturation.process(.25f, 1.f, {3.f});
     assert(trim.process(saturated, 1.f, {.5f}) == saturated * .5f);
     assert(trim.process(saturated, 0.f, {.5f}) == saturated);
+    assert(trim.process(.25f, .5f, {.5f}) == .1875f);
     const float mixed = render(rack, plan, rack.routes[0],
         [](unsigned input) { return input == 0 ? .125f : .25f; },
         [&](unsigned slot, float sum) {
@@ -33,6 +41,7 @@ void test_effect_rack()
 
     Rack next = rack;
     next.slots[0].bypass = 1;
+    next.slots[0].wet = .25f;
     assert(rack.same_path(next, 0));
     next.slots[0].sources &= ~source_bit(1);
     assert(!rack.same_path(next, 0) && rack.same_path(next, 2));
@@ -40,7 +49,7 @@ void test_effect_rack()
     unsigned version = 0;
     const unsigned published = exchange.publish(next);
     exchange.read(rack, version);
-    assert(version == published && rack.same_path(next, 0) && rack.slots[0].bypass);
+    assert(version == published && rack.same_path(next, 0) && rack.slots[0].bypass && rack.slots[0].wet == .25f);
 
     std::istringstream cycle("1 517 0 1 3 2 256 0 1 .5" + unused + routes);
     assert(!next.read(cycle));

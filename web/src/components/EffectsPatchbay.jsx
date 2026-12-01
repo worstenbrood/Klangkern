@@ -69,7 +69,6 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
 
   return (
     <section aria-label="Effects patchbay">
-      <p className="rack-patch-help">Connect a source jack or an effect OUT to any effect IN or mixer OUT. Drag between jacks or click the source, then the destination. Double-click a cable to unplug it. Mute affected outputs before repatching.</p>
       <div className="rack-patch" ref={panel} onKeyDown={event => {
         if (event.key === 'Escape') { setSelected(null); setSelectedCable(null); }
       }}>

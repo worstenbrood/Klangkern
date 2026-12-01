@@ -14,10 +14,12 @@ constexpr unsigned source_bit(unsigned source) noexcept {
     return source > 0 && source < disconnected ? 1u << (source - 1) : 0;
 }
 constexpr unsigned empty = 0;
+constexpr float fully_wet = 1.f;
 
 struct Slot {
     unsigned kind{}, sources{}, bypass{}, parameter_count{}, worker{};
     internal_plugins::Values parameters{};
+    float wet{fully_wet};
 };
 
 struct Plan {
@@ -65,6 +67,11 @@ struct Rack {
         }
         for (auto& route : routes)
             if (!(stream >> route)) return false;
+        // Older launcher snapshots end immediately after the routes.
+        stream >> std::ws;
+        if (!stream.eof())
+            for (auto& slot : slots)
+                if (!(stream >> slot.wet)) return false;
         std::string extra;
         return !(stream >> extra) && valid();
     }
@@ -72,6 +79,7 @@ struct Rack {
     bool valid() const noexcept {
         for (const auto& slot : slots) {
             if (slot.parameter_count > internal_plugins::max_parameters || slot.bypass > 1
+                || !std::isfinite(slot.wet) || slot.wet < 0.f || slot.wet > fully_wet
                 || slot.sources > source_mask || (slot.kind == empty && slot.sources != 0))
                 return false;
             const auto* plugin = internal_plugins::find(slot.kind);
@@ -137,6 +145,7 @@ class Exchange {
     struct AtomicSlot {
         std::atomic<unsigned> kind{}, sources{}, bypass{}, parameter_count{}, worker{};
         std::array<std::atomic<float>, internal_plugins::max_parameters> parameters{};
+        std::atomic<float> wet{fully_wet};
     };
     std::array<AtomicSlot, count> slots{};
     std::array<std::atomic<unsigned>, count> routes{};
@@ -150,6 +159,7 @@ public:
             slots[i].bypass = rack.slots[i].bypass;
             slots[i].parameter_count = rack.slots[i].parameter_count;
             slots[i].worker = rack.slots[i].worker;
+            slots[i].wet = rack.slots[i].wet;
             for (unsigned parameter = 0; parameter < internal_plugins::max_parameters; ++parameter)
                 slots[i].parameters[parameter] = rack.slots[i].parameters[parameter];
             routes[i] = rack.routes[i];
@@ -164,7 +174,7 @@ public:
         Rack snapshot;
         for (unsigned i = 0; i < count; ++i) {
             snapshot.slots[i] = {slots[i].kind.load(), slots[i].sources.load(),
-                slots[i].bypass.load(), slots[i].parameter_count.load(), slots[i].worker.load(), {}};
+                slots[i].bypass.load(), slots[i].parameter_count.load(), slots[i].worker.load(), {}, slots[i].wet.load()};
             for (unsigned parameter = 0; parameter < internal_plugins::max_parameters; ++parameter)
                 snapshot.slots[i].parameters[parameter] = slots[i].parameters[parameter].load();
             snapshot.routes[i] = routes[i].load();

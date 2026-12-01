@@ -26,7 +26,8 @@ internal static class EngineStatusJson
         EffectRack = status.EffectRack is { } rack ? new
         {
             rack.Revision,
-            Slots = rack.Slots.Select(slot => new { slot.Kind, slot.Sources, slot.Bypass, slot.Parameters }),
+            Slots = rack.Slots.Select(slot => new { slot.Kind, slot.Sources, slot.Bypass, slot.Parameters,
+                Wet = slot.HasWet ? (float?)slot.Wet : null }),
             rack.Routes,
         } : null,
         EffectPlugins = status.EffectPlugins.Select(plugin => new
@@ -36,7 +37,7 @@ internal static class EngineStatusJson
             Outputs = plugin.Outputs.Select(bus => new { bus.Name, bus.Channels }),
             Parameters = plugin.Parameters.Select(parameter => new
             {
-                parameter.Id, parameter.Name, parameter.Type, parameter.Min, parameter.Max,
+                parameter.Id, parameter.Name, parameter.Type, parameter.Min, parameter.Max, parameter.HostBypass,
                 @default = parameter.DefaultValue, parameter.Step, parameter.Unit,
             }),
         }),

@@ -1,11 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { RotaryKnob } from './GainKnob.jsx';
+import { RackIconButton } from './RackIconButton.jsx';
+
+const bypassIcon = 'M12 3v9m-5.3-7a8 8 0 1 0 10.6 0';
 
 export function PluginParameter({ accessibleLabel, parameter, value, disabled, update }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => { if (!disabled) setDraft(value); }, [value, disabled]);
   const { name, min, max, step, unit, type } = parameter;
   const label = accessibleLabel ?? name;
+  if (parameter.hostBypass) return (
+    <RackIconButton label={label} path={bypassIcon} disabled={disabled}
+      aria-pressed={value === max} onClick={() => update(value === max ? min : max)} />
+  );
   if (type === 'boolean') return (
     <button type="button" className="mixer-button" disabled={disabled}
       aria-pressed={value === max} aria-label={label} onClick={() => update(value === max ? min : max)}>

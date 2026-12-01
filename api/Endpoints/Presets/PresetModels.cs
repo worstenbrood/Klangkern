@@ -50,6 +50,6 @@ internal sealed record EffectsPreset(int CaptureChannels, PresetOutputEffect[] O
             .Select(channel => new PresetOutputEffect(channel.Effect, channel.EffectDrive)).ToArray(),
         status.EffectRack is { } rack ? new EffectRack(0,
             rack.Slots.Select(slot => new EffectRackSlot(checked((int)slot.Kind), (int)slot.Sources,
-                slot.Bypass, slot.Parameters.ToArray())).ToArray(),
+                slot.Bypass, slot.Parameters.ToArray(), slot.HasWet ? slot.Wet : null)).ToArray(),
             rack.Routes.Select(route => (int)route).ToArray()) : null);
 }

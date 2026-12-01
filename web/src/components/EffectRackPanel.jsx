@@ -6,6 +6,7 @@ import { disconnectedRoute, populatedSlots, replaceSlot, sourceBit } from './rac
 import './effect-rack.css';
 
 const emptySlot = { kind: 0, sources: 0, bypass: false, parameters: [] };
+const dryWet = { name: 'Dry/Wet', type: 'float', min: 0, max: 1, step: 0.01, default: 1, unit: '%' };
 
 export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType }) {
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
@@ -60,6 +61,9 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
             </div>
           </div>
           <div className="rack-parameters">
+            {slot.wet != null && <PluginParameter accessibleLabel={`Dry/Wet effect ${index + 1}`}
+              parameter={dryWet} value={slot.wet} disabled={busy}
+              update={wet => setSlot(index, { ...slot, wet })} />}
             {plugin?.parameters.map((parameter, parameterIndex) => (
               <PluginParameter key={parameter.id} accessibleLabel={`${parameter.name} effect ${index + 1}`}
                 parameter={parameter} disabled={busy}

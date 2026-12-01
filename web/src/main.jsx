@@ -41,6 +41,7 @@ function App() {
   const [connectionStatus, setConnectionStatus] = useState('connecting');
   const [pending, setPending] = useState({});
   const [rackBusy, setRackBusy] = useState(false);
+  const [patchToolbar, setPatchToolbar] = useState(null);
   const [effectType, setEffectType] = useState('internal');
   const requests = React.useRef({});
 
@@ -214,9 +215,12 @@ function App() {
           aria-labelledby={`tab-${item.label}`} hidden={tab !== item}>
           {tab === item && <>
             {item.patch && (
-              <div className="mixer-toolbar">
+              <div className="mixer-toolbar" ref={setPatchToolbar}>
                 <PatchToggle shown={patchOpen} backLabel={item.backLabel} href={patchOpen ? item.path : item.patch}
                   followLink={followLink} />
+                {patchOpen && item.label === 'Effects' && data?.effectRack && data?.effectPlugins && (
+                  <p className="patch-toolbar-help">Connect a source jack or an effect OUT to any effect IN or mixer OUT. Drag between jacks or click the source, then the destination. Double-click a cable to unplug it. Mute affected outputs before repatching.</p>
+                )}
               </div>
             )}
             <ViewLoadBoundary key={path}>
@@ -224,7 +228,7 @@ function App() {
                 <View data={data} inputs={inputs} outputs={outputs} change={change} rackBusy={rackBusy}
                   saveRack={saveRack} effectType={effectType} setEffectType={setEffectType}
                   revision={item.label === 'Settings' ? configuration?.audio : configuration?.presets}
-                  runtime={configuration?.runtime} />
+                  runtime={configuration?.runtime} patchToolbar={patchToolbar} />
               </Suspense>
             </ViewLoadBoundary>
           </>}

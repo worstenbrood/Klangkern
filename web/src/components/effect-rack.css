@@ -14,7 +14,6 @@
   border-radius: 4px;
   padding: .3rem;
 }
-.rack-patch-help { color: #b9bdc5; font-size: .85rem; }
 .rack-patch { position: relative; display: grid; gap: 2rem; padding: 1rem; background: #191b1f; border-radius: 4px; }
 .rack-patch-row { position: relative; }
 .rack-io-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); gap: .55rem; }

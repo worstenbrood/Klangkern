@@ -29,6 +29,7 @@ RACK_SOURCE_CAPACITY = CHANNEL_CAPACITY * 2
 RACK_DISCONNECTED = RACK_SOURCE_CAPACITY + 1
 LEGACY_MAX_DRIVE = 10
 LEGACY_TRIM_SCALE = 5
+FULLY_WET = 1.0
 MAX_FLOAT32 = 3.4028234663852886e38
 SETTINGS = Path.home() / ".klangkern"
 
@@ -72,11 +73,17 @@ def effect_rack_settings(rack):
     if (not isinstance(slots, list) or not isinstance(routes, list)
             or len(slots) != CHANNEL_CAPACITY or len(routes) != CHANNEL_CAPACITY):
         return ""
-    values = []
+    values, wet_values = [], []
     for slot in slots:
         if not isinstance(slot, dict):
             return ""
         kind, bypass = (slot.get(key) for key in ("kind", "bypass"))
+        wet = slot.get("wet")
+        if wet is None:
+            wet = FULLY_WET
+        if type(wet) not in (int, float) or not 0 <= wet <= FULLY_WET:
+            return ""
+        wet_values.append(wet)
         sources = slot.get("sources")
         if "sources" not in slot:
             source = slot.get("source")
@@ -96,7 +103,7 @@ def effect_rack_settings(rack):
         values.extend((kind, sources, int(bypass), len(parameters), *parameters))
     if any(type(route) is not int or not 0 <= route <= RACK_DISCONNECTED for route in routes):
         return ""
-    return " ".join(map(str, values + routes))
+    return " ".join(map(str, values + routes + wet_values))
 
 
 def port_profile(device):

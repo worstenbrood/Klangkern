@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useJackLayout } from './useJackLayout.js';
 import './patchbay.css';
 
@@ -64,7 +65,7 @@ function EffectSlot({ output, change }) {
   );
 }
 
-export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change, effects = false }) {
+export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change, effects = false, patchToolbar }) {
   const [selected, setSelected] = useState(null);
   const [drag, setDrag] = useState(null);
   const gesture = useRef(null);
@@ -116,6 +117,14 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
     connect(output, start.input);
   }
 
+  const help = (
+    <p className={patchToolbar ? 'patch-toolbar-help' : 'patch-help'} aria-live="polite">
+      {selected ? `IN ${selected} selected. Choose a muted output.`
+        : effects ? 'Mute an output to patch its input. Select Saturation to route through its effect slot.'
+        : 'Connect an input jack to a muted output by tapping or dragging. Select hardware per jack.'}
+    </p>
+  );
+
   return (
     <section className="mixer-section" aria-label={effects ? 'Effects patchbay' : 'Patchbay'} onKeyDown={event => {
       if (event.key === 'Escape') {
@@ -123,11 +132,7 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
         setSelected(null);
       }
     }}>
-      <p className="patch-help" aria-live="polite">
-        {selected ? `IN ${selected} selected. Choose a muted output.`
-          : effects ? 'Mute an output to patch its input. Select Saturation to route through its effect slot.'
-          : 'Connect an input jack to a muted output by tapping or dragging. Select hardware per jack.'}
-      </p>
+      {patchToolbar ? createPortal(help, patchToolbar) : help}
       <div className="patch-scroll">
         <div className={effects ? 'patch-panel' : 'patch-panel patch-panel-hardware'} ref={panel}
           style={{ '--panel-ratio': panelWidth / panelHeight, '--input-row': `${100 * inputY / panelHeight}%`,

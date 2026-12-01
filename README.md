@@ -1,6 +1,6 @@
 # KLANGKERN — 0.3.0
 
-Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, ASP.NET Core 8 REST API, React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
+Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, ASP.NET Core 11 REST API, React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
 
 ## Target
 
@@ -22,7 +22,7 @@ The patchbay lets each muted output select an input (1–8) or disconnect its so
 Raspberry Pi OS Lite 64-bit, Pi 5, PiMIDI and Raspiaudio 8xIN8xOUT. Install the vendor drivers for your exact OS/kernel first, following https://blokas.io/pimidi/ and https://raspiaudio.com/product/8xin8xout/. No device-tree overlays are assumed by this project. Check coexistence before proceeding.
 
 ## Build
-Install an ARM64 .NET 8 SDK from Microsoft's official distribution and Node.js 22 (with npm). Verify `dotnet --list-sdks`, `node --version`.
+Install an ARM64 .NET 11 SDK from Microsoft's official distribution and Node.js 22 (with npm). Verify `dotnet --list-sdks`, `node --version`.
 
 ```sh
 sudo apt update

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "vst3_worker.pb.h"
-#include "../ipc/protobuf_frame.hpp"
+#include "../../ipc/protobuf_frame.hpp"
 #include <arpa/inet.h>
 #include <cstdint>
 #include <iostream>

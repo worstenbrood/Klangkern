@@ -3,7 +3,7 @@
 #include "../dsp/equalizer.hpp"
 #include "../routing/effect_rack.hpp"
 #include "../routing/hardware_port_settings.hpp"
-#include "../vst3/rack_bridge.hpp"
+#include "../vst3/host/rack_bridge.hpp"
 #include "engine_config.hpp"
 #include "control.pb.h"
 

@@ -26,7 +26,11 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vst3_worker_pb2.py"
         --python_out "${CMAKE_CURRENT_BINARY_DIR}" "${WORKER_SCHEMA}"
     DEPENDS "${WORKER_SCHEMA}" protobuf::protoc VERBATIM)
 add_custom_target(vst3_worker_python DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/vst3_worker_pb2.py")
-add_executable(klangkern-vst3-probe probe.cpp jack_worker.cpp stream_worker.cpp ${WORKER_SOURCES} ${WORKER_HEADERS}
+add_executable(klangkern-vst3-probe
+    probe/main.cpp
+    worker/jack_worker.cpp
+    worker/stream_worker.cpp
+    ${WORKER_SOURCES} ${WORKER_HEADERS}
     "${KLANGKERN_VST3_SDK}/public.sdk/source/vst/hosting/module_linux.cpp"
     "${KLANGKERN_VST3_SDK}/public.sdk/source/vst/hosting/plugprovider.cpp")
 add_dependencies(klangkern-vst3-probe vst3_worker_python)

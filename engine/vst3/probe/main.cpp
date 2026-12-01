@@ -6,11 +6,10 @@
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include "public.sdk/source/vst/hosting/plugprovider.h"
 #include "public.sdk/source/vst/utility/stringconvert.h"
-#include "jack_worker.hpp"
-#include "stream_worker.hpp"
-#include "block_protocol.hpp"
-#include "parameter_layout.hpp"
-#include "worker_protocol.hpp"
+#include "../worker/jack_worker.hpp"
+#include "../worker/stream_worker.hpp"
+#include "../worker/parameter_layout.hpp"
+#include "../protocol/worker_protocol.hpp"
 
 #include <array>
 #include <cmath>

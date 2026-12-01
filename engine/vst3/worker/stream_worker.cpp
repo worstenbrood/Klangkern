@@ -1,5 +1,5 @@
 #include "stream_worker.hpp"
-#include "block_protocol.hpp"
+#include "../protocol/block_protocol.hpp"
 #include "parameter_layout.hpp"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"

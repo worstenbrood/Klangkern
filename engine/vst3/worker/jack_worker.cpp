@@ -1,5 +1,5 @@
 #include "jack_worker.hpp"
-#include "worker_protocol.hpp"
+#include "../protocol/worker_protocol.hpp"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/vstspeaker.h"

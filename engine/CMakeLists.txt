@@ -14,7 +14,7 @@ add_executable(klangkern
     ipc/control_socket.cpp
     ipc/engine_control.cpp
     ipc/engine_status.cpp
-    vst3/rack_bridge.cpp
+    vst3/host/rack_bridge.cpp
     ${CONTROL_SOURCES} ${CONTROL_HEADERS})
 target_include_directories(klangkern PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(klangkern PRIVATE PkgConfig::JACK Threads::Threads protobuf::libprotobuf)

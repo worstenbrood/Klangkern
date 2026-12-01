@@ -1,7 +1,7 @@
 #pragma once
 
 #include "effects.hpp"
-#include "../vst3/block_protocol.hpp"
+#include "../vst3/protocol/block_protocol.hpp"
 #include <array>
 #include <deque>
 #include <iomanip>

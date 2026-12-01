@@ -1,6 +1,6 @@
 #pragma once
 
-#include "block_protocol.hpp"
+#include "../protocol/block_protocol.hpp"
 
 #include <array>
 #include <atomic>

@@ -1,6 +1,10 @@
 .rack-add { display: flex; align-items: center; gap: .65rem; margin-bottom: .4rem; }
-.effects-rack > .effect-unit:has(.rack-parameters) { grid-template-columns: minmax(0, 1fr) minmax(0, auto) repeat(2, auto); }
+.rack-add select { min-width: 0; }
+.effect-unit:has(.rack-parameters) { grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; }
+.rack-effect-heading { overflow-wrap: anywhere; }
+.rack-effect-actions { display: flex; gap: .45rem; }
 .rack-parameters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.rack-parameters > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .rack-add select, .rack-io-row select {
   color: inherit;
   background: #17191d;
@@ -35,6 +39,28 @@
 .rack-cable:hover .rack-cable-line,
 .rack-cable:focus-within .rack-cable-line,
 .rack-cable[data-selected="true"] .rack-cable-line { stroke: #ffe2bd; stroke-width: 4; opacity: 1; }
-@media (max-width: 520px) {
-  .effects-rack > .effect-unit:has(.rack-parameters) { grid-template-columns: 1fr 1fr; }
+.rack-effect-row .rack-icon, .rack-io-row .mixer-button, .rack-io-row select { position: relative; z-index: 2; }
+
+@media (max-width: 640px) {
+  .rack-add { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .rack-add select { min-height: 44px; font-size: 16px; }
+  .effect-unit:has(.rack-parameters) {
+    grid-template-columns: minmax(min(6rem, 30%), 1fr) minmax(0, auto) auto;
+    gap: .55rem;
+  }
+  .rack-effect-heading h2 { font-size: 1rem; }
+  .rack-parameters > * { font-size: .85rem; }
+  .rack-icon { width: 44px; height: 44px; }
+
+  .effect-unit:has(.rack-parameters > :nth-child(3)) { grid-template-columns: minmax(0, 1fr) auto; }
+  .effect-unit:has(.rack-parameters > :nth-child(3)) .rack-effect-actions { grid-area: 1 / 2; }
+  .effect-unit:has(.rack-parameters > :nth-child(3)) .rack-parameters { grid-column: 1 / -1; }
+
+  .rack-patch { gap: 1.5rem; padding: .75rem; }
+  .rack-io-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem .45rem; }
+  .rack-io-row select { width: 100%; min-width: 0; min-height: 36px; }
+  .rack-effect-row { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+  .rack-effect-row strong { grid-column: 1 / -1; }
+  .rack-effect-port { text-align: center; overflow-wrap: anywhere; }
+  .rack-jack.patch-jack { width: 40px; height: 40px; }
 }

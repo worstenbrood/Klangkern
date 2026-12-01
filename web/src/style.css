@@ -92,3 +92,35 @@ footer { margin-top: 14px; }
 .effect-unit h2 { margin: 0 0 4px; color: #e9a365; font-size: .9rem; }
 .effect-unit header span { color: #b9bdc5; font-size: .75rem; }
 .effect-bypass { min-width: 62px; }
+
+@media (max-width: 640px) {
+  .mixer-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(72px, 22vw, 110px);
+    align-items: center;
+    gap: 6px 12px;
+    margin-bottom: 14px;
+  }
+  .mixer-heading { display: contents; }
+  .mixer-header h1 { grid-column: 1 / -1; }
+  .mixer-header p { margin: 0; line-height: 1.4; }
+  .mixer-header .cpu-load { width: 100%; padding-top: 0; }
+  .audio-status { display: block; white-space: normal; }
+  .mixer-tab { flex: 1; padding-inline: 8px; font-size: .85rem; }
+  .mixer-button { min-height: 44px; }
+  .patch-toggle { min-width: 44px; }
+
+  .mixer-bank {
+    grid-template-columns: repeat(var(--bank-channels), minmax(104px, 1fr));
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+  }
+  .mixer-bank .channel { scroll-snap-align: start; }
+  .channel-buttons .mixer-button { padding-inline: 0; }
+  .fader input { width: 38px; }
+
+  .audio-settings { padding: 14px; overflow-wrap: anywhere; }
+  .audio-settings form { grid-template-columns: minmax(0, 1fr); }
+  .audio-settings select { min-height: 44px; font-size: 16px; }
+  .settings-actions button { min-width: 68px; font-size: .85rem; }
+}

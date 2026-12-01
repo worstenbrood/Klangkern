@@ -1,5 +1,5 @@
 .patch-help { color: #b9bdc5; font-size: .8rem; margin: 0 0 10px; }
-.patch-scroll { overflow-x: auto; }
+.patch-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
 .patch-panel {
   position: relative;
   min-width: 610px;

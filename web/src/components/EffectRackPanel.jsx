@@ -101,7 +101,7 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
       </div>
       {populated.map(({ slot, index, plugin }) => (
         <article className="effect-unit" key={`${index}:${slot.kind}`}>
-          <div>
+          <div className="rack-effect-heading">
             <h2>{plugin?.name ?? 'Unknown effect'} {index + 1}</h2>
             {plugin?.format !== 'internal' && vst3UnavailableSlots.includes(index + 1)
               && <small>Plugin unavailable · wet signal muted</small>}
@@ -116,12 +116,14 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
                 })} />
             ))}
           </div>
-          {plugin?.format === 'internal' &&
-            <RackIconButton label={`Bypass effect ${index + 1}`} disabled={busy} aria-pressed={slot.bypass}
-              path="M3 12h3l4 4h3m-7-4 4-4h11m-4-4 4 4-4 4m0 4h4"
-              onClick={() => setSlot(index, { ...slot, bypass: !slot.bypass })} />}
-          <RackIconButton label={`Remove effect ${index + 1}`} disabled={busy}
-            path="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6" onClick={() => remove(index)} />
+          <div className="rack-effect-actions">
+            {plugin?.format === 'internal' &&
+              <RackIconButton label={`Bypass effect ${index + 1}`} disabled={busy} aria-pressed={slot.bypass}
+                path="M3 12h3l4 4h3m-7-4 4-4h11m-4-4 4 4-4 4m0 4h4"
+                onClick={() => setSlot(index, { ...slot, bypass: !slot.bypass })} />}
+            <RackIconButton label={`Remove effect ${index + 1}`} disabled={busy}
+              path="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6" onClick={() => remove(index)} />
+          </div>
         </article>
       ))}
     </section>

@@ -100,3 +100,8 @@
   background: linear-gradient(to right, #61ac83 0 84%, #d6b04a 84% 96%, #e17765 96%);
   clip-path: inset(0 calc(100% - var(--level)) 0 0);
 }
+
+@media (max-width: 640px) {
+  .rack-parameters .knob, .mixer-bank .channel > .gain-control .knob { width: 44px; height: 44px; }
+  .rack-parameters .knob::after, .mixer-bank .channel > .gain-control .knob::after { transform-origin: 1px 17px; }
+}

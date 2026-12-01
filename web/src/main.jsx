@@ -196,7 +196,7 @@ function App() {
   return (
     <main>
       <header className="mixer-header">
-        <div>
+        <div className="mixer-heading">
           <h1>KLANGKERN<span> / ENGINE 0.1</span></h1>
           <p>
             {channels ? `${inputs.length} IN × ${outputs.length} OUT` : 'AUDIO'} · REALTIME DSP{' '}

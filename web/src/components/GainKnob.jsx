@@ -11,6 +11,7 @@ export function RotaryKnob({
   min, max, step, reset, formatValue, resetHint, dragSensitivity, onCommit,
 }) {
   const drag = useRef(null);
+  const knob = useRef(null);
   const range = useRef(null);
   const pointerType = useRef('');
   const pendingTap = useRef(null);
@@ -19,6 +20,22 @@ export function RotaryKnob({
   const displayValue = formatValue(value);
 
   useEffect(() => () => clearTimeout(pendingTap.current), []);
+
+  useEffect(() => {
+    const element = knob.current;
+    function adjustWithWheel(event) {
+      if (disabled || editorOpen || drag.current || document.activeElement !== range.current
+          || event.ctrlKey || event.metaKey || !event.deltaY || !event.cancelable) return;
+      event.preventDefault();
+      const next = steppedValue(value - Math.sign(event.deltaY) * step, min, max, step);
+      if (next === value) return;
+      onChange(next);
+      onCommit?.(next);
+    }
+
+    element.addEventListener('wheel', adjustWithWheel, { passive: false });
+    return () => element.removeEventListener('wheel', adjustWithWheel);
+  }, [disabled, editorOpen, value, min, max, step, onChange, onCommit]);
 
   function startDrag(event) {
     if (!dragSensitivity || disabled || !event.isPrimary || event.button !== 0) return;
@@ -80,7 +97,8 @@ export function RotaryKnob({
   return (
     <div className="gain-control">
       <span>{label}</span>
-      <span className="knob" style={{ '--angle': `${angle}deg` }} title={resetHint}
+      <span ref={knob} className="knob" style={{ '--angle': `${angle}deg` }}
+        title={[resetHint, 'Click to select, then scroll to adjust.'].filter(Boolean).join(' ')}
         onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag}
         onPointerCancel={endDrag} onLostPointerCapture={endDrag}
         onDoubleClick={() => {

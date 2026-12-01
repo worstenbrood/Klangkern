@@ -35,11 +35,11 @@
 .rack-effect-heading .effect-enabled { margin-inline-start: -8px; }
 .rack-effect-actions { display: flex; align-items: center; gap: .45rem; }
 .rack-reorder-buttons { display: none; gap: .45rem; }
-.effect-unit[data-drag-ready="true"] { user-select: none; }
+[data-effect-slot][data-drag-ready="true"] { user-select: none; }
 @media (any-pointer: fine) {
-  .effect-unit[data-drag-ready="true"] { cursor: grab; }
+  [data-effect-slot][data-drag-ready="true"] { cursor: grab; }
 }
-.effect-unit[data-drop-target="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
+[data-effect-slot][data-drop-target="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
 .rack-parameters { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: .75rem; }
 .rack-parameters > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .rack-add select {
@@ -140,4 +140,7 @@
 }
 @media (pointer: coarse) {
   .rack-reorder-buttons { display: flex; }
+  .rack-effect-row[data-reorderable="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rack-effect-row[data-reorderable="true"] strong { grid-area: 1 / 1; }
+  .rack-effect-row[data-reorderable="true"] .rack-effect-actions { grid-area: 1 / 2; justify-self: end; }
 }

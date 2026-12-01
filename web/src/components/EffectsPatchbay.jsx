@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RackCables, RackJack } from './RackPatchCables.jsx';
 import { effectColor, inputColor } from './patchbayColors.js';
+import { useEffectReorder } from './EffectReorder.jsx';
 import { RackIconButton } from './RackIconButton.jsx';
 import { disconnectedRoute, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit } from './rackSlots.js';
 import './patchbay.css';
@@ -18,6 +19,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
     ...effect,
     color: effectColor(effect.index, effect.slot),
   }));
+  const { groupProps, controls } = useEffectReorder(rack, populated, save, busy);
   const sourceColors = new Map([
     ...inputs.map(({ id }) => [id, inputColor(id)]),
     ...populated.flatMap(({ color, outputPorts }) => outputPorts.map(({ source }) => [source, color])),
@@ -91,7 +93,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
 
   return (
     <section aria-label="Effects patchbay">
-      <div className="rack-patch" ref={panel} onKeyDown={event => {
+      <div className="rack-patch" ref={panel} {...groupProps} onKeyDown={event => {
         if (event.key === 'Escape') { setSelected(null); setSelectedCable(null); }
       }}>
         <RackCables panel={panel} links={links} selected={selectedCable} busy={busy}
@@ -99,9 +101,10 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
         <div className="rack-patch-row rack-io-row" data-patch-bank>
           {inputs.map(({ id }) => <div key={id}><span>IN {id}</span>{selectJack(id, `Input ${id} source jack`)}</div>)}
         </div>
-        {populated.map(({ slot, index, plugin, inputPorts, outputPorts, color }) => {
+        {populated.map(({ slot, index, plugin, inputPorts, outputPorts, color }, position) => {
+          const { rowProps, buttons } = controls(position);
           const controlCount = (plugin?.parameters.length ?? 0) + Number(slot.wet != null);
-          return <div className="rack-patch-row rack-effect-row" data-patch-bank data-effect-enabled={!slot.bypass}
+          return <div className="rack-patch-row rack-effect-row" data-patch-bank data-effect-enabled={!slot.bypass} {...rowProps}
             style={{ '--rack-effect-color': color }} data-stacked-controls={controlCount >= 3 ? '' : undefined} key={index}>
             <strong>{plugin?.name ?? 'Unknown effect'} {index + 1}</strong>
             <div className="rack-effect-ports">
@@ -121,12 +124,15 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
                 </div>
               ))}
             </div>
-            <RackIconButton label={`Unplug all input cables from effect ${index + 1}`}
-              disabled={busy || !inputPorts.some(input => input.sources)}
-              path="M7 3v4m4-4v4M5 7h8v2a4 4 0 0 1-8 0zm4 6v8m6-4 5 5m0-5-5 5"
-              onClick={() => setSlot(index, {
-                ...slot, sources: 0, rightSources: inputPorts.length === 2 ? 0 : slot.rightSources,
-              })} />
+            <div className="rack-effect-actions">
+              {buttons}
+              <RackIconButton label={`Unplug all input cables from effect ${index + 1}`}
+                disabled={busy || !inputPorts.some(input => input.sources)}
+                path="M7 3v4m4-4v4M5 7h8v2a4 4 0 0 1-8 0zm4 6v8m6-4 5 5m0-5-5 5"
+                onClick={() => setSlot(index, {
+                  ...slot, sources: 0, rightSources: inputPorts.length === 2 ? 0 : slot.rightSources,
+                })} />
+            </div>
           </div>;
         })}
         <div className="rack-patch-row rack-io-row" data-patch-bank>

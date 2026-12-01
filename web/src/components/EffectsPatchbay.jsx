@@ -99,7 +99,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
       }}>
         <RackCables panel={panel} links={links} selected={selectedCable} busy={busy}
           select={cable => { setSelected(null); setSelectedCable(cable); }} />
-        <div className="rack-patch-row rack-io-row" data-stereo={stereoMixer || undefined} data-patch-bank>
+        <div className="rack-patch-row rack-io-row rack-input-row" data-stereo={stereoMixer || undefined} data-patch-bank>
           {groupMixerChannels(inputs, stereoMixer).map(group => (
             <div className="rack-io-group" key={group[0].id}>
               {group.map(({ id }) => <div key={id}><span>IN {id}</span>{selectJack(id, `Input ${id} source jack`)}</div>)}

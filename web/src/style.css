@@ -109,7 +109,11 @@ footer { margin-top: 14px; }
 .mixer-toolbar + .mixer-section { margin-top: 8px; }
 .patch-toggle { flex: none; padding-inline: 10px; }
 .patch-toggle svg { display: block; }
-.mixer-tabs { display: flex; gap: 5px; margin-bottom: 10px; border-bottom: 1px solid #363a41; }
+.mixer-tab-bar { display: flex; gap: 12px; margin-bottom: 10px; padding-bottom: 1px; }
+.mixer-tabs { position: relative; display: flex; flex: 1; gap: 5px; min-width: 0; }
+.mixer-tabs::after { content: ''; position: absolute; inset: 100% 0 auto; border-bottom: 1px solid #363a41; }
+.mixer-button.tab-preset-save { display: grid; place-items: center; flex: none; width: 32px; padding: 0; }
+.tab-preset-save.preset-primary:enabled { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 .mixer-tab { padding-inline: 14px; border-radius: 3px 3px 0 0; }
 .mixer-tab[aria-selected="true"], .patch-toggle[data-active="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 .audio-settings {
@@ -146,6 +150,7 @@ footer { margin-top: 14px; }
   .mixer-header h1 { grid-column: 1 / -1; }
   .mixer-description { margin: 0; }
   .mixer-header .cpu-load { width: 100%; padding-top: 0; }
+  .mixer-button.tab-preset-save { width: 44px; }
   .mixer-tab {
     flex: 1;
     min-width: 0;

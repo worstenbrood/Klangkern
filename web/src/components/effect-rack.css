@@ -28,11 +28,18 @@
 .rack-add { display: flex; align-items: center; gap: .65rem; margin-bottom: .4rem; }
 .rack-add select { min-width: 0; }
 .effect-unit:has(.rack-parameters) { grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; }
-.effect-unit[data-effect-enabled="false"] { filter: grayscale(1); opacity: .75; }
+.effect-unit[data-effect-enabled="false"],
+.rack-effect-row[data-effect-enabled="false"] { filter: grayscale(1); opacity: .75; }
 .rack-effect-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .45rem; overflow-wrap: anywhere; }
 .rack-effect-heading h2 { color: var(--rack-effect-color, #e9a365); }
 .rack-effect-heading .effect-enabled { margin-inline-start: -8px; }
 .rack-effect-actions { display: flex; align-items: center; gap: .45rem; }
+.rack-reorder-buttons { display: none; gap: .45rem; }
+.effect-unit[data-drag-ready="true"] { user-select: none; }
+@media (any-pointer: fine) {
+  .effect-unit[data-drag-ready="true"] { cursor: grab; }
+}
+.effect-unit[data-drop-target="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
 .rack-parameters { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: .75rem; }
 .rack-parameters > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .rack-add select {
@@ -114,9 +121,11 @@
   .effect-unit:has(.rack-parameters > :nth-child(3)), .rack-effect-row[data-stacked-controls] {
     min-block-size: calc(var(--effect-row-height) + var(--knob-touch-size) + .55rem);
   }
-  .effect-unit:has(.rack-parameters > :nth-child(3)) { grid-template-columns: minmax(0, 1fr) auto; }
-  .effect-unit:has(.rack-parameters > :nth-child(3)) .rack-effect-actions { grid-area: 1 / 2; }
-  .effect-unit:has(.rack-parameters > :nth-child(3)) .rack-parameters { grid-column: 1 / -1; }
+  .effect-unit:is([data-reorderable="true"], :has(.rack-parameters > :nth-child(3))) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .effect-unit:is([data-reorderable="true"], :has(.rack-parameters > :nth-child(3))) .rack-effect-actions { grid-area: 1 / 2; }
+  .effect-unit:is([data-reorderable="true"], :has(.rack-parameters > :nth-child(3))) .rack-parameters { grid-column: 1 / -1; }
 
   .rack-patch { gap: 1.5rem; padding: .75rem; }
   .rack-io-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem .45rem; }
@@ -124,4 +133,11 @@
   .rack-effect-row strong { grid-column: 1 / -1; }
   .rack-effect-port { text-align: center; overflow-wrap: anywhere; }
   .rack-jack.patch-jack { width: 40px; height: 40px; }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .rack-effect-actions .rack-icon { width: 44px; height: 44px; }
+}
+@media (pointer: coarse) {
+  .rack-reorder-buttons { display: flex; }
 }

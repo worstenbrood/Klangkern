@@ -3,6 +3,7 @@
 #include "../dsp/internal_plugins.hpp"
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <istream>
 #include <string>
 
@@ -19,6 +20,8 @@ constexpr unsigned source_bit(unsigned source) noexcept {
 constexpr unsigned left_source(unsigned slot) noexcept { return count + slot + 1; }
 constexpr unsigned right_source(unsigned slot) noexcept { return disconnected + slot + 1; }
 constexpr unsigned empty = 0;
+constexpr unsigned hue_count = 360;
+constexpr unsigned unset_hue = hue_count;
 constexpr float fully_wet = 1.f;
 using EffectSamples = std::array<float, 2>;
 
@@ -28,6 +31,8 @@ struct Slot {
     float wet{fully_wet};
     // Older racks fed the same mix to both inputs of a stereo plugin.
     unsigned right_sources{mirrored_input};
+    // Control-plane metadata. The audio exchange does not copy it.
+    unsigned color_hue{unset_hue};
 
     unsigned right_input() const noexcept { return right_sources == mirrored_input ? sources : right_sources; }
     unsigned input_sources() const noexcept { return sources | right_input(); }
@@ -42,6 +47,18 @@ struct Plan {
 struct Rack {
     std::array<Slot, count> slots{};
     std::array<unsigned, count> routes{};
+
+    void assign_missing_colors() noexcept {
+        constexpr std::array<int, count> effect_hues{263, 53, 192, 328, 112, 19, 220, 157};
+        constexpr int variation = 6;
+        constexpr std::uint32_t seed_multiplier = 0x9e3779b1;
+        for (unsigned i = 0; i < count; ++i) {
+            auto& slot = slots[i];
+            if (slot.kind == empty || slot.color_hue != unset_hue) continue;
+            const std::uint32_t seed = (slot.kind ^ (i + 1)) * seed_multiplier;
+            slot.color_hue = effect_hues[i] + static_cast<int>(seed % (2 * variation + 1)) - variation;
+        }
+    }
 
     bool valid_source(unsigned source) const noexcept {
         if (source <= count) return source != 0;
@@ -97,6 +114,15 @@ struct Rack {
                 if (right >= 0) slot.right_sources = static_cast<unsigned>(right);
             }
         }
+        stream >> std::ws;
+        if (!stream.eof()) {
+            for (auto& slot : slots) {
+                int hue;
+                if (!(stream >> hue) || hue < -1 || hue >= static_cast<int>(hue_count)) return false;
+                if (hue >= 0) slot.color_hue = static_cast<unsigned>(hue);
+            }
+        }
+        assign_missing_colors();
         std::string extra;
         return !(stream >> extra) && valid();
     }
@@ -104,6 +130,7 @@ struct Rack {
     bool valid() const noexcept {
         for (const auto& slot : slots) {
             if (slot.parameter_count > internal_plugins::max_parameters || slot.bypass > 1
+                || (slot.color_hue != unset_hue && (slot.kind == empty || slot.color_hue >= hue_count))
                 || !std::isfinite(slot.wet) || slot.wet < 0.f || slot.wet > fully_wet
                 || (slot.sources & ~source_mask) || (slot.kind == empty && slot.sources != 0))
                 return false;

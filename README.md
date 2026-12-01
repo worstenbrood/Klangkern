@@ -12,6 +12,8 @@ In **Effects**, add up to eight mono Saturation or Trim instances and set their 
 
 The launcher saves the rack, parameters and cables per audio device under `patchbays.<device>.effectRack` in `audio-config.json`. Saved racks start with outputs muted. Multiple VST3 effects can share the rack and be patched in series.
 
+Drag an effect row to reorder the rack. On touchscreens, use the up and down buttons. Mute affected outputs first. The effect's cables and color move with it, so signal order still follows the patchbay connections.
+
 Stereo VST3 buses have independently patchable **L** and **R** jacks. Mono buses keep one jack. Multiple cables into the same input jack are summed. Existing stereo input cables are restored on both jacks to preserve their mix. Existing stereo output cables stay on **L**.
 When updating an existing installation, rebuild and deploy the engine and VST3 probe together because worker blocks now carry both input and output channels.
 
@@ -123,7 +125,7 @@ To delete a saved preset, open it from the list, choose **Remove**, and confirm 
 
 - **Audio settings** stores the selected card, sample rate, PCM bit depth and buffer size.
 - **Mixer** stores input gain, output faders, EQ, mute, solo, and the mixer and physical jack routes for that card.
-- **Effects** stores the rack, parameter values, rack cables and mixer-output effects.
+- **Effects** stores the rack, parameter values, individual effect colors, rack cables and mixer-output effects. Older presets get default colors when loaded.
 
 Loading routes or effects can briefly mute outputs. Loading Mixer restores the preset's mute and solo states. A format change on the same card preserves live Mixer and Effects settings unless their preset sections are selected. The launcher applies a different card's saved routing and safe startup defaults. A mixer preset requires its original card and compatible jacks.
 

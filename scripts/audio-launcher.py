@@ -29,6 +29,7 @@ RACK_DISCONNECTED = CHANNEL_CAPACITY * 2 + 1
 RACK_LAST_SOURCE = RACK_DISCONNECTED + CHANNEL_CAPACITY
 RACK_SOURCE_MASK = ((1 << RACK_LAST_SOURCE) - 1) & ~(1 << (RACK_DISCONNECTED - 1))
 FULLY_WET = 1.0
+RACK_HUE_COUNT = 360
 MAX_FLOAT32 = 3.4028234663852886e38
 SETTINGS = Path.home() / ".klangkern"
 
@@ -72,7 +73,7 @@ def effect_rack_settings(rack):
     if (not isinstance(slots, list) or not isinstance(routes, list)
             or len(slots) != CHANNEL_CAPACITY or len(routes) != CHANNEL_CAPACITY):
         return ""
-    values, wet_values, right_sources = [], [], []
+    values, wet_values, right_sources, color_hues = [], [], [], []
     for slot in slots:
         if not isinstance(slot, dict):
             return ""
@@ -94,9 +95,11 @@ def effect_rack_settings(rack):
                 or any(type(value) not in (int, float) or not -MAX_FLOAT32 <= value <= MAX_FLOAT32 for value in parameters)):
             return ""
         values.extend((kind, sources, int(bypass), len(parameters), *parameters))
+        hue = slot.get("colorHue")
+        color_hues.append(hue if kind and type(hue) is int and 0 <= hue < RACK_HUE_COUNT else -1)
     if any(type(route) is not int or not 0 <= route <= RACK_LAST_SOURCE for route in routes):
         return ""
-    return " ".join(map(str, values + routes + wet_values + right_sources))
+    return " ".join(map(str, values + routes + wet_values + right_sources + color_hues))
 
 
 def port_profile(device):

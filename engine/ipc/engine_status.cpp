@@ -27,6 +27,8 @@ void Engine::write_rack(wire::Rack& message) const
         if (slot.right_sources != effect_rack::mirrored_input) entry->set_right_sources(slot.right_sources);
         entry->set_bypass(slot.bypass);
         entry->set_wet(slot.wet);
+        if (slot.color_hue != effect_rack::unset_hue)
+            entry->set_color_hue(slot.color_hue);
         entry->mutable_parameters()->Add(slot.parameters.begin(), slot.parameters.begin() + slot.parameter_count);
     }
     message.mutable_routes()->Add(rack.routes.begin(), rack.routes.end());

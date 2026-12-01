@@ -14,6 +14,13 @@ void test_effect_rack()
     Rack rack;
     assert(rack.read(settings));
     assert(rack.slots[0].wet == fully_wet);
+    assert(rack.slots[0].color_hue == 257 && rack.slots[2].color_hue == unset_hue);
+    std::istringstream colored_settings("1 5 0 1 3 2 256 0 1 .5" + unused + routes
+        + " 1 1 1 1 1 1 1 1 -1 -1 -1 -1 -1 -1 -1 -1 0 300 -1 -1 -1 -1 -1 -1");
+    Rack colored_rack;
+    assert(colored_rack.read(colored_settings));
+    assert(colored_rack.slots[0].color_hue == 0 && colored_rack.slots[1].color_hue == 300);
+    assert(rack.same_path(colored_rack, 0));
     std::istringstream mixed_settings("1 5 0 1 3 2 256 0 1 .5" + unused + routes + " 0 .25 1 1 1 1 1 1");
     Rack mixed_rack;
     assert(mixed_rack.read(mixed_settings));
@@ -49,6 +56,7 @@ void test_effect_rack()
     unsigned version = 0;
     const unsigned published = exchange.publish(next);
     exchange.read(rack, version);
+    assert(rack.slots[0].color_hue == unset_hue);
     assert(version == published && rack.same_path(next, 0) && rack.slots[0].bypass && rack.slots[0].wet == .25f);
 
     std::istringstream cycle("1 517 0 1 3 2 256 0 1 .5" + unused + routes);

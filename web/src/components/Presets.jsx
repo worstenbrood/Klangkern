@@ -30,7 +30,7 @@ function SectionChoices({ legend, values, available = allSections, change, disab
   );
 }
 
-function PresetDialog({ preset, close, complete, removed }) {
+export function PresetDialog({ preset, close, complete, removed }) {
   const saving = !preset;
   const dialog = useRef(null);
   const removeTrigger = useRef(null);
@@ -144,7 +144,7 @@ function PresetDialog({ preset, close, complete, removed }) {
   );
 }
 
-export function Presets({ revision }) {
+export function Presets({ revision, savedPreset }) {
   const [presets, setPresets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [readError, setReadError] = useState('');
@@ -162,11 +162,10 @@ export function Presets({ revision }) {
       .catch(error => { if (!lifetime.signal.aborted) setReadError(error.message); })
       .finally(() => { if (!lifetime.signal.aborted) setLoading(false); });
     return () => lifetime.abort();
-  }, [revision]);
+  }, [revision, savedPreset]);
 
   function complete(preset) {
-    if (dialog.saving) setPresets(current => [preset, ...current.filter(item => item.id !== preset.id)]);
-    setFeedback(dialog.saving ? `Saved ${preset.name}.` : `Loaded ${preset.name}.`);
+    setFeedback(`Loaded ${preset.name}.`);
   }
 
   function removed(preset) {
@@ -176,10 +175,6 @@ export function Presets({ revision }) {
 
   return (
     <section className="preset-panel" aria-label="Presets">
-      <div className="preset-actions">
-        <button type="button" className="mixer-button preset-primary" aria-haspopup="dialog"
-          onClick={() => setDialog({ saving: true })}>Save preset</button>
-      </div>
       {feedback && <p className="preset-feedback" role="status">{feedback}</p>}
       <PresetList presets={presets} loading={loading} readError={readError}
         select={preset => setDialog({ preset })} />

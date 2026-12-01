@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CpuLoad } from './components/CpuLoad.jsx';
 import { PatchToggle } from './components/PatchToggle.jsx';
+import { RackIconButton } from './components/RackIconButton.jsx';
 import { tabs, useNavigation } from './navigation.js';
 import './style.css';
 
@@ -11,6 +12,7 @@ const connectionLabels = {
   offline: 'Engine offline',
   reconnecting: 'Reconnecting',
 };
+const PresetDialog = React.lazy(() => import('./components/Presets.jsx').then(module => ({ default: module.PresetDialog })));
 
 function audioStatus({ sampleRate, bufferSize, captureBits, playbackBits, xruns }) {
   const bits = captureBits && playbackBits && captureBits !== playbackBits
@@ -42,6 +44,8 @@ function App() {
   const [pending, setPending] = useState({});
   const [rackBusy, setRackBusy] = useState(false);
   const [patchToolbar, setPatchToolbar] = useState(null);
+  const [savePresetOpen, setSavePresetOpen] = useState(false);
+  const [savedPreset, setSavedPreset] = useState(null);
   const [effectType, setEffectType] = useState('internal');
   const requests = React.useRef({});
 
@@ -199,13 +203,24 @@ function App() {
         </div>
         <CpuLoad percent={data?.cpuLoadPercent} />
       </header>
+      {savePresetOpen && <ViewLoadBoundary>
+        <Suspense fallback={<p className="view-loading" role="status">Loading preset editor…</p>}>
+          <PresetDialog close={() => setSavePresetOpen(false)} complete={setSavedPreset} />
+        </Suspense>
+      </ViewLoadBoundary>}
+      {savedPreset && <p className="preset-feedback" role="status">Saved {savedPreset.name}.</p>}
       {error && <p className="mixer-error" role="alert">{error}</p>}
-      <div className="mixer-tabs" role="tablist" aria-label="Klangkern views" onKeyDown={navigateTabs}>
-        {tabs.map(item => (
-          <a key={item.path} href={item.path} id={`tab-${item.label}`} className="mixer-button mixer-link mixer-tab" role="tab"
-            aria-selected={tab === item} aria-controls={`panel-${item.label}`} tabIndex={tab === item || (!tab && item === tabs[0]) ? 0 : -1}
-            onClick={event => followLink(event, item.path)}>{item.label}</a>
-        ))}
+      <div className="mixer-tab-bar">
+        <div className="mixer-tabs" role="tablist" aria-label="Klangkern views" onKeyDown={navigateTabs}>
+          {tabs.map(item => (
+            <a key={item.path} href={item.path} id={`tab-${item.label}`} className="mixer-button mixer-link mixer-tab" role="tab"
+              aria-selected={tab === item} aria-controls={`panel-${item.label}`} tabIndex={tab === item || (!tab && item === tabs[0]) ? 0 : -1}
+              onClick={event => followLink(event, item.path)}>{item.label}</a>
+          ))}
+        </div>
+        <RackIconButton className="mixer-button preset-primary tab-preset-save" label="Save preset" aria-haspopup="dialog"
+          path="M4 3h13l4 4v14H3V3h1zm3 0v6h10V3M7 21v-8h10v8M14 5v2"
+          onClick={() => { setSavedPreset(null); setSavePresetOpen(true); }} />
       </div>
       {tabs.map(item => (
         <div key={item.path} id={`panel-${item.label}`} role="tabpanel"
@@ -225,7 +240,7 @@ function App() {
                 <View data={data} inputs={inputs} outputs={outputs} change={change} rackBusy={rackBusy}
                   saveRack={saveRack} effectType={effectType} setEffectType={setEffectType}
                   revision={item.label === 'Settings' ? configuration?.audio : configuration?.presets}
-                  runtime={configuration?.runtime} patchToolbar={patchToolbar} />
+                  runtime={configuration?.runtime} patchToolbar={patchToolbar} savedPreset={savedPreset} />
               </Suspense>
             </ViewLoadBoundary>
           </>}

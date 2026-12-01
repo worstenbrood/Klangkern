@@ -40,6 +40,7 @@ message RackSlot {
   repeated float parameters = 4;
   optional float wet = 5;
   optional uint32 right_sources = 6;
+  optional uint32 color_hue = 7;
 }
 
 message Rack {

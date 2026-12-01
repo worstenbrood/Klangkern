@@ -50,6 +50,11 @@ wire::Reply Engine::update_rack(const wire::Rack& message)
         target.bypass = slot.bypass();
         target.wet = slot.has_wet() ? slot.wet() : effect_rack::fully_wet;
         target.sources = slot.sources();
+        if (slot.has_color_hue()) {
+            if (slot.color_hue() >= effect_rack::hue_count)
+                return control_result(wire::ERROR_INVALID_RACK);
+            target.color_hue = slot.color_hue();
+        }
         if (slot.has_right_sources()) {
             if (slot.right_sources() & ~effect_rack::source_mask)
                 return control_result(wire::ERROR_INVALID_RACK);
@@ -59,6 +64,7 @@ wire::Reply Engine::update_rack(const wire::Rack& message)
         std::copy(slot.parameters().begin(), slot.parameters().end(), target.parameters.begin());
         next.routes[i] = message.routes(i);
     }
+    next.assign_missing_colors();
     if (!next.valid()) return control_result(wire::ERROR_INVALID_RACK);
     if (message.revision() != rack_revision) return control_result(wire::ERROR_STALE_RACK);
     if (!assign_workers(next, rack, true)) return control_result(wire::ERROR_VST3_UNAVAILABLE);

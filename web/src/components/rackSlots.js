@@ -1,3 +1,5 @@
+import { defaultEffectHue } from './patchbayColors.js';
+
 export const sourceBit = source => 1 << (source - 1);
 export const disconnectedRoute = rack => rack.routes.length + rack.slots.length + 1;
 export const leftSource = (rack, index) => rack.routes.length + index + 1;
@@ -38,4 +40,39 @@ export function populatedSlots(rack, plugins) {
 
 export function replaceSlot(rack, index, value) {
   return { ...rack, slots: rack.slots.map((slot, i) => i === index ? value : slot) };
+}
+
+export function moveEffect(rack, from, to) {
+  const positions = rack.slots.flatMap((slot, index) => slot.kind ? [index] : []);
+  const order = [...positions];
+  const start = order.indexOf(from);
+  const end = order.indexOf(to);
+  if (start < 0 || end < 0 || start === end) return rack;
+  order.splice(start, 1);
+  order.splice(end, 0, from);
+
+  const outputRemap = new Map(positions.flatMap((position, index) => [
+    [leftSource(rack, order[index]), leftSource(rack, position)],
+    [rightSource(rack, order[index]), rightSource(rack, position)],
+  ]));
+  const remapSources = sources => {
+    let remapped = sources;
+    for (const [source] of outputRemap) remapped &= ~sourceBit(source);
+    for (const [source, target] of outputRemap) {
+      if (sources & sourceBit(source)) remapped |= sourceBit(target);
+    }
+    return remapped;
+  };
+  const slots = [...rack.slots];
+  positions.forEach((position, index) => {
+    const previous = order[index];
+    const slot = rack.slots[previous];
+    slots[position] = {
+      ...slot,
+      colorHue: slot.colorHue ?? defaultEffectHue(previous, slot.kind),
+      sources: remapSources(slot.sources),
+      rightSources: slot.rightSources == null ? slot.rightSources : remapSources(slot.rightSources),
+    };
+  });
+  return { ...rack, slots, routes: rack.routes.map(source => outputRemap.get(source) ?? source) };
 }

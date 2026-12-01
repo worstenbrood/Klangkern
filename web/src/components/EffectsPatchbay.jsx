@@ -16,7 +16,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
   const lastSource = rightSource(rack, rack.slots.length - 1);
   const populated = populatedSlots(rack, plugins).map(effect => ({
     ...effect,
-    color: effectColor(effect.index, effect.slot.kind),
+    color: effectColor(effect.index, effect.slot),
   }));
   const sourceColors = new Map([
     ...inputs.map(({ id }) => [id, inputColor(id)]),
@@ -101,7 +101,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
         </div>
         {populated.map(({ slot, index, plugin, inputPorts, outputPorts, color }) => {
           const controlCount = (plugin?.parameters.length ?? 0) + Number(slot.wet != null);
-          return <div className="rack-patch-row rack-effect-row" data-patch-bank
+          return <div className="rack-patch-row rack-effect-row" data-patch-bank data-effect-enabled={!slot.bypass}
             style={{ '--rack-effect-color': color }} data-stacked-controls={controlCount >= 3 ? '' : undefined} key={index}>
             <strong>{plugin?.name ?? 'Unknown effect'} {index + 1}</strong>
             <div className="rack-effect-ports">

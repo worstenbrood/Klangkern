@@ -112,6 +112,11 @@ mod unix {
                     slots: vec![RackSlot::default(); 8],
                     routes: vec![0; 8],
                 }),
+                effect_plugins: vec![crate::engine::wire::Plugin {
+                    kind: 1,
+                    format: "internal".into(),
+                    ..Default::default()
+                }],
                 ..Default::default()
             };
             loop {
@@ -192,6 +197,16 @@ mod unix {
         assert_eq!(code, StatusCode::OK);
         let mut rack = snapshot["effectRack"].clone();
         rack["routes"][0] = json!(17);
+        rack["slots"][0] = json!({"kind":1,"parameters":[3.0],"colorHue":0});
+        let empty_slot = rack["slots"][1].clone();
+        let mut invalid_rack = rack.clone();
+        invalid_rack["slots"][0]["colorHue"] = json!(360);
+        assert_eq!(
+            send(&router, Method::PUT, "/api/effects/rack", invalid_rack)
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
         let (code, ack) = send(&router, Method::PUT, "/api/effects/rack", rack).await;
         assert_eq!(
             (code, ack),
@@ -204,6 +219,41 @@ mod unix {
             0
         );
         assert_eq!(config["patchbays"]["USB-0"]["effectRack"]["routes"][0], 17);
+        assert_eq!(
+            config["patchbays"]["USB-0"]["effectRack"]["slots"][0]["colorHue"],
+            0
+        );
+
+        let (code, preset) = send(
+            &router,
+            Method::POST,
+            "/api/presets",
+            json!({"name":"Effects","effects":true}),
+        )
+        .await;
+        assert_eq!(code, StatusCode::CREATED);
+        let load = format!("/api/presets/{}/load", preset["id"].as_str().unwrap());
+        let (_, status) = send(&router, Method::GET, "/api/status", Value::Null).await;
+        let mut rack = status["effectRack"].clone();
+        rack["slots"][1] = rack["slots"][0].clone();
+        rack["slots"][0] = empty_slot;
+        assert_eq!(
+            send(&router, Method::PUT, "/api/effects/rack", rack)
+                .await
+                .0,
+            StatusCode::OK
+        );
+        let (_, status) = send(&router, Method::GET, "/api/status", Value::Null).await;
+        assert_eq!(status["effectRack"]["slots"][1]["colorHue"], 0);
+        assert_eq!(
+            send(&router, Method::POST, &load, json!({"effects":true}))
+                .await
+                .0,
+            StatusCode::OK
+        );
+        let (_, status) = send(&router, Method::GET, "/api/status", Value::Null).await;
+        assert_eq!(status["effectRack"]["slots"][0]["colorHue"], 0);
+        assert!(status["effectRack"]["slots"][1]["colorHue"].is_null());
 
         let (code, preset) = send(
             &router,

@@ -16,6 +16,7 @@ const LAST_SOURCE: u32 = DISCONNECT_BIT + 1 + RACK_SLOTS;
 const SOURCE_MASK: u32 = ((1 << LAST_SOURCE) - 1) & !(1 << DISCONNECT_BIT);
 const WET_RANGE: std::ops::RangeInclusive<f32> = 0.0..=1.0;
 const MAX_PARAMETERS: usize = 32;
+const HUE_COUNT: u32 = 360;
 
 pub fn valid_rack(rack: &Rack) -> bool {
     rack.slots.len() == RACK_SLOTS as usize
@@ -28,6 +29,9 @@ pub fn valid_rack(rack: &Rack) -> bool {
                     .right_sources
                     .is_none_or(|sources| sources & !SOURCE_MASK == 0)
                 && slot.wet.is_none_or(|wet| WET_RANGE.contains(&wet))
+                && slot
+                    .color_hue
+                    .is_none_or(|hue| slot.kind != 0 && hue < HUE_COUNT)
                 && slot.parameters.len() <= MAX_PARAMETERS
                 && slot.parameters.iter().all(|level| level.is_finite())
         })
@@ -54,6 +58,7 @@ pub async fn rack(
                 parameters: slot.parameters,
                 wet: slot.wet,
                 right_sources: slot.right_sources,
+                color_hue: slot.color_hue,
             })
             .collect(),
     };

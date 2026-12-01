@@ -1,5 +1,4 @@
-.preset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.preset-actions .mixer-button, .preset-dialog-actions .mixer-button {
+.preset-dialog-actions .mixer-button {
   min-height: 44px;
   padding-inline: 16px;
   font-size: .85rem;
@@ -48,7 +47,6 @@
 .preset-feedback { margin-block-start: 12px; }
 
 @media (max-width: 640px) {
-  .preset-actions .mixer-button { flex: 1; }
   .preset-dialog input[type="text"], .preset-search { font-size: 16px; }
   .preset-sections label { min-height: 44px; }
 }

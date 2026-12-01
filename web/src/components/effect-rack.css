@@ -26,7 +26,6 @@
 }
 
 .rack-add { display: flex; align-items: center; gap: .65rem; margin-bottom: .4rem; }
-.rack-add select { min-width: 0; }
 .effect-unit:has(.rack-parameters) { grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; }
 .effect-unit[data-effect-enabled="false"],
 .rack-effect-row[data-effect-enabled="false"] { filter: grayscale(1); opacity: .75; }
@@ -42,13 +41,6 @@
 [data-effect-slot][data-drop-target="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
 .rack-parameters { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: .75rem; }
 .rack-parameters > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
-.rack-add select {
-  color: inherit;
-  background: #17191d;
-  border: 1px solid #59535b;
-  border-radius: 4px;
-  padding: .3rem;
-}
 .rack-patch { position: relative; display: grid; gap: 2rem; padding: 1rem; background: #191b1f; border-radius: 4px; }
 .rack-patch-row { position: relative; }
 .rack-io-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); gap: .55rem; }

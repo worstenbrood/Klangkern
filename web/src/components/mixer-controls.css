@@ -108,15 +108,15 @@
   background: #0b0c0e;
 }
 .level-meter meter { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-.level-meter::before, .level-meter::after {
+.meter-column .level-meter::before, .meter-column .level-meter::after {
   content: '';
   position: absolute;
   inset: 2px 1px;
   mask-image: repeating-linear-gradient(to top, #000 0 76%, transparent 76% 100%);
   mask-size: 100% calc(100% / 15);
 }
-.level-meter::before { background: #363d39; }
-.level-meter::after {
+.meter-column .level-meter::before { background: #363d39; }
+.meter-column .level-meter::after {
   background: linear-gradient(to top, #61ac83 0 73.33%, #d6b04a 73.33% 93.33%, #e17765 93.33%);
   clip-path: inset(calc(100% - var(--level)) 0 0);
 }
@@ -130,15 +130,20 @@
   white-space: nowrap;
 }
 .meter-row .level-meter { width: 100%; height: 10px; }
-.meter-row .level-meter::before, .meter-row .level-meter::after {
+.meter-segments {
+  position: absolute;
   inset: 2px;
-  mask-image: repeating-linear-gradient(to right, #000 0 76%, transparent 76% 100%);
-  mask-size: calc(100% / 15) 100%;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1px;
 }
-.meter-row .level-meter::after {
-  background: linear-gradient(to right, #61ac83 0 84%, #d6b04a 84% 96%, #e17765 96%);
-  clip-path: inset(0 calc(100% - var(--level)) 0 0);
+.meter-segments > span {
+  --segment-color: #61ac83;
+  background: linear-gradient(to right, var(--segment-color) var(--segment-fill), #363d39 var(--segment-fill));
 }
+.meter-segments > [data-state="warning"] { --segment-color: #d6b04a; }
+.meter-segments > [data-state="critical"] { --segment-color: #e17765; }
 
 @media (max-width: 640px) {
   .rack-parameters .knob, .mixer-bank .knob { --knob-size: var(--knob-touch-size); }

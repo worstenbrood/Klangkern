@@ -5,6 +5,7 @@
 #include "../routing/hardware_port_settings.hpp"
 #include "../vst3/host/rack_bridge.hpp"
 #include "engine_config.hpp"
+#include "patch_fade.hpp"
 #include "control.pb.h"
 
 #include <jack/jack.h>
@@ -41,6 +42,7 @@ private:
 
     bool assign_workers(effect_rack::Rack& next, const effect_rack::Rack& current, bool require_ready) noexcept;
     bool output_is_settled_muted(unsigned channel);
+    bool begin_patch_fade(unsigned outputs);
     bool uses_input(unsigned output, unsigned input);
     wire::Error update_channel(const wire::ChannelUpdate& command, jack_client_t* client);
     wire::Reply update_rack(const wire::Rack& message);
@@ -69,12 +71,13 @@ private:
     };
     std::vector<VstWorker> vst_workers;
     std::array<std::atomic<unsigned>, channel_count> topology_versions{};
+    PatchFade<channel_count> patch_fade;
 
     // Only the audio callback uses these values to carry the ramp between blocks.
     std::array<float, channel_count> levels{};
     std::array<unsigned, channel_count> previous_sources{};
     std::array<ThreeBandEqualizer, channel_count> equalizers{};
-    effect_rack::Rack audio_rack;
+    effect_rack::Rack audio_rack, next_rack;
     std::array<effect_rack::Plan, channel_count> rack_plans{};
     struct VstSlot {
         effect_rack::Plan plan;

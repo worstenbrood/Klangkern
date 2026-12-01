@@ -59,7 +59,7 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
   const { positions, horizontal } = useJackLayout(panel, layoutKey);
 
   function connect(output, input) {
-    if (!input || !output?.mute || output.source === undefined) return;
+    if (!input || output?.source === undefined) return;
     if (output.source !== input) change(output.id, 'source', input);
     setSelected(null);
   }
@@ -104,8 +104,8 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
 
   const help = (
     <p className={patchToolbar ? 'patch-toolbar-help' : 'patch-help'} aria-live="polite">
-      {selected ? `IN ${selected} selected. Choose a muted output.`
-        : 'Connect an input jack to a muted output by tapping or dragging. Select hardware per jack.'}
+      {selected ? `IN ${selected} selected. Choose an output.`
+        : 'Connect an input jack to an output by tapping or dragging. Select hardware per jack.'}
     </p>
   );
 
@@ -148,7 +148,7 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
           <div className="patch-bank output-jacks" data-patch-bank>
             {outputs.map(channel => {
               const { id, source, mute, playbackPort } = channel;
-              const editable = mute && source !== undefined;
+              const editable = source !== undefined;
               return (
                 <div className="patch-output" key={id}>
                   <PatchJack label={`OUT ${id}`} color={inputColor(source)} data-output-jack={id}

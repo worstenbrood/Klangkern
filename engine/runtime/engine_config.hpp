@@ -2,12 +2,15 @@
 
 #include "../routing/effect_rack.hpp"
 #include <array>
+#include <chrono>
 #include <cstddef>
 
 namespace klangkern::engine_config {
 inline constexpr unsigned channel_count = effect_rack::count;
 inline constexpr unsigned first_channel = 1;
 inline constexpr unsigned disconnected_source = 0;
+inline constexpr auto patch_fade_timeout = std::chrono::milliseconds(350);
+inline constexpr auto patch_fade_poll_interval = std::chrono::milliseconds(1);
 inline constexpr float minimum_gain = 0.f;
 inline constexpr float maximum_gain = 2.f;
 inline constexpr float minimum_volume = 0.f;

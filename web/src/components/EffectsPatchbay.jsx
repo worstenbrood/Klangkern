@@ -61,7 +61,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
       return;
     }
     const id = Number(port.slice(1));
-    if (port.startsWith('o') && outputs.some(output => output.id === id && output.mute)) {
+    if (port.startsWith('o') && outputs.some(output => output.id === id)) {
       routeOutput(id, source);
     }
   }
@@ -141,13 +141,13 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
             const enabled = route !== disconnected;
             return <div key={id}>
               <span>OUT {id}</span>
-              <RackJack port={`o${id}`} label={`Output ${id} destination jack`} disabled={busy || !mute}
+              <RackJack port={`o${id}`} label={`Output ${id} destination jack`} disabled={busy}
                 connect={() => connectSource(selected, `o${id}`)} />
               <div className="rack-output-actions">
                 <button type="button" className="mixer-button" aria-label={`Mute channel ${id}`} aria-pressed={mute}
                   onClick={() => change(id, 'mute', !mute)}>M</button>
                 <button type="button" className="mixer-button" aria-label={`Enable output ${id} routing`}
-                  aria-pressed={enabled} disabled={busy || !mute} onClick={() => routeOutput(id, enabled ? disconnected : 0)}>
+                  aria-pressed={enabled} disabled={busy} onClick={() => routeOutput(id, enabled ? disconnected : 0)}>
                   {enabled ? 'O' : 'X'}
                 </button>
               </div>

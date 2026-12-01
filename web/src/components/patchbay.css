@@ -69,16 +69,12 @@
 .patch-mute[aria-pressed="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 .patch-port-select {
   width: 72px;
-  min-width: 0;
-  padding: 3px 1px;
-  border: 1px solid #555960;
-  border-radius: 3px;
-  background: #22252a;
-  color: #e5e5e6;
-  font: .68rem system-ui, sans-serif;
+  min-height: 24px;
+  padding: 3px 22px 3px 5px;
+  background-position: right 11px center, right 6px center;
+  font-size: .68rem;
 }
 .patch-input .patch-port-select { position: absolute; bottom: calc(100% + 24px); left: 50%; transform: translateX(-50%); }
-.patch-port-select:disabled { opacity: .65; }
 .patch-output-controls button:disabled { opacity: .65; cursor: default; }
 .patch-cables {
   position: absolute;

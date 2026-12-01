@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <thread>
 
 namespace klangkern {
 using namespace engine_config;
@@ -11,6 +12,19 @@ bool Engine::output_is_settled_muted(unsigned channel)
 {
     return mutes[channel].load()
         && settled_mute_generations[channel].load(std::memory_order_acquire) == mute_generations[channel].load();
+}
+
+bool Engine::begin_patch_fade(unsigned outputs)
+{
+    if (!outputs) return true;
+    const auto request = patch_fade.begin(outputs);
+    const auto deadline = std::chrono::steady_clock::now() + patch_fade_timeout;
+    while (running_ && std::chrono::steady_clock::now() < deadline) {
+        if (patch_fade.ready(request)) return true;
+        std::this_thread::sleep_for(patch_fade_poll_interval);
+    }
+    patch_fade.end();
+    return false;
 }
 
 namespace {
@@ -68,16 +82,19 @@ wire::Reply Engine::update_rack(const wire::Rack& message)
     if (!next.valid()) return control_result(wire::ERROR_INVALID_RACK);
     if (message.revision() != rack_revision) return control_result(wire::ERROR_STALE_RACK);
     if (!assign_workers(next, rack, true)) return control_result(wire::ERROR_VST3_UNAVAILABLE);
-    std::array<bool, channel_count> changed{};
-    for (unsigned output = 0; output < channel_count; ++output) {
-        changed[output] = !rack.same_path(next, output);
-        if (changed[output] && !output_is_settled_muted(output))
-            return control_result(wire::ERROR_OUTPUT_ACTIVE);
-    }
+    unsigned changed = 0;
+    unsigned fading = 0;
+    for (unsigned output = 0; output < channel_count; ++output)
+        if (!rack.same_path(next, output)) {
+            changed |= 1u << output;
+            if (!output_is_settled_muted(output)) fading |= 1u << output;
+        }
+    if (!begin_patch_fade(fading)) return control_result(wire::ERROR_MUTE_PENDING);
     rack = next;
     const unsigned version = rack_exchange.publish(rack);
     for (unsigned output = 0; output < channel_count; ++output)
-        if (changed[output]) topology_versions[output].store(version);
+        if (PatchFade<channel_count>::includes(changed, output)) topology_versions[output].store(version);
+    if (fading) patch_fade.end();
     auto reply = control_result();
     reply.mutable_ack()->set_revision(++rack_revision);
     return reply;
@@ -124,8 +141,11 @@ wire::Error Engine::update_channel(const wire::ChannelUpdate& command, jack_clie
         if (!command.has_selection()) return invalid;
         if (source > channel_count || (source && !hardware_ports::has_channel(client, JackPortIsOutput, source)))
             return ERROR_CHANNEL_UNAVAILABLE;
-        if (!mutes[channel].load()) return ERROR_OUTPUT_ACTIVE;
+        if (source == sources[channel].load()) return ERROR_NONE;
+        const unsigned fading = rack.routes[channel] == 0 && !output_is_settled_muted(channel) ? 1u << channel : 0;
+        if (!begin_patch_fade(fading)) return ERROR_MUTE_PENDING;
         sources[channel].store(source);
+        if (fading) patch_fade.end();
         return ERROR_NONE;
     }
     case CONTROL_PHYSICAL:

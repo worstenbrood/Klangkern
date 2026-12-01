@@ -8,32 +8,36 @@ using namespace engine_config;
 // JACK owns the buffers. The callback never allocates, performs IPC, or waits.
 int Engine::process(jack_nframes_t frame_count) noexcept
 {
+    const unsigned patch_request = patch_fade.snapshot();
     const unsigned solo = solo_mask.load(std::memory_order_relaxed);
     std::array<const float*, channel_count> input_buffers{};
     std::array<float, channel_count> input_gains{};
-    if (rack_exchange.read(audio_rack, audio_rack_version)) {
+    if (rack_exchange.read(next_rack, audio_rack_version)) {
         for (unsigned output = 0; output < channel_count; ++output) {
             auto& plan = rack_plans[output];
             plan = {};
-            const auto route = audio_rack.routes[output];
+            const auto route = next_rack.routes[output];
             if (route && route != effect_rack::disconnected)
-                audio_rack.resolve(route, plan);
+                next_rack.resolve(route, plan);
         }
         for (const auto& slot : vst_slots)
             if (slot.bridge) slot.bridge->set_active(false);
         for (unsigned i = 0; i < effect_rack::count; ++i) {
-            const auto& effect = audio_rack.slots[i];
+            const auto& effect = next_rack.slots[i];
             audio_plugins[i] = internal_plugins::find(effect.kind);
             auto& stage = vst_slots[i];
             auto* next_bridge = effect.worker ? vst_workers[effect.worker - 1].bridge.get() : nullptr;
-            if (next_bridge != stage.bridge) stage.first_sequence = vst_sequence;
+            const auto source = effect_rack::left_source(i);
+            if (next_bridge && (next_bridge != stage.bridge || !next_rack.same_effect_path(audio_rack, source)))
+                stage.first_sequence = vst_sequence;
             stage.bridge = next_bridge;
             stage.plan = {};
             if (stage.bridge) {
-                audio_rack.resolve(effect_rack::left_source(i), stage.plan);
+                next_rack.resolve(source, stage.plan);
                 stage.bridge->set_active(stage.plan.inputs != 0);
             }
         }
+        audio_rack = next_rack;
     }
     std::array<float, effect_rack::count> mix_step{}, mix_target{};
     std::array<internal_plugins::Values, effect_rack::count> parameter_step{};
@@ -141,7 +145,17 @@ int Engine::process(jack_nframes_t frame_count) noexcept
         const unsigned mute_generation = mute_generations[channel].load(std::memory_order_acquire);
         const bool muted = mutes[channel].load(std::memory_order_acquire);
         const bool stale_path = static_cast<int>(audio_rack_version - topology_versions[channel].load()) < 0;
-        const bool silent = !(input || plan.inputs) || stale_path || channel_is_silent(muted, solo, channel);
+        bool priming = false;
+        for (unsigned i = 0; i < plan.size; ++i) {
+            const auto& stage = vst_slots[plan.slots[i]];
+            if (stage.bridge && stage.bridge->available() && mix_target[plan.slots[i]] != 0.f
+                && static_cast<int>(wanted - stage.first_sequence) < 0) {
+                priming = true;
+                break;
+            }
+        }
+        const bool silent = !(input || plan.inputs) || stale_path || priming
+            || PatchFade<channel_count>::includes(patch_request, channel) || channel_is_silent(muted, solo, channel);
         const float target = silent ? 0.f
             : (route ? 1.f : input_gains[source - first_channel]) * volumes[channel].load(std::memory_order_relaxed);
 
@@ -188,6 +202,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
     rack_mix = mix_target;
     for (unsigned i = 0; i < effect_rack::count; ++i)
         rack_parameters[i] = audio_rack.slots[i].parameters;
+    if (frame_count) patch_fade.complete_block(patch_request);
     return 0;
 }
 }

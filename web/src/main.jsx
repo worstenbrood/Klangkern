@@ -172,6 +172,7 @@ function App() {
   }
 
   function navigateTabs(event) {
+    if (event.target.getAttribute('role') !== 'tab') return;
     if (event.key === ' ') {
       event.preventDefault();
       event.target.closest('a')?.click();
@@ -213,9 +214,13 @@ function App() {
       <div className="mixer-tab-bar">
         <div className="mixer-tabs" role="tablist" aria-label="Klangkern views" onKeyDown={navigateTabs}>
           {tabs.map(item => (
-            <a key={item.path} href={item.path} id={`tab-${item.label}`} className="mixer-button mixer-link mixer-tab" role="tab"
-              aria-selected={tab === item} aria-controls={`panel-${item.label}`} tabIndex={tab === item || (!tab && item === tabs[0]) ? 0 : -1}
-              onClick={event => followLink(event, item.path)}>{item.label}</a>
+            <React.Fragment key={item.path}>
+              <a href={item.path} id={`tab-${item.label}`} className="mixer-button mixer-link mixer-tab" role="tab"
+                aria-selected={tab === item} aria-controls={`panel-${item.label}`} tabIndex={tab === item || (!tab && item === tabs[0]) ? 0 : -1}
+                onClick={event => followLink(event, item.path)}>{item.label}</a>
+              {tab === item && item.patch && <PatchToggle shown={patchOpen} backLabel={item.backLabel}
+                href={patchOpen ? item.path : item.patch} followLink={followLink} />}
+            </React.Fragment>
           ))}
         </div>
         <RackIconButton className="mixer-button preset-primary tab-preset-save" label="Save preset" aria-haspopup="dialog"
@@ -226,12 +231,10 @@ function App() {
         <div key={item.path} id={`panel-${item.label}`} role="tabpanel"
           aria-labelledby={`tab-${item.label}`} hidden={tab !== item}>
           {tab === item && <>
-            {item.patch && (
+            {patchOpen && (
               <div className="mixer-toolbar" ref={setPatchToolbar}>
-                <PatchToggle shown={patchOpen} backLabel={item.backLabel} href={patchOpen ? item.path : item.patch}
-                  followLink={followLink} />
-                {patchOpen && item.label === 'Effects' && data?.effectRack && data?.effectPlugins && (
-                  <p className="patch-toolbar-help">Connect a source jack or an effect OUT to any effect IN or mixer OUT. Drag between jacks or click the source, then the destination. Double-click a cable to unplug it. Mute affected outputs before repatching.</p>
+                {item.label === 'Effects' && data?.effectRack && data?.effectPlugins && (
+                  <p className="patch-toolbar-help">Connect a source jack or an effect OUT to any effect IN or mixer OUT. Drag between jacks or click the source, then the destination. Double-click a cable to unplug it.</p>
                 )}
               </div>
             )}

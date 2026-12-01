@@ -160,14 +160,20 @@ struct Rack {
     bool same_path(const Rack& other, unsigned output) const noexcept {
         if (routes[output] != other.routes[output])
             return false;
-        if (routes[output] <= count || routes[output] == disconnected)
+        const auto source = routes[output];
+        if (source <= count || source == disconnected)
             return true;
+        return same_effect_path(other, source);
+    }
+
+    bool same_effect_path(const Rack& other, unsigned source) const noexcept {
         Plan plan;
-        resolve(routes[output], plan);
+        if (!resolve(source, plan)) return false;
         for (unsigned i = 0; i < plan.size; ++i) {
             const auto index = plan.slots[i];
             if (slots[index].kind != other.slots[index].kind || slots[index].sources != other.slots[index].sources
-                || slots[index].right_input() != other.slots[index].right_input())
+                || slots[index].right_input() != other.slots[index].right_input()
+                || slots[index].worker != other.slots[index].worker)
                 return false;
         }
         return true;

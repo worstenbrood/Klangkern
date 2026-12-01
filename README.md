@@ -89,7 +89,7 @@ Choose a sound card, sample rate, PCM bit depth and buffer size under **Settings
 
 ### Save and load presets
 
-Open the **Presets** tab and choose **Save preset** to name the current setup and select which sections to save. **Load preset** opens the preset list and lets you choose which saved sections to apply. Presets are stored in the same `audio-config.json` as the active settings.
+Open the **Presets** tab and choose **Save preset** to name the current setup and select which sections to save. Search by name and select a saved preset from the list to choose which sections to apply. The list shows the date and time each preset was saved, with pages on desktop and more results as you scroll on mobile. Presets are stored in the same `audio-config.json` as the active settings.
 
 - **Audio settings** stores the selected card, sample rate, PCM bit depth and buffer size.
 - **Mixer** stores input gain, output faders, EQ, mute, solo, and the mixer and physical jack routes for that card.

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CpuLoad } from './components/CpuLoad.jsx';
-import { EffectsRack } from './components/EffectsRack.jsx';
+import { EffectsRack, LegacyOutputEffects } from './components/EffectsRack.jsx';
 import { EffectRackPanel } from './components/EffectRackPanel.jsx';
 import { AudioSettings } from './components/AudioSettings.jsx';
 import { GainKnob, RotaryKnob } from './components/GainKnob.jsx';
@@ -14,7 +14,7 @@ import './style.css';
 
 const eqBands = ['High', 'Mid', 'Low'];
 const eqDragSensitivity = { normal: 0.05, fine: 0.01 };
-const tabs = ['Mixer', 'Effects', 'Settings', 'Presets'];
+const tabs = ['Mixer', 'Effects', 'Presets', 'Settings'];
 const connectionLabels = {
   connecting: 'Connecting',
   online: 'Engine online',
@@ -246,9 +246,7 @@ function App() {
               vst3AvailableKinds={data.vst3AvailableKinds ?? []} vst3UnavailableSlots={data.vst3UnavailableSlots ?? []}
               patch={showEffectsPatch}
               inputs={inputs} outputs={outputs} change={change} save={saveRack} busy={rackBusy} />
-            {!showEffectsPatch && outputs.length > 0 && (
-              <details><summary>Mixer output effects</summary><EffectsRack outputs={outputs} change={change} /></details>
-            )}
+            {!showEffectsPatch && <LegacyOutputEffects outputs={outputs} change={change} />}
           </>
         ) : showEffectsPatch ? <Patchbay effects inputs={inputs} outputs={outputs} change={change} />
           : <EffectsRack outputs={outputs} change={change} />)}

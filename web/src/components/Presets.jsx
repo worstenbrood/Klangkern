@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { PresetList, PresetSummary } from './PresetList.jsx';
 import './presets.css';
 
 const presetsUrl = '/api/presets';
@@ -29,18 +30,15 @@ function SectionChoices({ legend, values, available = allSections, change, disab
   );
 }
 
-function PresetDialog({ mode, presets, preferredId, loading, readError, close, complete }) {
-  const saving = mode === 'save';
+function PresetDialog({ preset, close, complete }) {
+  const saving = !preset;
   const title = saving ? 'Save preset' : 'Load preset';
   const dialog = useRef(null);
   const [name, setName] = useState('');
-  const [selectedId, setSelectedId] = useState(preferredId);
-  const [sections, setSections] = useState(() => saving ? allSections
-    : presets.find(preset => preset.id === preferredId)?.sections ?? null);
+  const [sections, setSections] = useState(preset?.sections ?? allSections);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const selected = presets.find(preset => preset.id === selectedId);
-  const ready = !pending && hasSelection(sections) && (saving ? name.trim() : selected && !loading);
+  const ready = !pending && hasSelection(sections) && (!saving || name.trim().length > 0);
 
   useEffect(() => { dialog.current.showModal(); }, []);
 
@@ -49,24 +47,19 @@ function PresetDialog({ mode, presets, preferredId, loading, readError, close, c
     close();
   }
 
-  function choose(id) {
-    setSelectedId(id);
-    setSections(presets.find(preset => preset.id === id)?.sections ?? null);
-  }
-
   async function submit(event) {
     event.preventDefault();
     if (!ready) return;
     setPending(true);
     setError('');
     try {
-      const url = saving ? presetsUrl : `${presetsUrl}/${selected.id}/load`;
+      const url = saving ? presetsUrl : `${presetsUrl}/${preset.id}/load`;
       const result = await presetRequest(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(saving ? { name, ...sections } : sections),
       });
-      complete(saving ? result : selected);
+      complete(saving ? result : preset);
       dismiss();
     } catch (error) {
       setError(error.message);
@@ -87,20 +80,11 @@ function PresetDialog({ mode, presets, preferredId, loading, readError, close, c
           <label htmlFor="preset-name">Preset name</label>
           <input id="preset-name" type="text" maxLength={maximumNameLength} value={name} disabled={pending}
             onChange={event => setName(event.target.value)} />
-        </> : <>
-          <label htmlFor="preset-choice">Saved preset</label>
-          <select id="preset-choice" value={selectedId} disabled={pending || loading || presets.length === 0}
-            onChange={event => choose(event.target.value)}>
-            <option value="">{loading ? 'Loading presets…' : presets.length ? 'Select a preset' : 'No saved presets'}</option>
-            {presets.map(preset => (
-              <option key={preset.id} value={preset.id}>{preset.name} · {new Date(preset.savedAt).toLocaleString()}</option>
-            ))}
-          </select>
-        </>}
+        </> : <div className="preset-dialog-summary"><PresetSummary preset={preset} /></div>}
         <SectionChoices legend={saving ? 'Sections to save' : 'Sections to load'} values={sections}
-          available={saving ? allSections : selected?.sections ?? {}} change={setSections} disabled={pending} />
+          available={preset?.sections ?? allSections} change={setSections} disabled={pending} />
         {!saving && sections?.mixer && <p className="preset-note">Mixer restores the saved mute and solo states.</p>}
-        {(error || (!saving && readError)) && <p className="mixer-error" role="alert">{error || readError}</p>}
+        {error && <p className="mixer-error" role="alert">{error}</p>}
         <div className="preset-dialog-actions">
           <button type="button" className="mixer-button" disabled={pending} onClick={dismiss}>Cancel</button>
           <button type="submit" className="mixer-button preset-primary" disabled={!ready}>
@@ -114,10 +98,9 @@ function PresetDialog({ mode, presets, preferredId, loading, readError, close, c
 
 export function Presets({ revision }) {
   const [presets, setPresets] = useState([]);
-  const [preferredId, setPreferredId] = useState('');
   const [loading, setLoading] = useState(true);
   const [readError, setReadError] = useState('');
-  const [mode, setMode] = useState(null);
+  const [dialog, setDialog] = useState(null);
   const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
@@ -134,22 +117,20 @@ export function Presets({ revision }) {
   }, [revision]);
 
   function complete(preset) {
-    if (mode === 'save') setPresets(current => [preset, ...current.filter(item => item.id !== preset.id)]);
-    setPreferredId(preset.id);
-    setFeedback(mode === 'save' ? `Saved ${preset.name}.` : `Loaded ${preset.name}.`);
+    if (dialog.saving) setPresets(current => [preset, ...current.filter(item => item.id !== preset.id)]);
+    setFeedback(dialog.saving ? `Saved ${preset.name}.` : `Loaded ${preset.name}.`);
   }
 
   return (
-    <section className="preset-panel" aria-label="Preset actions">
+    <section className="preset-panel" aria-label="Presets">
       <div className="preset-actions">
         <button type="button" className="mixer-button preset-primary" aria-haspopup="dialog"
-          onClick={() => setMode('save')}>Save preset</button>
-        <button type="button" className="mixer-button" aria-haspopup="dialog"
-          onClick={() => setMode('load')}>Load preset</button>
+          onClick={() => setDialog({ saving: true })}>Save preset</button>
       </div>
       {feedback && <p className="preset-feedback" role="status">{feedback}</p>}
-      {mode && <PresetDialog mode={mode} presets={presets} preferredId={preferredId} loading={loading}
-        readError={readError} close={() => setMode(null)} complete={complete} />}
+      <PresetList presets={presets} loading={loading} readError={readError}
+        select={preset => setDialog({ preset })} />
+      {dialog && <PresetDialog preset={dialog.preset} close={() => setDialog(null)} complete={complete} />}
     </section>
   );
 }

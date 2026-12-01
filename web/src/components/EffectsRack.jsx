@@ -1,9 +1,23 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { RotaryKnob } from './GainKnob.jsx';
 import { EffectEnabled } from './EffectEnabled.jsx';
 
 const driveSensitivity = { normal: 0.05, fine: 0.01 };
 const defaultDrive = 3;
+
+export function LegacyOutputEffects({ outputs, change }) {
+  const [open, setOpen] = useState(false);
+  const configured = outputs.some(({ effect, effectDrive }) => effect === 1
+    || (effectDrive != null && effectDrive !== defaultDrive));
+  if (!configured && !open) return null;
+
+  return (
+    <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>Mixer output effects</summary>
+      <EffectsRack outputs={outputs} change={change} />
+    </details>
+  );
+}
 
 export function EffectsRack({ outputs, change }) {
   return (

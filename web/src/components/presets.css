@@ -8,7 +8,7 @@
 .preset-dialog { --dialog-width: 420px; }
 .preset-dialog h2 { margin: 0 0 14px; color: #e9a365; font-size: 1.15rem; }
 .preset-dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.preset-dialog input[type="text"], .preset-dialog select {
+.preset-dialog input[type="text"], .preset-search {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -19,6 +19,24 @@
   color: inherit;
   font: inherit;
 }
+.preset-browser { display: grid; gap: 8px; margin-block-start: 10px; }
+.preset-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.preset-pagination .mixer-button { padding-inline: 10px; }
+.preset-pagination span { color: #b9bdc5; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.preset-list { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.preset-result, .preset-dialog-summary { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.preset-list .preset-result {
+  width: 100%;
+  min-height: 52px;
+  justify-items: start;
+  padding: 8px 12px;
+  background: #22252a;
+  text-align: start;
+}
+.preset-list .preset-result:hover { border-color: #825d43; background: #302721; }
+.preset-result strong { color: #e9a365; font-size: .9rem; }
+.preset-result time, .preset-dialog-summary time { color: #b9bdc5; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.preset-list-end { height: 1px; }
 .preset-sections { min-width: 0; margin: 0; padding: 6px 10px; border: 1px solid #474049; border-radius: 4px; }
 .preset-sections label { display: flex; align-items: center; gap: 8px; min-height: 38px; }
 .preset-sections input { margin: 0; accent-color: #e9a365; }
@@ -28,6 +46,6 @@
 
 @media (max-width: 640px) {
   .preset-actions .mixer-button { flex: 1; }
-  .preset-dialog input[type="text"], .preset-dialog select { font-size: 16px; }
+  .preset-dialog input[type="text"], .preset-search { font-size: 16px; }
   .preset-sections label { min-height: 44px; }
 }

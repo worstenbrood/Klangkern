@@ -5,7 +5,13 @@
 }
 .preset-primary:enabled { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 .preset-danger:enabled { background: #4a2d2b; border-color: #85544f; color: #ffb5af; }
-.preset-dialog { --dialog-width: 420px; }
+.preset-dialog {
+  --dialog-width: 420px;
+  --preset-dialog-top: clamp(12px, 10dvh, 80px);
+  inset-block: var(--preset-dialog-top) auto;
+  margin-block: 0;
+  max-height: calc(100dvh - var(--preset-dialog-top) - 12px);
+}
 .preset-dialog h2 { margin: 0 0 14px; color: #e9a365; font-size: 1.15rem; }
 .preset-dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .preset-dialog input[type="text"], .preset-search {

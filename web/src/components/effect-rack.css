@@ -2,6 +2,7 @@
 .rack-add select { min-width: 0; }
 .effect-unit:has(.rack-parameters) { grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; }
 .rack-effect-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .45rem; overflow-wrap: anywhere; }
+.rack-effect-heading .effect-enabled { margin-inline-start: -8px; }
 .rack-effect-actions { display: flex; gap: .45rem; }
 .rack-parameters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .rack-parameters > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
@@ -15,7 +16,8 @@
 .rack-patch-help { color: #b9bdc5; font-size: .85rem; }
 .rack-patch { position: relative; display: grid; gap: 2rem; padding: 1rem; background: #191b1f; border-radius: 4px; }
 .rack-patch-row { position: relative; }
-.rack-io-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); gap: .55rem; }
+.rack-io-row { --rack-io-control-height: 30px; display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); gap: .55rem; }
+.rack-io-row .mixer-button, .rack-io-row select { min-height: var(--rack-io-control-height); }
 .rack-io-row > div { display: grid; justify-items: center; align-content: start; gap: .45rem; }
 .rack-effect-row {
   display: grid;
@@ -84,8 +86,8 @@
   .effect-unit:has(.rack-parameters > :nth-child(3)) .rack-parameters { grid-column: 1 / -1; }
 
   .rack-patch { gap: 1.5rem; padding: .75rem; }
-  .rack-io-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem .45rem; }
-  .rack-io-row select { width: 100%; min-width: 0; min-height: 36px; }
+  .rack-io-row { --rack-io-control-height: 36px; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem .45rem; }
+  .rack-io-row select { width: 100%; min-width: 0; }
   .rack-effect-row { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
   .rack-effect-row strong { grid-column: 1 / -1; }
   .rack-effect-port { text-align: center; overflow-wrap: anywhere; }

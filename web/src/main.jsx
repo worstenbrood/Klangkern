@@ -51,12 +51,25 @@ function App() {
     const url = new URL('/api/status/ws', window.location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('configuration', '1');
+    url.searchParams.set('delta', '1');
 
     function connect() {
+      let status = null;
       socket = new WebSocket(url);
       socket.onmessage = event => {
         if (!active) return;
-        const status = JSON.parse(event.data);
+        const message = JSON.parse(event.data);
+        if (message?.delta) {
+          if (!status) return;
+          status = { ...status, ...message.delta };
+          if (message.channelChanges) {
+            const changes = new Map(message.channelChanges.map(channel => [channel.id, channel]));
+            status.channels = status.channels.map(channel => changes.has(channel.id)
+              ? { ...channel, ...changes.get(channel.id) } : channel);
+          }
+        } else {
+          status = message;
+        }
         setData(status?.channels ? status : null);
         setConfiguration(status?.configuration ?? null);
         setConnectionStatus(status?.channels ? 'online' : 'offline');

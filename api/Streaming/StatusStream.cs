@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Klangkern.Api.Engine;
 using Klangkern.Api.Endpoints;
@@ -16,7 +17,7 @@ internal sealed class StatusStream(EngineClient engine, AudioSettings settings) 
     private static readonly byte[] Offline = "null"u8.ToArray();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private const string ConfigurationQuery = "configuration";
-    private readonly ConcurrentDictionary<Channel<byte[]>, bool> subscribers = new();
+    private readonly ConcurrentDictionary<Channel<JsonObject>, bool> subscribers = new();
     private readonly CpuLoadSampler cpuLoad = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -28,12 +29,12 @@ internal sealed class StatusStream(EngineClient engine, AudioSettings settings) 
 
             var status = await engine.GetStatusAsync(stoppingToken);
             var configuration = settings.Version();
-            var payload = status is not null
-                ? JsonSerializer.SerializeToUtf8Bytes(
-                    EngineStatusJson.Project(status, await cpuLoad.SampleAsync(stoppingToken), configuration), JsonOptions)
-                : JsonSerializer.SerializeToUtf8Bytes(new { configuration }, JsonOptions);
-            foreach (var (subscriber, includeOfflineConfiguration) in subscribers)
-                subscriber.Writer.TryWrite(status is null && !includeOfflineConfiguration ? Offline : payload);
+            var projection = status is not null
+                ? EngineStatusJson.Project(status, await cpuLoad.SampleAsync(stoppingToken), configuration)
+                : new { configuration };
+            var snapshot = JsonSerializer.SerializeToNode(projection, JsonOptions)!.AsObject();
+            foreach (var subscriber in subscribers.Keys)
+                subscriber.Writer.TryWrite(snapshot);
         }
     }
 
@@ -57,14 +58,15 @@ internal sealed class StatusStream(EngineClient engine, AudioSettings settings) 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
         // Meter snapshots expire quickly. Slow clients only need the latest one.
-        var queue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(PendingSnapshotLimit)
+        var queue = Channel.CreateBounded<JsonObject>(new BoundedChannelOptions(PendingSnapshotLimit)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
         });
-        subscribers.TryAdd(queue, context.Request.Query[ConfigurationQuery] == "1");
+        subscribers.TryAdd(queue, true);
         var receive = socket.ReceiveAsync(new byte[1].AsMemory(), lifetime.Token).AsTask();
-        var send = SendUpdates(socket, queue.Reader, lifetime.Token);
+        var send = SendUpdates(socket, queue.Reader, context.Request.Query[ConfigurationQuery] == "1",
+            context.Request.Query["delta"] == "1", lifetime.Token);
 
         try
         {
@@ -101,13 +103,21 @@ internal sealed class StatusStream(EngineClient engine, AudioSettings settings) 
         }
     }
 
-    private static async Task SendUpdates(WebSocket socket, ChannelReader<byte[]> queue, CancellationToken token)
+    private static async Task SendUpdates(WebSocket socket, ChannelReader<JsonObject> queue,
+        bool includeOfflineConfiguration, bool useDeltas, CancellationToken token)
     {
-        await foreach (var payload in queue.ReadAllAsync(token))
+        JsonObject? previous = null;
+        await foreach (var snapshot in queue.ReadAllAsync(token))
         {
+            // Compare with the last delivered snapshot, after the queue has discarded stale samples.
+            var message = useDeltas ? StatusDelta.Create(previous, snapshot) : snapshot;
+            if (message is null) continue;
+            var payload = !includeOfflineConfiguration && !useDeltas && snapshot["channels"] is null
+                ? Offline : JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(SocketOperationTimeout);
             await socket.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
+            previous = snapshot;
         }
     }
 }

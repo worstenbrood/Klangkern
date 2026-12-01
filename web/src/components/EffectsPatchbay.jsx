@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { RackCables, RackJack } from './RackPatchCables.jsx';
 import { effectColor, inputColor } from './patchbayColors.js';
 import { useEffectReorder } from './EffectReorder.jsx';
-import { RackIconButton } from './RackIconButton.jsx';
+import { RackIconButton, unplugIconPath } from './RackIconButton.jsx';
 import { disconnectedRoute, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit } from './rackSlots.js';
 import './patchbay.css';
 import './effect-rack.css';
@@ -128,7 +128,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
               {buttons}
               <RackIconButton label={`Unplug all input cables from effect ${index + 1}`}
                 disabled={busy || !inputPorts.some(input => input.sources)}
-                path="M7 3v4m4-4v4M5 7h8v2a4 4 0 0 1-8 0zm4 6v8m6-4 5 5m0-5-5 5"
+                path={unplugIconPath}
                 onClick={() => setSlot(index, {
                   ...slot, sources: 0, rightSources: inputPorts.length === 2 ? 0 : slot.rightSources,
                 })} />
@@ -146,10 +146,9 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
               <div className="rack-output-actions">
                 <button type="button" className="mixer-button" aria-label={`Mute channel ${id}`} aria-pressed={mute}
                   onClick={() => change(id, 'mute', !mute)}>M</button>
-                <button type="button" className="mixer-button" aria-label={`Enable output ${id} routing`}
-                  aria-pressed={enabled} disabled={busy} onClick={() => routeOutput(id, enabled ? disconnected : 0)}>
-                  {enabled ? 'O' : 'X'}
-                </button>
+                <RackIconButton label={`Enable output ${id} routing`} path={unplugIconPath}
+                  title={enabled ? `Disconnect output ${id}` : `Restore mixer routing for output ${id}`}
+                  aria-pressed={enabled} disabled={busy} onClick={() => routeOutput(id, enabled ? disconnected : 0)} />
               </div>
             </div>;
           })}

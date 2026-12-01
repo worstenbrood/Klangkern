@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { inputColor } from './patchbayColors.js';
-import { RackIconButton } from './RackIconButton.jsx';
+import { RackIconButton, unplugIconPath } from './RackIconButton.jsx';
 import { useJackLayout } from './useJackLayout.js';
 import './patchbay.css';
 
@@ -164,7 +164,7 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
                         aria-label={`Mute output ${id}`} aria-pressed={mute}
                         onClick={() => change(id, 'mute', !mute)}>M</button>
                       <RackIconButton className="patch-disconnect" label={`Disconnect output ${id}`}
-                        path="M7 3v4m4-4v4M5 7h8v2a4 4 0 0 1-8 0zm4 6v8m6-4 5 5m0-5-5 5"
+                        path={unplugIconPath}
                         disabled={!editable || !source} onClick={() => change(id, 'source', 0)} />
                     </div>
                   </div>

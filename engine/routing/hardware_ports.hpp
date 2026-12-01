@@ -7,6 +7,24 @@
 
 namespace hardware_ports {
 
+inline constexpr auto playback_unavailable = "playback_unavailable";
+inline constexpr auto port_unavailable = "hardware_port_unavailable";
+inline constexpr auto connection_failed = "jack_connection_failed";
+inline constexpr auto settings_write_failed = "hardware_settings_write_failed";
+inline constexpr auto system_playback_prefix = "system:playback_";
+
+inline std::string playback_name(unsigned channel)
+{
+    return system_playback_prefix + std::to_string(channel);
+}
+
+inline bool is_physical_playback(jack_client_t* client, const std::string& name)
+{
+    constexpr int required_flags = JackPortIsInput | JackPortIsPhysical;
+    const auto* port = jack_port_by_name(client, name.c_str());
+    return port && (jack_port_flags(port) & required_flags) == required_flags;
+}
+
 inline bool matches(jack_client_t* client, const std::string& name, unsigned direction)
 {
     const auto* port = jack_port_by_name(client, name.c_str());
@@ -52,7 +70,7 @@ inline bool update(jack_client_t* client, jack_port_t* port, unsigned direction,
 inline const char* select(jack_client_t* client, jack_port_t* port, unsigned direction, const std::string& target)
 {
     if (!target.empty() && !matches(client, target, direction))
-        return "hardware_port_unavailable";
+        return port_unavailable;
 
     const auto previous = connections(client, port, direction);
     std::vector<std::string> removed;
@@ -62,7 +80,7 @@ inline const char* select(jack_client_t* client, jack_port_t* port, unsigned dir
         if (!update(client, port, direction, hardware, false)) {
             for (const auto& name : removed)
                 update(client, port, direction, name, true);
-            return "jack_connection_failed";
+            return connection_failed;
         }
         removed.push_back(hardware);
     }
@@ -70,7 +88,7 @@ inline const char* select(jack_client_t* client, jack_port_t* port, unsigned dir
         && !update(client, port, direction, target, true)) {
         for (const auto& name : removed)
             update(client, port, direction, name, true);
-        return "jack_connection_failed";
+        return connection_failed;
     }
     return nullptr;
 }

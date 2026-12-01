@@ -1,4 +1,5 @@
 #include "control_socket.hpp"
+#include "protobuf_frame.hpp"
 
 #include <arpa/inet.h>
 #include <poll.h>
@@ -14,7 +15,7 @@
 #include <cstdint>
 
 namespace {
-constexpr std::uint32_t frame_limit = 256 * 1024;
+using klangkern::ipc::protobuf_frame_limit;
 constexpr int control_backlog = 8;
 constexpr int control_poll_interval_ms = 200;
 constexpr auto control_peer_timeout = std::chrono::seconds(1);
@@ -56,7 +57,7 @@ void handle_peer(int peer, const ControlCommand& handle_command)
     std::uint32_t network_size;
     if (!receive(reinterpret_cast<char*>(&network_size), sizeof(network_size))) return;
     const auto size = ntohl(network_size);
-    if (size == 0 || size > frame_limit) return;
+    if (size == 0 || size > protobuf_frame_limit) return;
     std::string frame(size, '\0');
     if (!receive(frame.data(), size)) return;
     Request request;
@@ -65,7 +66,7 @@ void handle_peer(int peer, const ControlCommand& handle_command)
         reply = handle_command(request);
     else
         reply.set_error(ERROR_INVALID_REQUEST);
-    if (!reply.SerializeToString(&frame) || frame.empty() || frame.size() > frame_limit) return;
+    if (!reply.SerializeToString(&frame) || frame.empty() || frame.size() > protobuf_frame_limit) return;
     network_size = htonl(static_cast<std::uint32_t>(frame.size()));
     if (transmit(reinterpret_cast<char*>(&network_size), sizeof(network_size)))
         transmit(frame.data(), frame.size());

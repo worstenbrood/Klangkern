@@ -1,6 +1,6 @@
 #pragma once
 
-#include "internal_plugins.hpp"
+#include "../dsp/internal_plugins.hpp"
 #include <array>
 #include <atomic>
 #include <istream>

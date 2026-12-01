@@ -1,7 +1,7 @@
-#include "dsp.hpp"
-#include "effects.hpp"
-#include "effect_rack.hpp"
-#include "equalizer.hpp"
+#include "../dsp/dsp.hpp"
+#include "../dsp/effects.hpp"
+#include "../routing/effect_rack.hpp"
+#include "../dsp/equalizer.hpp"
 #include <cassert>
 #include <sstream>
 

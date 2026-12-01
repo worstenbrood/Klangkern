@@ -20,9 +20,9 @@ public:
     Selections capture{};
     Selections playback{};
 
-    bool load(const char* home, const char* profile)
+    bool load(const char* home, const char* profile, const char* inline_profile)
     {
-        if (const auto* inline_profile = std::getenv("KLANGKERN_PORT_PROFILE")) {
+        if (inline_profile) {
             std::istringstream file(inline_profile);
             return read(file);
         }

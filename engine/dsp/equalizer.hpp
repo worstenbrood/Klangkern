@@ -5,7 +5,7 @@
 
 class ThreeBandEqualizer {
 public:
-    static constexpr unsigned band_count = 3;
+    enum Band { low_band, mid_band, high_band, band_count };
     using Gains = std::array<float, band_count>;
 
     void configure(float sample_rate) noexcept
@@ -35,9 +35,9 @@ public:
 
         // The three bands sum to the original sample at unity.
         const float output = sample
-            + (gains_[0] - 1.f) * low_
-            + (gains_[1] - 1.f) * (high_lowpass_ - low_)
-            + (gains_[2] - 1.f) * (sample - high_lowpass_);
+            + (gains_[low_band] - 1.f) * low_
+            + (gains_[mid_band] - 1.f) * (high_lowpass_ - low_)
+            + (gains_[high_band] - 1.f) * (sample - high_lowpass_);
         return std::isfinite(output) ? output : 0.f;
     }
 

@@ -1,0 +1,96 @@
+#pragma once
+
+#include "../dsp/equalizer.hpp"
+#include "../routing/effect_rack.hpp"
+#include "../routing/hardware_port_settings.hpp"
+#include "../vst3/rack_bridge.hpp"
+#include "engine_config.hpp"
+#include "control.pb.h"
+
+#include <jack/jack.h>
+#include <array>
+#include <atomic>
+#include <csignal>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace klangkern {
+namespace wire = control;
+
+/// Owns the mixer state shared by the JACK callback and the serial control loop.
+class Engine {
+public:
+    explicit Engine(volatile std::sig_atomic_t& running) noexcept : running_(running) {}
+    int run(const char* socket_path);
+
+private:
+    static constexpr auto channel_count = engine_config::channel_count;
+    static_assert(std::atomic<float>::is_always_lock_free);
+    static_assert(std::atomic<unsigned>::is_always_lock_free);
+    static_assert(std::atomic<bool>::is_always_lock_free);
+
+    bool register_ports(jack_client_t* client);
+    void restore_mixer();
+    void load_workers();
+    int process(jack_nframes_t frame_count) noexcept;
+
+    void restore_hardware_ports(jack_client_t* client);
+    const char* set_physical_playback(jack_client_t* client, unsigned channel, bool connect);
+    const char* save_hardware_port(jack_client_t* client, bool capture, unsigned channel, const std::string& target);
+
+    bool assign_workers(effect_rack::Rack& next, const effect_rack::Rack& current, bool require_ready) noexcept;
+    bool output_is_settled_muted(unsigned channel);
+    bool uses_input(unsigned output, unsigned input);
+    wire::Error update_channel(const wire::ChannelUpdate& command, jack_client_t* client);
+    wire::Reply update_rack(const wire::Rack& message);
+    wire::Reply handle_command(const wire::Request& request, jack_client_t* client);
+    wire::Reply status_reply(jack_client_t* client);
+    void write_rack(wire::Rack& message) const;
+
+    volatile std::sig_atomic_t& running_;
+
+    std::array<jack_port_t*, channel_count> inputs{}, outputs{};
+    std::array<std::atomic<float>, channel_count> gains{}, volumes{}, input_peaks{}, output_peaks{};
+    std::array<std::atomic<unsigned>, channel_count> sources{};
+    std::array<std::atomic<bool>, channel_count> saturation{};
+    std::array<std::atomic<float>, channel_count> saturation_drive{};
+    std::array<std::array<std::atomic<float>, ThreeBandEqualizer::band_count>, channel_count> eq_gains{};
+    std::array<ThreeBandEqualizer::Gains, channel_count> eq_decibels{}; // Control thread only.
+    std::array<std::atomic<bool>, channel_count> mutes{};
+    std::array<std::atomic<unsigned>, channel_count> mute_generations{}, settled_mute_generations{};
+    std::atomic<unsigned> solo_mask{0};
+    std::atomic<unsigned> xruns{0};
+    HardwarePortSettings<channel_count> hardware_settings; // Control thread only.
+    effect_rack::Rack rack;
+    effect_rack::Exchange rack_exchange;
+    unsigned rack_revision{};
+    struct VstWorker {
+        unsigned kind;
+        std::unique_ptr<vst3::RackBridge> bridge;
+    };
+    std::vector<VstWorker> vst_workers;
+    std::array<std::atomic<unsigned>, channel_count> topology_versions{};
+
+    // Only the audio callback uses these values to carry the ramp between blocks.
+    std::array<float, channel_count> levels{};
+    std::array<float, channel_count> saturation_mix{};
+    std::array<float, channel_count> applied_drive{};
+    std::array<unsigned, channel_count> previous_sources{};
+    std::array<ThreeBandEqualizer, channel_count> equalizers{};
+    effect_rack::Rack audio_rack;
+    std::array<effect_rack::Plan, channel_count> rack_plans{};
+    struct VstSlot {
+        effect_rack::Plan plan;
+        vst3::RackBridge* bridge{};
+        unsigned first_sequence{};
+        const vst3::AudioBlock* wet{};
+    };
+    std::array<VstSlot, effect_rack::count> vst_slots{};
+    unsigned vst_sequence{};
+    std::array<const internal_plugins::Plugin*, effect_rack::count> audio_plugins{};
+    unsigned audio_rack_version{};
+    std::array<float, effect_rack::count> rack_mix{};
+    std::array<internal_plugins::Values, effect_rack::count> rack_parameters{};
+};
+}

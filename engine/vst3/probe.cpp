@@ -22,6 +22,9 @@ namespace {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
+constexpr unsigned minimum_stream_sample_rate = 8000;
+constexpr unsigned maximum_stream_sample_rate = 192000;
+
 void require(bool condition, const char* message)
 {
     if (!condition)
@@ -80,6 +83,13 @@ void verify_delay(IComponent& component, IEditController& controller, const std:
 {
     constexpr int frames = 128;
     constexpr int sample_rate = 48000;
+    constexpr std::array delay_samples_to_verify{240, 480};
+    constexpr int verification_blocks = 8;
+    constexpr double sub_sample_offset = .25;
+    constexpr float left_impulse = .5f;
+    constexpr float right_impulse = .25f;
+    constexpr float detection_threshold = .01f;
+    constexpr float impulse_tolerance = .001f;
     const FUnknownPtr<IAudioProcessor> processor(&component);
     require(processor && processor->canProcessSampleSize(kSample32) == kResultOk, "VST3 float processing unavailable");
     require(component.getBusCount(kAudio, kInput) == 1 && component.getBusCount(kAudio, kOutput) == 1,
@@ -120,24 +130,24 @@ void verify_delay(IComponent& component, IEditController& controller, const std:
     ParameterChanges changes(1);
     data.inputParameterChanges = &changes;
 
-    for (const int delay_samples : {240, 480}) {
+    for (const int delay_samples : delay_samples_to_verify) {
         // Mid-sample target avoids truncating to the preceding frame.
-        const ParamValue normalized = (delay_samples + .25) / sample_rate;
+        const ParamValue normalized = (delay_samples + sub_sample_offset) / sample_rate;
         require(controller.setParamNormalized(delay.id, normalized) == kResultOk, "Controller rejected delay time");
         int32 index{};
         auto* queue = changes.addParameterData(delay.id, index);
         require(queue && queue->addPoint(0, normalized, index) == kResultOk, "Could not queue delay time");
-        input[0][0] = .5f;
-        input[1][0] = .25f;
+        input[0][0] = left_impulse;
+        input[1][0] = right_impulse;
         int detected = -1;
-        for (int frame = 0; frame < 8 * frames; frame += frames) {
+        for (int frame = 0; frame < verification_blocks * frames; frame += frames) {
             require(processor->process(data) == kResultOk, "VST3 process failed");
             changes.clearQueue();
             input[0][0] = input[1][0] = 0;
             for (int i = 0; i < frames; ++i) {
-                if (std::fabs(output[0][i]) > .01f) {
-                    require(detected == -1 && std::fabs(output[0][i] - .5f) < .001f
-                        && std::fabs(output[1][i] - .25f) < .001f, "Unexpected delay output");
+                if (std::fabs(output[0][i]) > detection_threshold) {
+                    require(detected == -1 && std::fabs(output[0][i] - left_impulse) < impulse_tolerance
+                        && std::fabs(output[1][i] - right_impulse) < impulse_tolerance, "Unexpected delay output");
                     detected = frame + i;
                 }
             }
@@ -146,7 +156,8 @@ void verify_delay(IComponent& component, IEditController& controller, const std:
     }
     processor->setProcessing(false);
     component.setActive(false);
-    std::cerr << "DELAY_OK: stereo impulses at 240 and 480 samples\n";
+    std::cerr << "DELAY_OK: stereo impulses at " << delay_samples_to_verify.front() << " and "
+              << delay_samples_to_verify.back() << " samples\n";
 }
 }
 
@@ -167,7 +178,8 @@ int main(int argc, char** argv)
         if (streaming) {
             std::size_t end;
             const auto value = std::stoul(argv[4], &end);
-            require(end == std::string(argv[4]).size() && value >= 8000 && value <= 192000, "Invalid sample rate");
+            require(end == std::string(argv[4]).size() && value >= minimum_stream_sample_rate
+                && value <= maximum_stream_sample_rate, "Invalid sample rate");
             rate = static_cast<unsigned>(value);
         }
         HostApplication host;

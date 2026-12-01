@@ -209,7 +209,7 @@ int run_vst3_jack(IComponent& component, IEditController& controller)
     std::uint32_t network_size;
     while (read_bytes(reinterpret_cast<char*>(&network_size), sizeof(network_size), worker.online, true)) {
         const auto size = ntohl(network_size);
-        if (size == 0 || size > vst3_wire::frame_limit)
+        if (size == 0 || size > vst3_wire::protobuf_frame_limit)
             throw std::runtime_error("Invalid VST3 worker command size");
         std::string frame(size, '\0');
         if (!read_bytes(frame.data(), size, worker.online)) break;

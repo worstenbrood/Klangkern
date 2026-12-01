@@ -18,7 +18,8 @@ inline ParameterLayout parameter_layout(Steinberg::Vst::IEditController& control
     using Steinberg::Vst::ParameterInfo;
     ParameterLayout layout;
     const auto count = controller.getParameterCount();
-    if (count < 0 || count > 4096) throw std::runtime_error("Invalid VST3 parameter count");
+    constexpr int maximum_reported_parameters = 4096;
+    if (count < 0 || count > maximum_reported_parameters) throw std::runtime_error("Invalid VST3 parameter count");
     for (int i = 0; i < count; ++i) {
         ParameterInfo parameter{};
         if (controller.getParameterInfo(i, parameter) != Steinberg::kResultOk

@@ -8,11 +8,15 @@
 .gain-control output, .volume-control output { font-variant-numeric: tabular-nums; }
 
 .knob {
+  --knob-size: 36px;
+  --knob-border: 2px;
+  --knob-mark-top: 3px;
+  --knob-mark-height: 8px;
   position: relative;
-  width: 36px;
-  height: 36px;
+  width: var(--knob-size);
+  height: var(--knob-size);
   border-radius: 50%;
-  border: 2px solid #62666b;
+  border: var(--knob-border) solid #62666b;
   background: #15171b;
   box-shadow: 0 2px 3px #111317;
 }
@@ -20,18 +24,39 @@
   content: '';
   position: absolute;
   left: calc(50% - 1px);
-  top: 3px;
+  top: var(--knob-mark-top);
   width: 2px;
-  height: 8px;
+  height: var(--knob-mark-height);
   background: #e9a365;
   transform: rotate(var(--angle));
-  transform-origin: 1px 13px;
+  transform-origin: 1px calc(var(--knob-size) / 2 - var(--knob-border) - var(--knob-mark-top));
   pointer-events: none;
 }
 .knob input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ns-resize; }
-.knob input.relative-knob { touch-action: none; }
+.knob input.relative-knob { pointer-events: none; }
+.knob:has(.relative-knob:enabled) { cursor: ns-resize; touch-action: pan-x pinch-zoom; }
 .knob:focus-within, .fader input:focus-visible { outline: 2px solid #e9a365; outline-offset: 3px; }
 .knob input, .fader input { writing-mode: vertical-lr; direction: rtl; }
+
+.rotary-editor {
+  width: min(360px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: 18px;
+  border: 1px solid #555960;
+  border-radius: 6px;
+  background: #22252a;
+  color: #e5e5e6;
+}
+.rotary-editor::backdrop { background: #0b0c0eb3; }
+.rotary-editor form { display: grid; gap: 12px; }
+.rotary-editor h2 { margin: 0; color: #e9a365; font-size: 1rem; overflow-wrap: anywhere; }
+.rotary-editor output { font-size: 1.4rem; text-align: center; font-variant-numeric: tabular-nums; }
+.rotary-editor input { width: 100%; min-height: var(--knob-touch-size); margin: 0; accent-color: #e9a365; }
+.rotary-editor-adjust, .rotary-editor-actions { display: grid; gap: 6px; }
+.rotary-editor-adjust { grid-template-columns: 1fr 2fr 1fr; }
+.rotary-editor-actions { grid-template-columns: repeat(2, 1fr); }
+.rotary-editor .mixer-button { min-height: var(--knob-touch-size); font-size: .9rem; }
+.rotary-editor button[type="submit"]:enabled { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 
 .fader { display: flex; align-items: stretch; gap: 7px; height: clamp(145px, 29vh, 230px); }
 .meter-column { position: relative; display: grid; justify-items: center; width: 14px; }
@@ -102,6 +127,9 @@
 }
 
 @media (max-width: 640px) {
-  .rack-parameters .knob, .mixer-bank .channel > .gain-control .knob { width: 44px; height: 44px; }
-  .rack-parameters .knob::after, .mixer-bank .channel > .gain-control .knob::after { transform-origin: 1px 17px; }
+  .rack-parameters .knob, .mixer-bank .channel > .gain-control .knob { --knob-size: var(--knob-touch-size); }
+}
+
+@media (any-pointer: coarse) {
+  .knob { --knob-size: var(--knob-touch-size); }
 }

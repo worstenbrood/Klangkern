@@ -8,6 +8,7 @@ import { GainKnob, RotaryKnob } from './components/GainKnob.jsx';
 import { LevelMeter } from './components/LevelMeter.jsx';
 import { Patchbay } from './components/Patchbay.jsx';
 import { PatchToggle } from './components/PatchToggle.jsx';
+import { Presets } from './components/Presets.jsx';
 import { VolumeFader } from './components/VolumeFader.jsx';
 import './style.css';
 
@@ -45,7 +46,7 @@ function OutputChannel({ channel, change }) {
           const value = channel[band];
           return <RotaryKnob key={band} label={label} accessibleLabel={`${label} EQ output ${id}`}
             value={value ?? 0} disabled={value === undefined} min={-12} max={12} step={0.1} reset={0}
-            displayValue={`${value > 0 ? '+' : ''}${(value ?? 0).toFixed(1)}`}
+            formatValue={next => `${next > 0 ? '+' : ''}${next.toFixed(1)}`}
             dragSensitivity={eqDragSensitivity}
             resetHint="Drag up or down. Hold Shift for finer adjustment. Double-click to reset to 0 dB."
             onChange={next => change(id, band, next)} />;
@@ -73,6 +74,7 @@ function App() {
   const [showEffectsPatch, setShowEffectsPatch] = useState(false);
   const [rackBusy, setRackBusy] = useState(false);
   const [activeTab, setActiveTab] = useState('Mixer');
+  const [audioSettingsVersion, setAudioSettingsVersion] = useState(0);
   const requests = React.useRef({});
 
   useEffect(() => {
@@ -216,7 +218,12 @@ function App() {
         ))}
       </div>
       <div id="panel-Settings" role="tabpanel" aria-labelledby="tab-Settings" hidden={activeTab !== 'Settings'}>
-        {activeTab === 'Settings' && <AudioSettings />}
+        {activeTab === 'Settings' && (
+          <>
+            <AudioSettings key={audioSettingsVersion} />
+            <Presets onAudioLoad={() => setAudioSettingsVersion(version => version + 1)} />
+          </>
+        )}
       </div>
       <div id="panel-Effects" role="tabpanel" aria-labelledby="tab-Effects" hidden={activeTab !== 'Effects'}>
         <div className="mixer-toolbar">

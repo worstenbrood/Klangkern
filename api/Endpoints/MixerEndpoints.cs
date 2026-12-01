@@ -31,24 +31,24 @@ internal static class MixerEndpoints
                 : Task.FromResult(Results.BadRequest()));
 
         var channels = app.MapGroup("/api/channels/{id:int}");
-        channels.MapPut("/gain", (int id, Gain body) =>
+        channels.MapPut("/gain", (int id, Gain body, CancellationToken token) =>
             HasChannelId(id) && float.IsFinite(body.Value) && body.Value is >= MinimumGain and <= MaximumGain
-                ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Gain, Level = body.Value })
+                ? audioSettings.SendControlAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Gain, Level = body.Value }, token)
                 : Task.FromResult(Results.BadRequest()));
 
-        channels.MapPut("/volume", (int id, Volume body) =>
+        channels.MapPut("/volume", (int id, Volume body, CancellationToken token) =>
             HasChannelId(id) && float.IsFinite(body.Value) && body.Value is >= MinimumVolume and <= MaximumVolume
-                ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Volume, Level = body.Value })
+                ? audioSettings.SendControlAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Volume, Level = body.Value }, token)
                 : Task.FromResult(Results.BadRequest()));
 
-        channels.MapPut("/mute", (int id, Mute body) =>
+        channels.MapPut("/mute", (int id, Mute body, CancellationToken token) =>
             HasChannelId(id)
-                ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Mute, Enabled = body.Value })
+                ? audioSettings.SendControlAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Mute, Enabled = body.Value }, token)
                 : Task.FromResult(Results.BadRequest()));
 
-        channels.MapPut("/solo", (int id, Solo body) =>
+        channels.MapPut("/solo", (int id, Solo body, CancellationToken token) =>
             HasChannelId(id) && body.Value is bool value
-                ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Solo, Enabled = value })
+                ? audioSettings.SendControlAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Solo, Enabled = value }, token)
                 : Task.FromResult(Results.BadRequest()));
 
         channels.MapPut("/source", (int id, Source body, CancellationToken token) =>
@@ -65,7 +65,7 @@ internal static class MixerEndpoints
                 : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/physicalConnected", (int id, PhysicalConnection body, CancellationToken token) =>
             HasChannelId(id) && body.Value is bool connected
-                ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Physical, Enabled = connected }, token)
+                ? audioSettings.SendControlAsync(engine, new() { Channel = (uint)id, Control = Wire.Control.Physical, Enabled = connected }, token)
                 : Task.FromResult(Results.BadRequest()));
         channels.MapPut("/capturePort", (int id, HardwarePort body, CancellationToken token) =>
             SetHardwarePortAsync(audioSettings, engine, id, Wire.Control.CapturePort, body, token));
@@ -74,9 +74,9 @@ internal static class MixerEndpoints
 
         foreach (var (path, band) in EqBands)
         {
-            channels.MapPut($"/{path}", (int id, Eq body) =>
+            channels.MapPut($"/{path}", (int id, Eq body, CancellationToken token) =>
                 HasChannelId(id) && body.Value is >= MinimumEqDb and <= MaximumEqDb
-                    ? SendRouteAsync(engine, new() { Channel = (uint)id, Control = band, Level = body.Value.Value })
+                    ? audioSettings.SendControlAsync(engine, new() { Channel = (uint)id, Control = band, Level = body.Value.Value }, token)
                     : Task.FromResult(Results.BadRequest()));
         }
     }
@@ -110,8 +110,15 @@ internal static class MixerEndpoints
         if (result.Ack is { } ack)
             return ack.HasRevision ? Results.Ok(new { ok = true, revision = ack.Revision }) : Results.Ok(new { ok = true });
 
-        var message = result.Error switch
+        var statusCode = result.Error is Wire.Error.ChannelUnavailable or Wire.Error.InvalidRequest or Wire.Error.None
+            ? StatusCodes.Status400BadRequest : StatusCodes.Status409Conflict;
+        return Results.Problem(RouteErrorMessage(result), statusCode: statusCode);
+    }
+
+    internal static string RouteErrorMessage(Wire.Reply? result) =>
+        result?.Error switch
         {
+            null => "Audio engine unavailable.",
             Wire.Error.ChannelUnavailable => "This channel is unavailable on the active audio device.",
             Wire.Error.OutputActive => "Mute this output before changing its routing.",
             Wire.Error.MutePending => "The output is still ramping to silence. Try again.",
@@ -125,11 +132,6 @@ internal static class MixerEndpoints
             Wire.Error.Vst3Unavailable => "No free VST3 worker is available for this effect.",
             _ => "Invalid engine command.",
         };
-        var statusCode = result.Error is Wire.Error.ChannelUnavailable or Wire.Error.InvalidRequest or Wire.Error.None
-            ? StatusCodes.Status400BadRequest : StatusCodes.Status409Conflict;
-        return Results.Problem(message, statusCode: statusCode);
-    }
-
     private static IResult EngineUnavailable() =>
         Results.Problem("Audio engine unavailable", statusCode: StatusCodes.Status503ServiceUnavailable);
 

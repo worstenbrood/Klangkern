@@ -85,6 +85,20 @@ For app-managed device selection, start the API as above and run `python3 script
 
 Choose a sound card, sample rate, PCM bit depth and buffer size under **Settings**, then select **Save**. The Pi stores these settings and each card's hardware routes together in `~/.klangkern/audio-config.json`. The launcher applies changes by reopening JACK and the engine while the API and browser stay open. Audio is briefly interrupted, and the mixer updates over WebSocket with the actual audio format and channel counts. Default settings are 48 kHz, Auto PCM and 256 frames with three periods. Explicit 16-bit and 32-bit choices are checked against the negotiated ALSA PCM format. A failed change reports an error and attempts to return to the last working settings. A card without a saved patch starts disconnected, and all outputs start muted after a switch.
 
+### Save and load presets
+
+Under **Settings → Presets**, give the current setup a name and select which sections to save. Choose any of the saved sections when loading a preset. Presets are stored in the same `audio-config.json` as the active settings.
+
+- **Audio settings** stores the selected card, sample rate, PCM bit depth and buffer size.
+- **Mixer** stores input gain, output faders, EQ, mute, solo, and the mixer and physical jack routes for that card.
+- **Effects** stores the rack, parameter values, rack cables and mixer-output effects.
+
+Loading routes or effects can briefly mute outputs. Loading Mixer restores the preset's mute and solo states. A format change on the same card preserves live Mixer and Effects settings unless their preset sections are selected. The launcher applies a different card's saved routing and safe startup defaults. A mixer preset requires its original card and compatible jacks.
+
+On a loopback test API, `POST /api/presets` with `{"name":"Rehearsal","mixer":true,"effects":true}` saves those two sections. Change a gain and an effect parameter, then `POST /api/presets/<id>/load` with `{"effects":true}`. Check `GET /api/status` for the restored effect setting and the current gain. Repeat with `{"mixer":true}` to restore the gain. Run this with a named JACK dummy server and a separate configuration directory to avoid changing live audio.
+
+On touchscreens, swipe a rotary vertically to adjust, tap once to open the precision controls, or double-tap to reset it to its default.
+
 ## Validation
 
 The engine and API generate their IPC types from `protocol/control.proto`. The Unix socket exchanges one binary request and reply per connection. Each frame starts with a four-byte unsigned big-endian size and is limited to 256 KiB. Serialization and validation run on the control thread. The API still serves JSON over HTTP and WebSocket, and the launcher still uses `audio-config.json`.

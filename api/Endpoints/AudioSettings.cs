@@ -5,7 +5,7 @@ using Wire = Klangkern.Control;
 
 namespace Klangkern.Api.Endpoints;
 
-internal sealed class AudioSettings(string directory)
+internal sealed partial class AudioSettings(string directory)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly Regex PcmLine = new(@"^(\d+)-(\d+):\s*([^:]+)", RegexOptions.Compiled);
@@ -65,6 +65,14 @@ internal sealed class AudioSettings(string directory)
         {
             writes.Release();
         }
+    }
+
+    /// <summary>Serializes live controls with preset application and settings changes.</summary>
+    public async Task<IResult> SendControlAsync(EngineClient engine, Wire.ChannelUpdate update, CancellationToken token)
+    {
+        await writes.WaitAsync(token);
+        try { return await MixerEndpoints.SendRouteAsync(engine, update, token); }
+        finally { writes.Release(); }
     }
 
     /// <summary>Changes and saves a route for the active audio device.</summary>
@@ -310,9 +318,9 @@ internal sealed class AudioSettings(string directory)
     internal sealed record AudioSelection(string? Id, int? SampleRate, int? BufferSize, int? BitDepth);
     private sealed record AudioDevice(string Id, string Pcm, string Label, bool Capture, bool Playback,
         Guid? Revision = null, int SampleRate = DefaultSampleRate, int BufferSize = DefaultBufferSize, int BitDepth = 0);
-    private sealed record AudioRuntime(string? Active, string? Error);
+    private sealed record AudioRuntime(string? Active, string? Error, AudioDevice? LastGood);
     private sealed record AudioConfiguration(AudioDevice? Device, Dictionary<string, PortProfile>? PortProfiles,
-        Dictionary<string, Dictionary<string, JsonElement>>? Patchbays = null);
+        Dictionary<string, Dictionary<string, JsonElement>>? Patchbays = null, Dictionary<Guid, SavedPreset>? Presets = null);
     private sealed record PortProfile(Dictionary<int, string> Capture, Dictionary<int, string> Playback);
     private sealed record MixerPatchbay(Dictionary<int, JsonElement> OutputSources);
 }

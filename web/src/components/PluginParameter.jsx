@@ -20,6 +20,6 @@ export function PluginParameter({ accessibleLabel, parameter, value, disabled, u
     onCommit={next => { if (next !== value) update(next); }}
     label={name} accessibleLabel={label} min={min} max={max} step={step} reset={parameter.default}
     dragSensitivity={{ normal: range / 250, fine: range / 1250 }}
-    displayValue={`${(draft * scale).toFixed(decimals)}${unit}`}
+    formatValue={next => `${(next * scale).toFixed(decimals)}${unit}`}
     resetHint={`Drag up or down. Hold Shift for finer adjustment. Double-click to reset ${name}.`} />;
 }

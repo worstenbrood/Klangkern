@@ -141,7 +141,7 @@
 }
 
 @media (max-width: 640px) {
-  .rack-parameters .knob, .mixer-bank .channel > .gain-control .knob { --knob-size: var(--knob-touch-size); }
+  .rack-parameters .knob, .mixer-bank .knob { --knob-size: var(--knob-touch-size); }
 }
 
 @media (any-pointer: coarse) {

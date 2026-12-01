@@ -69,9 +69,6 @@ header p, footer { color: #a2a6ae; font-size: .8rem; }
 .channel-eq .gain-control > span:first-child { grid-column: 1; grid-row: 1; justify-self: end; }
 .channel-eq .gain-control > output { grid-column: 2; grid-row: 1; justify-self: start; }
 .channel-eq .knob {
-  --knob-size: 24px;
-  --knob-mark-top: 2px;
-  --knob-mark-height: 5px;
   grid-column: 1 / -1;
   grid-row: 2;
 }
@@ -178,8 +175,4 @@ footer { margin-top: 14px; }
 
 @media (max-width: 640px), (any-pointer: coarse) {
   .mixer-bank { --minimum-channel-width: 104px; }
-}
-
-@media (any-pointer: coarse) {
-  .channel-eq .knob { --knob-size: var(--knob-touch-size); --knob-mark-top: 3px; --knob-mark-height: 8px; }
 }

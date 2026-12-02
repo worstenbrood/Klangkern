@@ -116,7 +116,7 @@ function App() {
     const state = queue[control];
     if (state) {
       state.value = value;
-      return;
+      return false;
     }
     const update = { value };
     queue[control] = update;
@@ -139,8 +139,10 @@ function App() {
         ...status,
         channels: status.channels.map(channel => channel.id === id ? { ...channel, [key]: sent } : channel),
       }));
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
     } finally {
       delete queue[control];
       setPending(values => ({ ...values, [control]: undefined }));

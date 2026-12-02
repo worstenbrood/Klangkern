@@ -1,5 +1,9 @@
 import { defaultEffectHue } from './patchbayColors.js';
 
+const minimumStackedEffectControls = 4;
+export const stacksEffectControls = (slot, plugin) =>
+  (plugin?.parameters.length ?? 0) + Number(slot.wet != null) >= minimumStackedEffectControls;
+
 export const sourceBit = source => 1 << (source - 1);
 export const disconnectedRoute = rack => rack.routes.length + rack.slots.length + 1;
 export const leftSource = (rack, index) => rack.routes.length + index + 1;

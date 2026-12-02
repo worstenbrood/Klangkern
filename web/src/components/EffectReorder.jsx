@@ -1,21 +1,33 @@
-import React, { useRef, useState } from 'react';
-import { RackIconButton } from './RackIconButton.jsx';
+import { useEffect, useRef, useState } from 'react';
 import { moveEffect } from './rackSlots.js';
 
 const dragThreshold = 4;
+const touchSlop = 8;
+const longPressDelay = 400;
+const controlsSelector = 'button, input, label, .knob';
+
+function clearDrag(drag) {
+  const active = drag.current;
+  if (!active) return;
+  active.detachTouch?.();
+  active.row.removeAttribute('data-dragging');
+  active.row.style.removeProperty('translate');
+  drag.current = null;
+}
 
 export function useEffectReorder(rack, populated, save, busy) {
   const drag = useRef(null);
   const [dropSlot, setDropSlot] = useState(null);
   const reorderable = populated.length > 1;
 
+  useEffect(() => () => clearDrag(drag), []);
+  useEffect(() => {
+    clearDrag(drag);
+    setDropSlot(null);
+  }, [rack.revision, busy]);
+
   function finish() {
-    const active = drag.current;
-    if (active) {
-      active.row.removeAttribute('data-dragging');
-      active.row.style.removeProperty('translate');
-    }
-    drag.current = null;
+    clearDrag(drag);
     setDropSlot(null);
   }
 
@@ -26,16 +38,77 @@ export function useEffectReorder(rack, populated, save, busy) {
     if (next !== rack) save(next);
   }
 
-  function target(event) {
-    for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
+  function target(group, { clientX, clientY }) {
+    for (const element of document.elementsFromPoint(clientX, clientY)) {
       const row = element.closest('[data-effect-slot]');
-      if (row && row !== drag.current.row && event.currentTarget.contains(row))
+      if (row && row !== drag.current.row && group.contains(row))
         return Number(row.dataset.effectSlot);
     }
     return null;
   }
 
+  function translate(active, group, point) {
+    active.row.setAttribute('data-dragging', '');
+    active.row.style.translate = `${point.clientX - active.x}px ${point.clientY - active.y}px`;
+    setDropSlot(target(group, point));
+  }
+
+  function startTouch(event, index) {
+    if (busy || !reorderable || event.touches.length !== 1 || event.target.closest(controlsSelector)) return;
+    finish();
+    const row = event.currentTarget;
+    const group = row.closest('[data-effect-reorder-group]');
+    const touch = event.changedTouches[0];
+    const active = {
+      row, index, touchId: touch.identifier, x: touch.clientX, y: touch.clientY, held: false,
+    };
+    drag.current = active;
+    const doc = row.ownerDocument;
+    const timer = setTimeout(() => {
+      active.held = true;
+      translate(active, group, touch);
+    }, longPressDelay);
+    const matchingTouch = event => Array.from(event.changedTouches).find(point => point.identifier === active.touchId);
+
+    function moveTouch(event) {
+      const point = matchingTouch(event);
+      if (!point) return;
+      if (!active.held) {
+        if (Math.hypot(point.clientX - active.x, point.clientY - active.y) > touchSlop) finish();
+        return;
+      }
+      if (!event.cancelable) return finish();
+      event.preventDefault();
+      translate(active, group, point);
+    }
+
+    function endTouch(event) {
+      const point = matchingTouch(event);
+      if (!point) return;
+      if (!active.held || event.type === 'touchcancel') return finish();
+      if (event.cancelable) event.preventDefault();
+      move(index, target(group, point));
+    }
+
+    function cancelMultipleTouches(event) {
+      if (event.touches.length !== 1) finish();
+    }
+
+    doc.addEventListener('touchstart', cancelMultipleTouches, { passive: true });
+    doc.addEventListener('touchmove', moveTouch, { passive: false });
+    doc.addEventListener('touchend', endTouch, { passive: false });
+    doc.addEventListener('touchcancel', endTouch);
+    active.detachTouch = () => {
+      clearTimeout(timer);
+      doc.removeEventListener('touchstart', cancelMultipleTouches);
+      doc.removeEventListener('touchmove', moveTouch);
+      doc.removeEventListener('touchend', endTouch);
+      doc.removeEventListener('touchcancel', endTouch);
+    };
+  }
+
   const groupProps = {
+    'data-effect-reorder-group': '',
     onPointerMove(event) {
       const active = drag.current;
       if (active?.pointerId !== event.pointerId) return;
@@ -44,14 +117,12 @@ export function useEffectReorder(rack, populated, save, busy) {
       const y = event.clientY - active.y;
       if (!active.moved && Math.hypot(x, y) < dragThreshold) return;
       active.moved = true;
-      active.row.setAttribute('data-dragging', '');
-      active.row.style.translate = `${x}px ${y}px`;
-      setDropSlot(target(event));
+      translate(active, event.currentTarget, event);
     },
     onPointerUp(event) {
       const active = drag.current;
       if (active?.pointerId !== event.pointerId) return;
-      if (active.moved && active.revision === rack.revision) move(active.index, target(event));
+      if (active.moved && active.revision === rack.revision) move(active.index, target(event.currentTarget, event));
       else finish();
     },
     onPointerCancel: cancel,
@@ -67,37 +138,33 @@ export function useEffectReorder(rack, populated, save, busy) {
     const up = populated[position - 1]?.index;
     const down = populated[position + 1]?.index;
     return {
-      rowProps: {
-        'data-effect-slot': index,
-        'data-reorderable': reorderable,
-        'data-drag-ready': !busy && reorderable,
-        'data-drop-target': dropSlot === index,
-        tabIndex: reorderable ? 0 : undefined,
-        'aria-keyshortcuts': reorderable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined,
-        onKeyDown(event) {
-          if (event.target !== event.currentTarget || !event.altKey) return;
-          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      'data-effect-slot': index,
+      'data-drag-ready': !busy && reorderable,
+      'data-drop-target': dropSlot === index,
+      tabIndex: reorderable ? 0 : undefined,
+      'aria-keyshortcuts': reorderable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined,
+      onTouchStart: event => startTouch(event, index),
+      onContextMenu(event) {
+        if (drag.current?.touchId !== undefined && drag.current.row === event.currentTarget)
           event.preventDefault();
-          move(index, event.key === 'ArrowUp' ? up : down);
-        },
-        onPointerDown(event) {
-          if (busy || !reorderable || event.pointerType === 'touch' ||
-              !event.isPrimary || event.button !== 0 ||
-              event.target.closest('button, input, label, .knob')) return;
-          event.preventDefault();
-          drag.current = {
-            pointerId: event.pointerId, revision: rack.revision, index, row: event.currentTarget,
-            x: event.clientX, y: event.clientY, moved: false,
-          };
-          event.currentTarget.setPointerCapture(event.pointerId);
-        },
       },
-      buttons: reorderable && <div className="rack-reorder-buttons">
-        <RackIconButton label={`Move effect ${index + 1} up`} path="m6 15 6-6 6 6"
-          disabled={busy || up == null} onClick={() => move(index, up)} />
-        <RackIconButton label={`Move effect ${index + 1} down`} path="m6 9 6 6 6-6"
-          disabled={busy || down == null} onClick={() => move(index, down)} />
-      </div>,
+      onKeyDown(event) {
+        if (event.target !== event.currentTarget || !event.altKey) return;
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        move(index, event.key === 'ArrowUp' ? up : down);
+      },
+      onPointerDown(event) {
+        if (busy || !reorderable || event.pointerType === 'touch' ||
+            !event.isPrimary || event.button !== 0 ||
+            event.target.closest(controlsSelector)) return;
+        event.preventDefault();
+        drag.current = {
+          pointerId: event.pointerId, revision: rack.revision, index, row: event.currentTarget,
+          x: event.clientX, y: event.clientY, moved: false,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      },
     };
   }
 

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { channelPairLabel, groupMixerChannels, stereoSide } from '../mixerChannels.js';
 import { inputColor } from './patchbayColors.js';
 import { RackIconButton, unplugIconPath } from './RackIconButton.jsx';
+import { disconnectedRoute } from './rackSlots.js';
 import { useJackLayout } from './useJackLayout.js';
 import './patchbay.css';
 
@@ -63,7 +64,7 @@ function PatchCable({ input, start, end, horizontal, preview = false }) {
   );
 }
 
-export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change, patchToolbar, stereoMixer }) {
+export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change, patchToolbar, stereoMixer, rack, saveRack, rackBusy }) {
   const [selected, setSelected] = useState(null);
   const [drag, setDrag] = useState(null);
   const gesture = useRef(null);
@@ -73,14 +74,30 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
   const inputGroupByChannel = new Map(inputGroups.flatMap(group => group.map(channel => [channel.id, group[0].id])));
   const layoutKey = `${inputGroups.length}:${outputGroups.length}`;
   const { positions, horizontal } = useJackLayout(panel, layoutKey);
+  const offRoute = rack ? disconnectedRoute(rack) : null;
+  const rackRoute = id => rack?.routes[id - 1] ?? 0;
+  const usesEffects = id => Boolean(rackRoute(id)) && rackRoute(id) !== offRoute;
 
-  function connect(output, inputId) {
+  function disconnect(group) {
+    const effects = new Set(group.filter(({ id }) => usesEffects(id)).map(({ id }) => id - 1));
+    if (effects.size && rackBusy) return;
+    if (effects.size) saveRack({ ...rack, routes: rack.routes.map((route, index) => effects.has(index) ? offRoute : route) });
+    group.forEach(({ id, source }) => {
+      if (source && rackRoute(id) === 0) change(id, 'source', 0);
+    });
+  }
+
+  async function connect(output, inputId) {
     const input = inputGroups.find(group => group[0].id === inputId);
     if (!input || !output || input.length !== output.length || output.some(channel => channel.source === undefined)) return;
-    output.forEach((channel, side) => {
-      if (channel.source !== input[side].id) change(channel.id, 'source', input[side].id);
-    });
+    const overrides = new Set(output.filter(({ id }) => rackRoute(id) !== 0).map(({ id }) => id - 1));
+    if (overrides.size && rackBusy) return;
     setSelected(null);
+    const changed = await Promise.all(output.map((channel, side) =>
+      channel.source === input[side].id || change(channel.id, 'source', input[side].id)));
+    if (overrides.size && changed.every(Boolean)) {
+      saveRack({ ...rack, routes: rack.routes.map((route, index) => overrides.has(index) ? 0 : route) });
+    }
   }
 
   function startDrag(event, input) {
@@ -164,7 +181,9 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
           <svg className="patch-cables" aria-hidden="true">
             {outputGroups.flatMap(group => {
               const { id } = group[0];
-              const sources = [...new Set(group.map(channel => inputGroupByChannel.get(channel.source)))];
+              const sources = [...new Set(group
+                .filter(channel => rackRoute(channel.id) === 0)
+                .map(channel => inputGroupByChannel.get(channel.source)))];
               return sources.filter(source => source !== undefined).map(source =>
                 <PatchCable key={`${source}:${id}`} input={source}
                   start={positions[`in-${source}`]} end={positions[`out-${id}`]} horizontal={horizontal} />);
@@ -179,13 +198,16 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
               const mute = group.every(channel => channel.mute);
               const editable = group.every(channel => channel.source !== undefined);
               const sourceGroup = inputGroupByChannel.get(group[0].source);
-              const source = group.every(channel => inputGroupByChannel.get(channel.source) === sourceGroup) ? sourceGroup : undefined;
-              const connected = group.some(channel => channel.source);
+              const source = group.every(channel => rackRoute(channel.id) === 0 && inputGroupByChannel.get(channel.source) === sourceGroup)
+                ? sourceGroup : undefined;
+              const effectsActive = group.some(channel => usesEffects(channel.id));
+              const connected = effectsActive || group.some(channel => rackRoute(channel.id) === 0 && channel.source);
               const routeLabel = group.map((channel, side) =>
-                `${group.length > 1 ? `${stereoSide(side)}: ` : ''}${channel.source ? `input ${channel.source}` : 'disconnected'}`).join(', ');
+                `${group.length > 1 ? `${stereoSide(side)}: ` : ''}${usesEffects(channel.id) ? 'Effects' :
+                  rackRoute(channel.id) === 0 && channel.source ? `input ${channel.source}` : 'disconnected'}`).join(', ');
               return (
                 <div className="patch-output" key={id}>
-                  <PatchJack label={`OUT ${label}`} color={inputColor(source)} data-output-jack={id}
+                  <PatchJack label={`OUT ${label}${effectsActive ? ' · FX' : ''}`} color={inputColor(source)} data-output-jack={id}
                     data-patch-point={`out-${id}`}
                     aria-label={`Output jack ${label}, ${routeLabel}`} title={routeLabel}
                     disabled={!editable} onClick={() => connect(group, selected)} />
@@ -198,8 +220,8 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
                         onClick={() => group.forEach(channel => change(channel.id, 'mute', !mute))}>M</button>
                       <RackIconButton className="patch-disconnect" label={`Disconnect output ${label}`}
                         path={unplugIconPath}
-                        disabled={!editable || !connected}
-                        onClick={() => group.forEach(channel => { if (channel.source) change(channel.id, 'source', 0); })} />
+                        disabled={!connected || (effectsActive && rackBusy)}
+                        onClick={() => disconnect(group)} />
                     </div>
                   </div>
                 </div>

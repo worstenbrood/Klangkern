@@ -127,9 +127,9 @@
     --patch-cable-direction: horizontal;
     --patch-control-height: 36px;
     --patch-hardware-height: var(--patch-control-height);
-    --patch-bank-gap: clamp(18px, 8vw, 42px);
+    --patch-bank-gap: clamp(24px, 10vw, 52px);
     --patch-jack-label-space: 22px;
-    --patch-row-height: calc(var(--patch-hardware-height) + var(--patch-control-height) + var(--patch-jack-label-space) + var(--knob-touch-size) + 14px);
+    --patch-row-height: calc(var(--patch-hardware-height) + var(--patch-jack-label-space) + var(--knob-touch-size) + 11px);
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--patch-bank-gap) minmax(0, 1fr);
     align-items: start;
@@ -152,7 +152,7 @@
   .patch-panel-hardware .patch-output {
     display: grid;
     width: 100%;
-    grid-template-rows: var(--patch-hardware-height) var(--patch-control-height) calc(var(--knob-touch-size) + var(--patch-jack-label-space));
+    grid-template-rows: var(--patch-hardware-height) calc(var(--knob-touch-size) + var(--patch-jack-label-space));
     gap: 3px 6px;
     align-items: center;
   }
@@ -163,14 +163,18 @@
   .patch-panel-hardware .patch-output .patch-jack { touch-action: manipulation; }
   .patch-panel-hardware .patch-input .patch-port-select { position: static; transform: none; }
   .patch-panel-hardware .patch-output-controls { display: contents; }
-  .patch-panel-hardware .patch-jack { grid-row: 3; align-self: end; }
+  .patch-panel-hardware .patch-jack { grid-row: 2; align-self: end; }
   .patch-panel-hardware .patch-input .patch-jack { grid-column: 2; }
   .patch-panel-hardware .patch-output .patch-jack { grid-column: 1; }
   .patch-panel-hardware .patch-port-select { grid-area: 1 / 1 / 2 / -1; width: 100%; }
   .patch-panel-hardware .patch-port-pair { position: static; transform: none; grid-area: 1 / 1 / 2 / -1; grid-template-columns: 1fr; width: 100%; }
   .patch-panel-hardware .patch-port-pair .patch-port-select { grid-area: auto; }
-  .patch-panel-hardware .patch-output-actions { grid-area: 2 / 1 / 3 / -1; }
-  .patch-panel-hardware .patch-output-actions button { min-width: var(--patch-control-height); padding-inline: 2px; }
+  .patch-panel-hardware .patch-output-actions {
+    grid-area: 2 / 2;
+    align-self: end;
+    margin-block-end: calc((var(--knob-touch-size) - var(--patch-control-height)) / 2);
+  }
+  .patch-panel-hardware .patch-output-actions button { width: var(--patch-control-height); min-width: 24px; padding-inline: 2px; }
   .patch-panel-hardware .patch-output-actions button,
   .patch-panel-hardware .patch-port-select { min-height: var(--patch-control-height); }
 }

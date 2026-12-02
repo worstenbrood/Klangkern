@@ -14,7 +14,7 @@ In **Effects**, add up to eight mono Saturation or Trim instances and set their 
 
 The launcher saves the rack, parameters and cables per audio device under `patchbays.<device>.effectRack` in `audio-config.json`. Saved racks start with outputs muted. Multiple VST3 effects can share the rack and be patched in series.
 
-Drag an effect row to reorder the rack. On touchscreens, use the up and down buttons. The effect's cables and color move with it, so signal order still follows the patchbay connections.
+Drag an effect row to reorder the rack. On touchscreens, press and hold an effect row, then drag it. The effect's cables and color move with it, so signal order still follows the patchbay connections.
 
 Stereo VST3 buses have independently patchable **L** and **R** jacks. Mono buses keep one jack. Multiple cables into the same input jack are summed. Existing stereo input cables are restored on both jacks to preserve their mix. Existing stereo output cables stay on **L**.
 When updating an existing installation, rebuild and deploy the engine and VST3 probe together because worker blocks now carry both input and output channels.

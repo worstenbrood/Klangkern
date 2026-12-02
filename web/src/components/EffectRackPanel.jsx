@@ -4,7 +4,7 @@ import { useEffectReorder } from './EffectReorder.jsx';
 import { EffectEnabled } from './EffectEnabled.jsx';
 import { defaultEffectHue, effectColor } from './patchbayColors.js';
 import { RackIconButton } from './RackIconButton.jsx';
-import { disconnectedRoute, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit } from './rackSlots.js';
+import { disconnectedRoute, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit, stacksEffectControls } from './rackSlots.js';
 import './effect-rack.css';
 
 const emptySlot = { kind: 0, sources: 0, bypass: false, parameters: [] };
@@ -67,11 +67,10 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
         </select>
       </div>
       {populated.map(({ slot, index, plugin }, position) => {
-        const { rowProps, buttons } = controls(position);
-        const controlCount = (plugin?.parameters.length ?? 0) + Number(slot.wet != null);
+        const rowProps = controls(position);
         return (
           <article className="effect-unit" data-effect-enabled={!slot.bypass} {...rowProps}
-            data-stacked-controls={controlCount >= 3 ? '' : undefined}
+            data-stacked-controls={stacksEffectControls(slot, plugin) ? '' : undefined}
             style={{ '--rack-effect-color': effectColor(index, slot) }} key={`${index}:${slot.kind}`}>
             <div className="rack-effect-heading">
               <EffectEnabled label={`Enable effect ${index + 1}`} checked={!slot.bypass} disabled={busy}
@@ -81,7 +80,6 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
                 {plugin?.format !== 'internal' && vst3UnavailableSlots.includes(index + 1)
                   && <small>Plugin unavailable</small>}
               </div>
-              {buttons}
             </div>
             <div className="rack-parameters">
               {plugin?.parameters.map((parameter, parameterIndex) => (

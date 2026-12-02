@@ -3,7 +3,6 @@ import { EffectRackPanel } from '../components/EffectRackPanel.jsx';
 
 export default function EffectsView({ data, rackBusy, saveRack, effectType, setEffectType }) {
   if (!data?.effectRack || !data.effectPlugins) return null;
-
   return (
     <EffectRackPanel key={data.deviceProfile} rack={data.effectRack} plugins={data.effectPlugins}
       vst3AvailableKinds={data.vst3AvailableKinds ?? []} vst3UnavailableSlots={data.vst3UnavailableSlots ?? []}

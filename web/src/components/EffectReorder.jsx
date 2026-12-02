@@ -4,7 +4,7 @@ import { moveEffect } from './rackSlots.js';
 const dragThreshold = 4;
 const touchSlop = 8;
 const longPressDelay = 400;
-const controlsSelector = 'button, input, label, .knob';
+const controlsSelector = 'button, input, label, .knob, [data-editor-input]';
 
 export const effectPositionChanged = 'effect-position-changed';
 

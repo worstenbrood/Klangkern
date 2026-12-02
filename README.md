@@ -211,5 +211,28 @@ The same test discovered ADelay and AGain Sample Accurate from one folder and sw
 
 The multi-instance test chained ADelay → AGain and measured 752 samples with a 240-sample delay. Two ADelay instances with independent 240- and 480-sample settings measured 1232 samples together, including four 128-frame transport periods. The test rejected a third instance of the same class and restored both instances after restart with outputs muted.
 
+### Experimental X11 editor preview
+
+The preview opens an independent VST3 editor instance. Mouse and touch gestures reach that editor, and normalized parameter edits are applied through the rack API. The live rack uses its own DSP workers. Use a plug-in with a native ARM64 X11 editor. Changes that a plug-in keeps in private state outside its exposed parameters stay in the editor instance.
+
+Build the VST3 probe with `-DKLANGKERN_VST3_EDITOR=ON` and install the X11 development headers, Xvfb, xauth and X11 utilities. With the Rust API and React bundle built, run the preview on a separate loopback port using an unused X display number.
+
+```sh
+KLANGKERN_API_PORT=15081 bash scripts/start-vst3-editor-preview.sh \
+  :99 /path/to/klangkern-vst3-probe /path/to/Effect.vst3 CLASS_ID \
+  api/target/release/klangkern-api
+```
+
+Open **Effects** in the web app while the preview API is running, and use the icon in the top-right corner of a VST3 rack card to toggle its preview. The UI matches previews by VST3 class ID and occurrence in the rack. Use the 32-character class ID from the VST3 catalog when launching each editor. The launcher creates a private Xvfb server and gives the sandboxed editor access only to that display. The Rust API opens the capture connection for a same-origin WebSocket. When running the preview API on a separate port, route `/api/effects/editor/ws` to it from the web app's LAN reverse proxy and preserve the original Host and Origin headers. XDamage and XFixes identify dirty rectangles, and the API compares their pixels with the previous image before sending binary WebSocket patches to the canvas. A new viewer or window resize receives a full image.
+
+To preview more effects, append a `:DISPLAY BUNDLE CLASS_ID` triple per effect after the API executable, up to eight editors in total. Give each editor a different unused display. The browser receives a list of editors over the shared WebSocket and routes each patch to the matching canvas. An editor that closes stops sending patches while the other previews remain open.
+
+With Xvfb, xauth, Python Xlib and websocket-client installed, run the preview transport regression test against a built Linux API:
+
+```sh
+xvfb-run -n 99 -s '-screen 0 640x480x24' \
+  python3 api/tests/editor_preview_contract.py api/target/release/klangkern-api
+```
+
 ## Codex handover
 Start with [CODEX_START.md](CODEX_START.md) and [AGENTS.md](AGENTS.md). Additional architecture, milestones, measurements, original photos and both concept renders are under `docs/`.

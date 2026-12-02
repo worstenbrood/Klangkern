@@ -1,4 +1,6 @@
 mod endpoints;
+#[cfg(target_os = "linux")]
+mod editor_preview;
 mod engine;
 mod http;
 mod settings;

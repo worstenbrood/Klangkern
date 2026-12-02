@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# < 5 || ($# - 5) % 3 != 0 || ($# - 5) / 3 >= 8 )); then
+    printf 'Usage: %s :DISPLAY PROBE BUNDLE CLASS_ID API_BINARY [:DISPLAY BUNDLE CLASS_ID ...]\n' "$0" >&2
+    exit 2
+fi
+script_dir=$(dirname "$(realpath -e -- "$0")")
+probe=$(realpath -e -- "$2")
+api=$(realpath -e -- "$5")
+first_display=$1 first_bundle=$3 first_class=$4
+shift 5
+
+work=$(mktemp -d)
+processes=()
+files=()
+cleanup() {
+    local pid
+    for pid in "${processes[@]}"; do kill "$pid" 2>/dev/null || true; done
+    wait || true
+    if (( ${#files[@]} )); then rm -f -- "${files[@]}"; fi
+    rmdir -- "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+api_authority="$work/api.Xauthority"
+files+=("$api_authority")
+touch "$api_authority"
+windows=
+
+start_editor() {
+    local display=$1 bundle=$2 class=$3
+    if [[ ! $display =~ ^:[0-9]+$ || ! $class =~ ^[0-9A-Fa-f]{32}$ ]]; then
+        printf 'Expected a local X display and a VST3 class ID.\n' >&2
+        return 2
+    fi
+    local number=${display#:} title=${bundle%/}
+    title=${title##*/}
+    title=${title%.vst3}
+    if [[ -S /tmp/.X11-unix/X$number || -e /tmp/.X${number}-lock ]]; then
+        printf 'Choose an unused Xvfb display number.\n' >&2
+        return 2
+    fi
+    local authority="$work/Xauthority.$number" pipe="$work/editor.$number"
+    local cookie window attempt xvfb editor
+    files+=("$authority" "$pipe.in" "$pipe.out")
+    touch "$authority"
+    mkfifo -m 600 "$pipe.in" "$pipe.out"
+    cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    xauth -q -f "$authority" source - <<<"add $display MIT-MAGIC-COOKIE-1 $cookie"
+    xauth -q -f "$api_authority" source - <<<"add $display MIT-MAGIC-COOKIE-1 $cookie"
+    Xvfb "$display" -screen 0 1920x1200x24 -nolisten tcp -auth "$authority" &
+    xvfb=$!
+    processes+=("$xvfb")
+    for (( attempt=0; attempt<100; attempt++ )); do
+        if DISPLAY=$display XAUTHORITY=$authority xdpyinfo >/dev/null 2>&1; then break; fi
+        kill -0 "$xvfb" || return 1
+        sleep .05
+    done
+    (( attempt < 100 )) || { printf 'Xvfb did not start.\n' >&2; return 1; }
+    KLANGKERN_EDITOR_DISPLAY=$display XAUTHORITY=$authority \
+        bash "$script_dir/probe-vst3.sh" "$probe" "$bundle" "$class" --editor <>"$pipe.in" >"$pipe.out" &
+    editor=$!
+    processes+=("$editor")
+    local deadline=$((SECONDS + 10))
+    while (( SECONDS < deadline )) && IFS= read -r -t "$((deadline - SECONDS))" window; do
+        if [[ $window =~ ^[0-9]+$ ]]; then break; fi
+    done <>"$pipe.out"
+    if [[ ! ${window:-} =~ ^[0-9]+$ ]]; then
+        printf 'VST3 editor did not open.\n' >&2
+        return 1
+    fi
+    printf -v windows '%s%s\t%s\t%s\t%s\t%s\n' "$windows" "$display" "$window" "$class" "$title" "$pipe"
+}
+
+start_editor "$first_display" "$first_bundle" "$first_class"
+while (( $# )); do
+    start_editor "$1" "$2" "$3"
+    shift 3
+done
+XAUTHORITY=$api_authority KLANGKERN_EDITOR_WINDOWS=$windows "$api" &
+api_pid=$!
+processes+=("$api_pid")
+wait "$api_pid"

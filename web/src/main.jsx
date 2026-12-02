@@ -77,6 +77,7 @@ function App() {
       socket.onmessage = event => {
         if (!active) return;
         const message = JSON.parse(event.data);
+        const previousServerRackRevision = status?.effectRack?.revision;
         if (message?.delta) {
           if (!status) return;
           status = { ...status, ...message.delta };
@@ -88,7 +89,15 @@ function App() {
         } else {
           status = message;
         }
-        setData(status?.channels ? status : null);
+        const snapshot = status?.channels ? status : null;
+        setData(previous => {
+          if (message?.delta && snapshot && snapshot.effectRack?.revision >= previousServerRackRevision
+            && previous?.deviceProfile === snapshot.deviceProfile
+            && previous?.effectRack?.revision > snapshot.effectRack?.revision) {
+            return { ...snapshot, effectRack: previous.effectRack };
+          }
+          return snapshot;
+        });
         setConfiguration(status?.configuration ?? null);
         setConnectionStatus(status?.channels ? 'online' : 'offline');
       };
@@ -166,8 +175,8 @@ function App() {
   const outputs = channels?.slice(0, data.playbackPorts?.length ?? channels.length) ?? [];
   const patchOpen = tab?.patch === path;
 
-  async function saveRack(rack) {
-    setRackBusy(true);
+  async function saveRack(rack, { background = false } = {}) {
+    if (!background) setRackBusy(true);
     setError('');
     try {
       const response = await fetch('/api/effects/rack', {
@@ -177,12 +186,14 @@ function App() {
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw Error(result.detail ?? 'Could not change effects rack.');
+      const saved = { ...rack, revision: result.revision };
       setData(status => status?.deviceProfile === data.deviceProfile && status?.effectRack?.revision === rack.revision
-        ? { ...status, effectRack: { ...rack, revision: result.revision } } : status);
+        ? { ...status, effectRack: saved } : status);
+      return saved;
     } catch (err) {
       setError(err.message);
     } finally {
-      setRackBusy(false);
+      if (!background) setRackBusy(false);
     }
   }
 

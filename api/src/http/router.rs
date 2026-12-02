@@ -42,6 +42,11 @@ pub fn router(app: App, web: PathBuf) -> Router {
             put(move |state, id, body| endpoints::channel(state, id, control, body)),
         );
     }
+    #[cfg(target_os = "linux")]
+    let api = api.route(
+        routes::EFFECT_EDITOR_WS,
+        get(crate::editor_preview::connect),
+    );
     let mut router = api
         .route_layer(middleware::from_fn(finish_writes))
         .with_state(app);

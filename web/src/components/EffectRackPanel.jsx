@@ -1,9 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { PluginParameter } from './PluginParameter.jsx';
 import { useEffectReorder } from './EffectReorder.jsx';
 import { EffectEnabled } from './EffectEnabled.jsx';
 import { defaultEffectHue, effectColor } from './patchbayColors.js';
 import { RackIconButton } from './RackIconButton.jsx';
+import { useEditorPreviews } from './useEditorPreviews.js';
+import { RackEditorCanvas } from './RackEditorCanvas.jsx';
+import { useNativeRackEdits } from './useNativeRackEdits.js';
 import { disconnectedRoute, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit, stacksEffectControls } from './rackSlots.js';
 import './effect-rack.css';
 
@@ -11,6 +14,8 @@ const emptySlot = { kind: 0, sources: 0, bypass: false, parameters: [] };
 const dryWet = { name: 'Dry/Wet', type: 'float', min: -1, max: 1, step: 0.05, default: 0, unit: '' };
 const toWet = mix => (mix + 1) / 2;
 const fromWet = wet => wet * 2 - 1;
+const editorIcon = 'M3 5h18v14H3zM3 9h18';
+const parametersIcon = 'M5 4v16m7-16v16m7-16v16M3 9h4m3 6h4m3-8h4';
 
 export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType }) {
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
@@ -18,8 +23,24 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
   const populated = useMemo(() => populatedSlots(rack, plugins), [rack, plugins]);
   const effectChoices = useMemo(() => plugins.filter(plugin => plugin.format === effectType), [plugins, effectType]);
   const setSlot = (index, value) => save(replaceSlot(rack, index, value));
+  const [nativeViews, setNativeViews] = useState({});
+  const queueEdit = useNativeRackEdits(rack, busy, save);
+  const { phase, editors, send } = useEditorPreviews(populated.some(({ index, slot, plugin }) =>
+    plugin?.format === 'vst3' && nativeViews[index] === slot.kind), applyNativeEdit);
+  const instances = new Map();
 
   const { groupProps, controls } = useEffectReorder(rack, populated, save, busy);
+
+  function applyNativeEdit(id, parameter, value) {
+    const editor = editors.find(editor => editor.id === id);
+    if (!editor) return;
+    const occurrence = editors.filter(candidate => candidate.classId === editor.classId).indexOf(editor);
+    const target = populated.filter(({ plugin }) => plugin?.format === 'vst3'
+      && plugin.id.toUpperCase() === editor.classId)[occurrence];
+    if (!target || nativeViews[target.index] !== target.slot.kind) return;
+    const parameterIndex = target.plugin.parameters.findIndex(candidate => candidate.id === parameter);
+    if (parameterIndex >= 0) queueEdit(target.index, target.slot, parameterIndex, value);
+  }
 
   function hasFreeWorker(kind) {
     const available = vst3AvailableKinds.filter(value => value === kind).length;
@@ -68,8 +89,15 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
       </div>
       {populated.map(({ slot, index, plugin }, position) => {
         const rowProps = controls(position);
+        const vst3 = plugin?.format === 'vst3';
+        const native = vst3 && nativeViews[index] === slot.kind;
+        const classId = vst3 ? plugin.id.toUpperCase() : null;
+        const instance = instances.get(classId) ?? 0;
+        if (vst3) instances.set(classId, instance + 1);
+        const editor = native ? editors.filter(editor => editor.classId === classId)[instance] : null;
         return (
           <article className="effect-unit" data-effect-enabled={!slot.bypass} {...rowProps}
+            data-has-editor={vst3 || undefined} data-native-editor={native || undefined}
             data-stacked-controls={stacksEffectControls(slot, plugin) ? '' : undefined}
             style={{ '--rack-effect-color': effectColor(index, slot) }} key={`${index}:${slot.kind}`}>
             <div className="rack-effect-heading">
@@ -81,7 +109,19 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
                   && <small>Plugin unavailable</small>}
               </div>
             </div>
-            <div className="rack-parameters">
+            {vst3 && <RackIconButton className="mixer-button rack-icon rack-editor-toggle"
+              label={`${native ? 'Show parameters for' : 'Show native editor for'} ${plugin.name} ${index + 1}`}
+              path={native ? parametersIcon : editorIcon} aria-pressed={native}
+              onClick={() => setNativeViews(previous => ({ ...previous, [index]: native ? undefined : slot.kind }))} />}
+            {native ? (
+              <div className="rack-editor-preview">
+                {phase === 'connected' && editor?.status === 'ready'
+                  ? <RackEditorCanvas editor={editor} send={send}
+                    values={plugin.parameters.map((parameter, i) => [Number(parameter.id), slot.parameters[i]])} />
+                  : <p role="status">{phase === 'connecting' || editor?.status === 'loading'
+                    ? 'Opening native preview…' : 'Native preview unavailable for this instance.'}</p>}
+              </div>
+            ) : <div className="rack-parameters">
               {plugin?.parameters.map((parameter, parameterIndex) => (
                 <PluginParameter key={parameter.id} accessibleLabel={`${parameter.name} effect ${index + 1}`}
                   parameter={parameter} disabled={busy}
@@ -90,7 +130,7 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
                     parameters: slot.parameters.map((current, position) => position === parameterIndex ? value : current),
                   })} />
               ))}
-            </div>
+            </div>}
             <div className="rack-effect-actions rack-fixed-controls">
               {slot.wet != null && <PluginParameter accessibleLabel={`Dry/Wet effect ${index + 1}`}
                 parameter={dryWet} value={fromWet(slot.wet)} disabled={busy}

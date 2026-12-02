@@ -36,3 +36,11 @@ add_executable(klangkern-vst3-probe
 add_dependencies(klangkern-vst3-probe vst3_worker_python)
 target_include_directories(klangkern-vst3-probe PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(klangkern-vst3-probe PRIVATE sdk_hosting PkgConfig::JACK protobuf::libprotobuf ${CMAKE_DL_LIBS})
+
+option(KLANGKERN_VST3_EDITOR "Build the isolated Linux X11 editor host" OFF)
+if(KLANGKERN_VST3_EDITOR)
+    pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
+    target_sources(klangkern-vst3-probe PRIVATE worker/editor_window.cpp)
+    target_compile_definitions(klangkern-vst3-probe PRIVATE KLANGKERN_VST3_EDITOR=1)
+    target_link_libraries(klangkern-vst3-probe PRIVATE PkgConfig::X11)
+endif()

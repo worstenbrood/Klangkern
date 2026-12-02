@@ -10,6 +10,9 @@
 #include "../worker/stream_worker.hpp"
 #include "../worker/parameter_layout.hpp"
 #include "../protocol/worker_protocol.hpp"
+#ifdef KLANGKERN_VST3_EDITOR
+#include "../worker/editor_window.hpp"
+#endif
 
 #include <array>
 #include <cmath>
@@ -163,15 +166,19 @@ void verify_delay(IComponent& component, IEditController& controller, const std:
 int main(int argc, char** argv)
 {
     if (argc < 3 || argc > 5) {
-        std::cerr << "Usage: klangkern-vst3-probe BUNDLE --scan | BUNDLE CLASS [--verify-delay PARAMETER|--jack|--stream RATE]\n";
+        std::cerr << "Usage: klangkern-vst3-probe BUNDLE --scan | BUNDLE CLASS [--verify-delay PARAMETER|--jack|--stream RATE|--editor]\n";
         return 2;
     }
     try {
         const std::string mode = argc >= 4 ? argv[3] : "";
         const bool streaming = mode == "--stream";
+        const bool editor = mode == "--editor";
+#ifndef KLANGKERN_VST3_EDITOR
+        require(!editor, "The probe was built without X11 editor support");
+#endif
         const bool verify = mode == "--verify-delay";
         const bool scanning = std::string(argv[2]) == "--scan" && argc == 3;
-        require(streaming || verify ? argc == 5 : argc <= 4 && (mode.empty() || mode == "--jack"),
+        require(streaming || verify ? argc == 5 : argc <= 4 && (mode.empty() || mode == "--jack" || editor),
             "Unknown VST3 mode or invalid arguments");
         unsigned rate = 0;
         if (streaming) {
@@ -191,7 +198,7 @@ int main(int argc, char** argv)
         factory.setHostContext(&host);
         for (const auto& info : factory.classInfos()) {
             if (info.category() != kVstAudioEffectClass ||
-                (!scanning && (streaming ? info.ID().toString() != argv[2] : info.name() != argv[2])))
+                (!scanning && (streaming || editor ? info.ID().toString() != argv[2] : info.name() != argv[2])))
                 continue;
             try {
                 auto provider = owned(new PlugProvider(factory, info));
@@ -201,6 +208,10 @@ int main(int argc, char** argv)
                 require(component && controller, "VST3 component or controller unavailable");
                 if (streaming)
                     return run_vst3_stream(*component, *controller, rate);
+#ifdef KLANGKERN_VST3_EDITOR
+                if (editor)
+                    return run_vst3_editor(*controller);
+#endif
                 if (verify)
                     verify_delay(*component, *controller, argv[4]);
                 write_catalog(info, *component, *controller);

@@ -26,7 +26,9 @@
 }
 
 .rack-add { display: flex; align-items: center; gap: .65rem; margin-bottom: .4rem; }
-.effect-unit:has(.rack-parameters) { grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; }
+.effect-unit:has(.rack-parameters) {
+  grid-template-columns: minmax(min(32%, 13rem), 1fr) minmax(0, auto) auto;
+}
 .effect-unit[data-effect-enabled="false"],
 .rack-effect-row[data-effect-enabled="false"] { filter: grayscale(1); opacity: .75; }
 .rack-effect-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .45rem; overflow-wrap: anywhere; }

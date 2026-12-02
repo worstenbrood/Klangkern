@@ -6,6 +6,7 @@
 #include "../vst3/host/rack_bridge.hpp"
 #include "engine_config.hpp"
 #include "patch_fade.hpp"
+#include "rack_history.hpp"
 #include "control.pb.h"
 
 #include <jack/jack.h>
@@ -79,14 +80,18 @@ private:
     std::array<ThreeBandEqualizer, channel_count> equalizers{};
     effect_rack::Rack audio_rack, next_rack;
     std::array<effect_rack::Plan, channel_count> rack_plans{};
+    effect_rack::Plan rack_order;
+    std::unique_ptr<RackHistory> rack_history;
+    RackHistory::Delays rack_delays{};
     struct VstSlot {
-        effect_rack::Plan plan;
         vst3::RackBridge* bridge{};
         unsigned first_sequence{};
-        const vst3::AudioBlock* wet{};
+        unsigned input_delay{};
+        bool has_input{};
     };
     std::array<VstSlot, effect_rack::count> vst_slots{};
     unsigned vst_sequence{};
+    unsigned previous_frame_count{};
     std::array<const internal_plugins::Plugin*, effect_rack::count> audio_plugins{};
     unsigned audio_rack_version{};
     std::array<float, effect_rack::count> rack_mix{};

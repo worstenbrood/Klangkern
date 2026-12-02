@@ -123,6 +123,7 @@ bool Engine::assign_workers(effect_rack::Rack& next, const effect_rack::Rack& cu
 
 int Engine::run(const char* socket_path)
 {
+    rack_history = std::make_unique<RackHistory>();
     std::unique_ptr<jack_client_t, decltype(&jack_client_close)> connection{
         jack_client_open(jack_client_name, JackNoStartServer, nullptr), jack_client_close};
     auto* client = connection.get();

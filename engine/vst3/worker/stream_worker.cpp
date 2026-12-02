@@ -86,6 +86,9 @@ public:
         data.inputs = &input_bus;
         data.outputs = &output_bus;
         data.inputParameterChanges = &changes;
+        // DPF processors require an output parameter sink even when the host
+        // does not expose their output-only parameters.
+        data.outputParameterChanges = &output_changes;
         for (unsigned i = 0; i < layout.size; ++i) {
             const auto& parameter = layout.entries[i];
             const bool host_bypass = (parameter.flags & ParameterInfo::kIsBypass) && parameter.stepCount == 1;
@@ -98,6 +101,7 @@ public:
         }
         const auto result = processor->process(data);
         changes.clearQueue();
+        output_changes.clearQueue();
         if (output_channels == 1)
             std::copy_n(output[0].begin(), request.frames, output[1].begin());
         return result == kResultOk;
@@ -111,6 +115,7 @@ private:
     FUnknownPtr<IAudioProcessor> processor;
     vst3::ParameterLayout layout;
     ParameterChanges changes{vst3::maximum_parameters};
+    ParameterChanges output_changes{vst3::maximum_parameters};
     std::array<float, vst3::maximum_parameters> applied{};
     unsigned input_channels{}, output_channels{};
 };

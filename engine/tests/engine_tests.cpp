@@ -2,7 +2,9 @@
 #include "../dsp/effects.hpp"
 #include "../routing/effect_rack.hpp"
 #include "../dsp/equalizer.hpp"
+#include "../runtime/rack_history.hpp"
 #include <cassert>
+#include <memory>
 #include <sstream>
 
 void test_effect_rack()
@@ -134,8 +136,36 @@ float test_tone_energy(float frequency, ThreeBandEqualizer::Gains gains)
     return energy;
 }
 
+void test_rack_latency()
+{
+    using klangkern::RackHistory;
+    using namespace effect_rack;
+    auto history = std::make_unique<RackHistory>();
+    RackHistory::Delays delays{};
+    const unsigned first = left_source(0);
+    const unsigned second = left_source(1);
+    const unsigned junction = source_bit(1) | source_bit(first);
+    delays[first - 1] = vst3::latency_blocks;
+    const unsigned input_delay = RackHistory::input_delay(delays, junction);
+    assert(input_delay == vst3::latency_blocks);
+    delays[second - 1] = input_delay + vst3::latency_blocks;
+    for (unsigned block = 0; block < RackHistory::depth + 1; ++block) {
+        history->begin(1);
+        history->write(1)[0] = block == 0 ? 1.f : 0.f;
+        history->write(first)[0] = history->mix(delays, source_bit(1), delays[first - 1], 0);
+        assert(history->mix(delays, junction, input_delay, 0) == (block == input_delay ? 2.f : 0.f));
+        history->write(second)[0] = history->mix(delays, junction, delays[second - 1], 0);
+        assert(history->read(second, 0, 0) == (block == delays[second - 1] ? 2.f : 0.f));
+    }
+    history->invalidate(second);
+    assert(history->read(second, 0, 0) == 0.f);
+    history->begin(2);
+    assert(history->read(1, 1, 0) == 0.f);
+}
+
 int main() {
     test_effect_rack();
+    test_rack_latency();
     test_stereo_routes();
     assert(apply_saturation(.25f, 0.f) == .25f);
     assert(apply_saturation(.25f, 1.f) > .5f);

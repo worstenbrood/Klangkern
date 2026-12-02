@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CpuLoad } from './components/CpuLoad.jsx';
+import { ResourceMeters } from './components/ResourceMeters.jsx';
 import { PatchToggle } from './components/PatchToggle.jsx';
 import { RackIconButton } from './components/RackIconButton.jsx';
 import { tabs, useNavigation } from './navigation.js';
@@ -228,7 +228,7 @@ function App() {
             </p>
           </div>
         </div>
-        <CpuLoad percent={data?.cpuLoadPercent} />
+        <ResourceMeters cpu={data?.cpuLoadPercent} memory={data?.memoryUsage} />
       </header>
       {savePresetOpen && <ViewLoadBoundary>
         <Suspense fallback={<p className="view-loading" role="status">Loading preset editor…</p>}>

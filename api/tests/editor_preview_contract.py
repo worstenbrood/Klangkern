@@ -86,7 +86,16 @@ def main():
                         {"id": 1, "title": "First effect", "classId": first_class.upper()},
                         {"id": 2, "title": "Second effect", "classId": second_class.upper()},
                     ]
-                    initial = [viewport.recv(), viewport.recv()]
+                    expect_quiet(viewport)
+                    viewport.settimeout(2)
+                    viewport.send(json.dumps({"editor": 1, "type": "subscribe", "active": True}))
+                    first_frame = viewport.recv()
+                    second.fill_rectangle(red, 2, 2, 4, 4)
+                    connection.sync()
+                    expect_quiet(viewport)
+                    viewport.settimeout(2)
+                    viewport.send(json.dumps({"editor": 2, "type": "subscribe", "active": True}))
+                    initial = [first_frame, viewport.recv()]
                     assert sorted(struct.unpack_from("<7H", frame) for frame in initial) == [
                         (1, 128, 96, 0, 0, 128, 96), (2, 100, 50, 0, 0, 100, 50),
                     ]
@@ -123,6 +132,15 @@ def main():
                     viewport.settimeout(2)
                     resized = viewport.recv()
                     assert struct.unpack_from("<7H", resized) == (1, 140, 100, 0, 0, 140, 100)
+                    viewport.send(json.dumps({"editor": 1, "type": "subscribe", "active": False}))
+                    time.sleep(.1)
+                    window.fill_rectangle(red, 10, 10, 8, 8)
+                    connection.sync()
+                    expect_quiet(viewport)
+                    viewport.settimeout(2)
+                    viewport.send(json.dumps({"editor": 1, "type": "subscribe", "active": True}))
+                    reopened = viewport.recv()
+                    assert struct.unpack_from("<7H", reopened) == (1, 140, 100, 0, 0, 140, 100)
                 finally:
                     viewport.close()
             finally:

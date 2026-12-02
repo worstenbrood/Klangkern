@@ -31,9 +31,14 @@ pub(super) fn run(
     display: &str,
     window: u32,
     id: u16,
+    generation: u64,
     frame_interval: Duration,
     sender: &Sender<Update>,
+    active: impl Fn() -> bool,
 ) -> Result<()> {
+    if !active() {
+        return Ok(());
+    }
     let (connection, screen) = x11rb::connect(Some(display))?;
     let setup = connection.setup();
     let screen = &setup.roots[screen];
@@ -79,13 +84,13 @@ pub(super) fn run(
         .check()?;
     connection.xfixes_create_region(region, &[])?.check()?;
     connection.damage_subtract(damage, 0u32, 0u32)?;
-    let mut frame = Frame::new(&connection, window, id)?;
+    let mut frame = Frame::new(&connection, window, id, generation)?;
     let initial = frame.bounds;
     if !capture(&connection, window, &mut frame, initial, true, sender)? {
         return Ok(());
     }
 
-    while !sender.is_closed() {
+    while active() && !sender.is_closed() {
         let mut changed = false;
         for _ in 0..64 {
             match connection.poll_for_event()? {
@@ -110,11 +115,14 @@ pub(super) fn run(
         // Coalesce bursts before fetching accumulated damage. Drawing after
         // subtraction produces another notification for the next iteration.
         thread::sleep(frame_interval);
+        if !active() {
+            break;
+        }
         connection.damage_subtract(damage, 0u32, region)?;
         let changes = connection.xfixes_fetch_region(region)?.reply()?;
         let geometry = connection.get_geometry(window)?.reply()?;
         if (geometry.width, geometry.height) != (frame.bounds.width, frame.bounds.height) {
-            frame = Frame::new(&connection, window, id)?;
+            frame = Frame::new(&connection, window, id, generation)?;
             let full = frame.bounds;
             if !capture(&connection, window, &mut frame, full, true, sender)? {
                 break;
@@ -139,12 +147,13 @@ pub(super) fn run(
 
 struct Frame {
     id: u16,
+    generation: u64,
     bounds: Rectangle,
     pixels: Vec<u8>,
 }
 
 impl Frame {
-    fn new(connection: &RustConnection, window: u32, id: u16) -> Result<Self> {
+    fn new(connection: &RustConnection, window: u32, id: u16, generation: u64) -> Result<Self> {
         let geometry = connection.get_geometry(window)?.reply()?;
         let (width, height) = (geometry.width, geometry.height);
         if !(1..=MAX_WIDTH).contains(&width)
@@ -155,6 +164,7 @@ impl Frame {
         }
         Ok(Self {
             id,
+            generation,
             bounds: Rectangle {
                 x: 0,
                 y: 0,
@@ -248,7 +258,9 @@ fn capture(
     if image.data.len() != usize::from(rect.width) * usize::from(rect.height) * RGBA {
         return Err("Unexpected X11 pixel stride".into());
     }
-    Ok(frame
-        .patch(rect, &image.data, initial)
-        .is_none_or(|patch| sender.blocking_send(Update::Pixels(patch)).is_ok()))
+    Ok(frame.patch(rect, &image.data, initial).is_none_or(|patch| {
+        sender
+            .blocking_send(Update::Pixels(frame.id, frame.generation, patch))
+            .is_ok()
+    }))
 }

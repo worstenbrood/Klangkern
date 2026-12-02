@@ -27,8 +27,17 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
   const [nativeViews, setNativeViews] = useState({});
   const [vstView] = useState(readVstViewSettings);
   const queueEdit = useNativeRackEdits(rack, busy, save);
-  const { phase, editors, send } = useEditorPreviews(populated.some(({ index, slot, plugin }) =>
-    plugin?.format === 'vst3' && nativeViews[index] === slot.kind), applyNativeEdit, vstView.frameRate);
+  const openEditors = useMemo(() => {
+    const occurrences = new Map();
+    return populated.flatMap(({ index, slot, plugin }) => {
+      if (plugin?.format !== 'vst3') return [];
+      const classId = plugin.id.toUpperCase();
+      const occurrence = occurrences.get(classId) ?? 0;
+      occurrences.set(classId, occurrence + 1);
+      return nativeViews[index] === slot.kind ? [{ classId, occurrence }] : [];
+    });
+  }, [populated, nativeViews]);
+  const { phase, editors, send } = useEditorPreviews(openEditors.length > 0, applyNativeEdit, vstView.frameRate, openEditors);
   const instances = new Map();
 
   const { groupProps, controls } = useEffectReorder(rack, populated, save, busy);
@@ -99,7 +108,7 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
         const editor = native ? editors.filter(editor => editor.classId === classId)[instance] : null;
         return (
           <article className="effect-unit" data-effect-enabled={!slot.bypass} {...rowProps}
-            data-has-editor={vst3 || undefined} data-native-editor={native || undefined}
+            data-native-editor={native || undefined}
             data-stacked-controls={stacksEffectControls(slot, plugin) ? '' : undefined}
             style={{ '--rack-effect-color': effectColor(index, slot) }} key={`${index}:${slot.kind}`}>
             <div className="rack-effect-heading">
@@ -137,9 +146,10 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
               {slot.wet != null && <PluginParameter accessibleLabel={`Dry/Wet effect ${index + 1}`}
                 parameter={dryWet} value={fromWet(slot.wet)} disabled={busy}
                 update={mix => setSlot(index, { ...slot, wet: toWet(mix) })} />}
-              <RackIconButton label={`Remove effect ${index + 1}`} disabled={busy}
-                path="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6" onClick={() => remove(index)} />
             </div>
+            <RackIconButton className="mixer-button rack-icon rack-remove-effect"
+              label={`Remove effect ${index + 1}`} disabled={busy}
+              path="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6" onClick={() => remove(index)} />
           </article>
         );
       })}

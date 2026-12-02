@@ -37,12 +37,13 @@ h1 { margin: 0; color: #e9a365; letter-spacing: .12em; font-size: clamp(1.25rem,
 .build-version { display: inline-block; color: #a2a6ae; font-size: .75rem; }
 header p, footer { color: #a2a6ae; font-size: .8rem; }
 .mixer-header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px 16px; }
-.cpu-load { width: clamp(86px, 22vw, 170px); padding-top: 6px; margin-left: auto; }
-.cpu-load-track { height: 9px; overflow: hidden; border-radius: 2px; background: #0b0c0e; }
-.cpu-load-fill { height: 100%; background: #61ac83; }
-.cpu-load-fill[data-state="warning"] { background: #e9a365; }
-.cpu-load-fill[data-state="critical"] { background: #eb6868; }
-.cpu-load-value { display: block; margin-top: 5px; text-align: center; color: #b9bdc5; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.resource-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: clamp(132px, 22vw, 170px); padding-top: 6px; margin-left: auto; }
+.resource-meter-track { height: 9px; overflow: hidden; border-radius: 2px; background: #0b0c0e; }
+.resource-meter-fill { height: 100%; background: #61ac83; }
+.resource-meter-fill[data-state="warning"] { background: #e9a365; }
+.resource-meter-fill[data-state="critical"] { background: #eb6868; }
+.resource-meter-value { display: block; margin-top: 5px; text-align: center; color: #b9bdc5; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.resource-memory-amount { white-space: nowrap; }
 .mixer-description { margin-block: .8rem; }
 .mixer-description p { margin: 0; line-height: 1.4; }
 .audio-status { display: flex; align-items: flex-start; gap: .45em; font-variant-numeric: tabular-nums; }
@@ -171,7 +172,7 @@ footer { margin-top: 14px; }
 @media (max-width: 640px) {
   .mixer-header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(72px, 22vw, 110px);
+    grid-template-columns: minmax(0, 1fr) clamp(116px, 34vw, 156px);
     align-items: center;
     gap: 6px 12px;
     margin-bottom: 14px;
@@ -179,7 +180,8 @@ footer { margin-top: 14px; }
   .mixer-heading { display: contents; }
   .mixer-header h1 { grid-column: 1 / -1; }
   .mixer-description { margin: 0; }
-  .mixer-header .cpu-load { width: 100%; padding-top: 0; }
+  .mixer-header .resource-meters { width: 100%; padding-top: 0; }
+  .resource-meter-value { font-size: .7rem; }
   .mixer-button.tab-preset-save { width: 44px; }
   .mixer-tab-bar { gap: 5px; }
   .mixer-tab {

@@ -25,9 +25,10 @@ function applyPatch(editors, update) {
 
 const disconnected = { phase: 'connecting', editors: [] };
 
-export function useEditorPreviews(enabled, onParameter, frameRate) {
+export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) {
   const [state, setState] = useState(disconnected);
   const connection = useRef(null);
+  const subscribed = useRef(new Set());
   const parameterHandler = useRef(onParameter);
   useEffect(() => { parameterHandler.current = onParameter; }, [onParameter]);
   const send = useCallback((editor, command) => {
@@ -46,6 +47,7 @@ export function useEditorPreviews(enabled, onParameter, frameRate) {
     url.searchParams.set('fps', frameRate);
     const socket = new WebSocket(url, protocol);
     connection.current = socket;
+    subscribed.current = new Set();
     socket.binaryType = 'arraybuffer';
 
     socket.onmessage = event => {
@@ -88,6 +90,21 @@ export function useEditorPreviews(enabled, onParameter, frameRate) {
       setState(disconnected);
     };
   }, [enabled, frameRate]);
+
+  useEffect(() => {
+    if (!enabled || state.phase !== 'connected') return;
+    const active = new Set(openEditors.flatMap(({ classId, occurrence }) => {
+      const editor = state.editors.filter(editor => editor.classId === classId)[occurrence];
+      return editor ? [editor.id] : [];
+    }));
+    for (const id of subscribed.current) {
+      if (!active.has(id)) send(id, { type: 'subscribe', active: false });
+    }
+    for (const id of active) {
+      if (!subscribed.current.has(id)) send(id, { type: 'subscribe', active: true });
+    }
+    subscribed.current = active;
+  }, [enabled, openEditors, send, state]);
 
   return { ...state, send };
 }

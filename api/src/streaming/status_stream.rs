@@ -1,4 +1,4 @@
-use super::{cpu_load::CpuLoad, delta::delta};
+use super::{cpu_load::CpuLoad, delta::delta, memory_usage::MemoryUsage};
 use crate::{
     engine::{Engine, project},
     settings::Settings,
@@ -60,6 +60,7 @@ impl StatusStream {
             let mut tick = interval(POLL_INTERVAL);
             tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
             let mut cpu = CpuLoad::default();
+            let mut memory = MemoryUsage::default();
             loop {
                 tick.tick().await;
                 let Some(publisher) = owner.upgrade() else {
@@ -73,7 +74,12 @@ impl StatusStream {
                 }
                 let (status, configuration) = tokio::join!(engine.status(), settings.version());
                 let snapshot = match status {
-                    Some(status) => project(&status, cpu.sample().await, Some(configuration)),
+                    Some(status) => {
+                        let (load, usage) = tokio::join!(cpu.sample(), memory.sample());
+                        let mut snapshot = project(&status, load, Some(configuration));
+                        snapshot["memoryUsage"] = usage;
+                        snapshot
+                    }
                     None => json!({"configuration": configuration}),
                 };
                 let previous = publisher

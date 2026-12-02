@@ -25,6 +25,9 @@ pub(super) struct Command {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(super) enum Operation {
+    Subscribe {
+        active: bool,
+    },
     Pointer {
         x: u16,
         y: u16,
@@ -97,6 +100,7 @@ pub(super) fn interact(
     let mut pressed_button = 0;
     while let Some(operation) = commands.blocking_recv() {
         match operation {
+            Operation::Subscribe { .. } => {}
             Operation::Pointer {
                 x,
                 y,

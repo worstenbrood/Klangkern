@@ -66,6 +66,14 @@ def read_json(filename):
         return None
 
 
+def file_version(filename):
+    try:
+        info = (SETTINGS / filename).stat()
+        return info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size
+    except OSError:
+        return None
+
+
 def effect_rack_settings(rack):
     if not isinstance(rack, dict):
         return ""
@@ -269,12 +277,24 @@ def run(args):
     workers = []
     runtime = read_json("audio-runtime.json") or {}
     last_good = validate_device(runtime.get("lastGood")) or validate_device(read_json("audio-last-good.json"))
+    config_version = legacy_version = object()
+    configuration = legacy_device = None
     write_runtime(last_good=last_good)
     try:
         while running:
-            configuration = read_json(AUDIO_CONFIG)
+            version = file_version(AUDIO_CONFIG)
+            if version != config_version:
+                configuration = read_json(AUDIO_CONFIG)
+                if configuration is not None or version is None:
+                    config_version = version
+            if configuration is None:
+                version = file_version("audio-device.json")
+                if version != legacy_version:
+                    legacy_device = read_json("audio-device.json")
+                    if legacy_device is not None or version is None:
+                        legacy_version = version
             requested = validate_device(configuration.get("device") if configuration is not None
-                                        else read_json("audio-device.json"))
+                                        else legacy_device)
             scan = scan_source(configuration, args, SETTINGS)
             if requested is not None and (requested, scan) != attempted:
                 attempted = (requested, scan)

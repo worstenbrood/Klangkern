@@ -1,4 +1,4 @@
-use super::{delta::delta, options::Options};
+use super::{options::Options, status_stream::Snapshot};
 use crate::App;
 use axum::{
     extract::{
@@ -8,7 +8,6 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use tokio::{sync::watch, time::timeout};
 
@@ -44,7 +43,7 @@ pub async fn connect(
 
 async fn send_updates(
     mut socket: WebSocket,
-    mut receiver: watch::Receiver<Option<Arc<Value>>>,
+    mut receiver: watch::Receiver<Option<Arc<Snapshot>>>,
     options: Options,
 ) {
     let mut previous = None;
@@ -58,14 +57,14 @@ async fn send_updates(
                 if result.is_err() { return; }
                 let Some(snapshot) = receiver.borrow_and_update().clone() else { continue; };
                 let payload = if options.delta == ENABLED_QUERY_FLAG {
-                    delta(previous.as_deref(), &snapshot)
-                } else if options.configuration != ENABLED_QUERY_FLAG && snapshot.get("channels").is_none() {
-                    Some(Value::Null)
+                    snapshot.update(previous.as_ref())
+                } else if options.configuration != ENABLED_QUERY_FLAG && snapshot.value.get("channels").is_none() {
+                    Some("null".into())
                 } else {
-                    Some((*snapshot).clone())
+                    Some(snapshot.full())
                 };
                 if let Some(payload) = payload {
-                    let send = socket.send(Message::Text(payload.to_string().into()));
+                    let send = socket.send(Message::Text(payload));
                     if !timeout(SEND_TIMEOUT, send).await.is_ok_and(|result| result.is_ok()) { return; }
                     previous = Some(snapshot);
                 }

@@ -102,7 +102,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
         for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
             const float sample = process_sample(input[frame], gain, false);
             if (block) (*block)[frame] = sample;
-            peak = std::fmax(peak, std::fabs(sample));
+            peak = std::max(peak, std::fabs(sample));
         }
 
         input_peaks[channel].store(peak, std::memory_order_relaxed);
@@ -157,8 +157,10 @@ int Engine::process(jack_nframes_t frame_count) noexcept
         const unsigned output_delay = rack_delays[effect_rack::left_source(slot) - 1];
         const unsigned right_sources = effect.right_input();
         const bool shared_input = right_sources == effect.sources;
-        const auto dry_left_input = history.mix(rack_delays, effect.sources, output_delay, input_buffers, input_gains);
-        const auto dry_right_input = shared_input ? RackHistory::Mix{}
+        const bool fully_wet = wet && rack_mix[slot] == 1.f && mix_target[slot] == 1.f;
+        const auto dry_left_input = fully_wet ? RackHistory::Mix{}
+            : history.mix(rack_delays, effect.sources, output_delay, input_buffers, input_gains);
+        const auto dry_right_input = shared_input || fully_wet ? RackHistory::Mix{}
             : history.mix(rack_delays, right_sources, output_delay, input_buffers, input_gains);
         if (request) {
             const auto send_left = history.mix(rack_delays, effect.sources, stage.input_delay, input_buffers, input_gains);
@@ -232,7 +234,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
                 sample = equalizer.process(process_sample(input[frame], 1.f, false));
             }
             output[frame] = process_sample(sample, level, false);
-            peak = std::fmax(peak, std::fabs(output[frame]));
+            peak = std::max(peak, std::fabs(output[frame]));
         }
 
         equalizer.end_block();

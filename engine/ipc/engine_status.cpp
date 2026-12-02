@@ -1,6 +1,8 @@
 #include "../runtime/engine.hpp"
 #include "../routing/hardware_ports.hpp"
+#include <algorithm>
 #include <cstdlib>
+#include <string_view>
 
 namespace klangkern {
 using namespace engine_config;
@@ -52,6 +54,18 @@ wire::Reply Engine::status_reply(jack_client_t* client)
     };
     set_ports(JackPortIsOutput, *status.mutable_capture_ports());
     set_ports(JackPortIsInput, *status.mutable_playback_ports());
+    // Reuse the physical port lists rather than looking up each connected
+    // port's JACK metadata again for every channel.
+    const auto set_connections = [](jack_port_t* mixer_port, const auto& physical_ports,
+                                     const auto& on_match) {
+        const auto** names = jack_port_get_connections(mixer_port);
+        for (auto current = names; current && *current; ++current) {
+            const std::string_view name = *current;
+            if (std::find(physical_ports.begin(), physical_ports.end(), name) != physical_ports.end())
+                on_match(*current);
+        }
+        jack_free(names);
+    };
     const unsigned solo = solo_mask.load(std::memory_order_relaxed);
     for (unsigned channel = 0; channel < channel_count; ++channel) {
         auto* entry = status.add_channels();
@@ -68,12 +82,13 @@ wire::Reply Engine::status_reply(jack_client_t* client)
         entry->set_mid(eq[ThreeBandEqualizer::mid_band]);
         entry->set_high(eq[ThreeBandEqualizer::high_band]);
         const auto playback = hardware_ports::playback_name(channel + first_channel);
-        if (hardware_ports::is_physical_playback(client, playback))
-            entry->set_physical_connected(jack_port_connected_to(outputs[channel], playback.c_str()) != 0);
-        const auto capture_ports = hardware_ports::connections(client, inputs[channel], JackPortIsOutput);
-        const auto playback_ports = hardware_ports::connections(client, outputs[channel], JackPortIsInput);
-        if (!capture_ports.empty()) entry->set_capture_port(capture_ports.front());
-        if (!playback_ports.empty()) entry->set_playback_port(playback_ports.front());
+        set_connections(inputs[channel], status.capture_ports(), [&](const char* name) {
+            if (entry->capture_port().empty()) entry->set_capture_port(name);
+        });
+        set_connections(outputs[channel], status.playback_ports(), [&](const char* name) {
+            if (entry->playback_port().empty()) entry->set_playback_port(name);
+            if (playback == name) entry->set_physical_connected(true);
+        });
     }
     write_rack(*status.mutable_effect_rack());
     static const auto catalog = [] {

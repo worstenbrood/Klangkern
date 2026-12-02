@@ -9,7 +9,7 @@ use axum::{
 };
 use serde_json::Value as JsonValue;
 use serde_json::json;
-use std::{path::Path, sync::atomic::Ordering};
+use std::{collections::HashMap, path::Path, sync::atomic::Ordering};
 use tokio::fs;
 use uuid::Uuid;
 
@@ -19,6 +19,7 @@ pub(super) async fn discover_devices() -> Vec<Device> {
         return Vec::new();
     };
     let mut devices = Vec::new();
+    let mut card_ids = HashMap::new();
     for line in pcm.lines() {
         let Some((address, description)) = line.split_once(':') else {
             continue;
@@ -29,10 +30,16 @@ pub(super) async fn discover_devices() -> Vec<Device> {
         let (Ok(card), Ok(index)) = (card.parse::<u32>(), index.parse::<u32>()) else {
             continue;
         };
-        let Ok(card_id) = fs::read_to_string(root.join(format!("card{card}/id"))).await else {
-            break;
+        if let std::collections::hash_map::Entry::Vacant(entry) = card_ids.entry(card) {
+            entry.insert(
+                fs::read_to_string(root.join(format!("card{card}/id")))
+                    .await
+                    .ok(),
+            );
+        }
+        let Some(card_id) = card_ids[&card].as_deref().map(str::trim) else {
+            continue;
         };
-        let card_id = card_id.trim();
         if card_id.is_empty()
             || !card_id
                 .bytes()
@@ -67,10 +74,14 @@ const CAPTURE_MARKER: &str = ": capture ";
 const PLAYBACK_MARKER: &str = ": playback ";
 
 pub async fn get_audio(State(app): State<App>) -> Response {
-    let Ok(config) = app.settings.configuration().await else {
+    let (config, runtime, devices) = tokio::join!(
+        app.settings.configuration(),
+        app.settings.runtime(),
+        discover_devices(),
+    );
+    let Ok(config) = config else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let runtime = app.settings.runtime().await;
     let device = config.device.as_ref();
     let folder = config
         .vst3
@@ -84,7 +95,7 @@ pub async fn get_audio(State(app): State<App>) -> Response {
                 .into_owned()
         });
     Json(
-        json!({"devices": discover_devices().await, "selected": device.map(|device| &device.id),
+        json!({"devices": devices, "selected": device.map(|device| &device.id),
         "sampleRate": device.map_or(DEFAULT_SAMPLE_RATE, |device| device.sample_rate),
         "bufferSize": device.map_or(DEFAULT_BUFFER_SIZE, |device| device.buffer_size),
         "bitDepth": device.map_or(super::DEFAULT_BIT_DEPTH, |device| device.bit_depth),

@@ -19,6 +19,8 @@ public:
         if (new_source)
             low_ = high_lowpass_ = 0.f;
         targets_ = targets;
+        const Gains unity{1.f, 1.f, 1.f};
+        flat_ = gains_ == unity && targets_ == unity;
         for (unsigned band = 0; band < band_count; ++band)
             steps_[band] = frames ? (targets_[band] - gains_[band]) / frames : 0.f;
     }
@@ -30,6 +32,7 @@ public:
 
         low_ += low_alpha_ * (sample - low_);
         high_lowpass_ += high_alpha_ * (sample - high_lowpass_);
+        if (flat_) return sample;
         for (unsigned band = 0; band < band_count; ++band)
             gains_[band] += steps_[band];
 
@@ -68,4 +71,5 @@ private:
     float high_alpha_{};
     float low_{};
     float high_lowpass_{};
+    bool flat_{};
 };

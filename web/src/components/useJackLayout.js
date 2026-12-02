@@ -14,7 +14,13 @@ export function useJackLayout(panel, layoutKey, positionEvent) {
         return [jack.dataset.patchPoint, [rect.left - bounds.left + rect.width / 2, rect.top - bounds.top + rect.height / 2]];
       }));
       const horizontal = getComputedStyle(element).getPropertyValue('--patch-cable-direction').trim() === 'horizontal';
-      setLayout({ positions, horizontal });
+      setLayout(previous => {
+        const keys = Object.keys(positions);
+        if (previous.horizontal === horizontal && keys.length === Object.keys(previous.positions).length
+          && keys.every(key => previous.positions[key]?.[0] === positions[key][0]
+            && previous.positions[key]?.[1] === positions[key][1])) return previous;
+        return { positions, horizontal };
+      });
     }
 
     measure();

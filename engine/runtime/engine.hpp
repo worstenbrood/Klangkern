@@ -23,7 +23,7 @@ namespace wire = control;
 /// Owns the mixer state shared by the JACK callback and the serial control loop.
 class Engine {
 public:
-    explicit Engine(volatile std::sig_atomic_t& running) noexcept : running_(running) {}
+    explicit Engine(std::atomic<bool>& running) noexcept : running_(running) {}
     int run(const char* socket_path);
 
 private:
@@ -51,7 +51,7 @@ private:
     wire::Reply status_reply(jack_client_t* client);
     void write_rack(wire::Rack& message) const;
 
-    volatile std::sig_atomic_t& running_;
+    std::atomic<bool>& running_;
 
     std::array<jack_port_t*, channel_count> inputs{}, outputs{};
     std::array<std::atomic<float>, channel_count> gains{}, volumes{}, input_peaks{}, output_peaks{};

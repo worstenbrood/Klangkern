@@ -48,16 +48,14 @@ async fn read_counters() -> Option<(u64, u64)> {
     if counters.next()? != CPU_LINE_PREFIX {
         return None;
     }
-    let values: Vec<u64> = counters
-        .take(CPU_COUNTER_COUNT)
-        .map(str::parse)
-        .collect::<Result<_, _>>()
-        .ok()?;
-    if values.len() != CPU_COUNTER_COUNT {
-        return None;
+    let mut total = 0;
+    let mut idle = 0;
+    for index in 0..CPU_COUNTER_COUNT {
+        let value: u64 = counters.next()?.parse().ok()?;
+        total += value;
+        if index == IDLE_INDEX || index == IOWAIT_INDEX {
+            idle += value;
+        }
     }
-    Some((
-        values.iter().sum(),
-        values[IDLE_INDEX] + values[IOWAIT_INDEX],
-    ))
+    Some((total, idle))
 }

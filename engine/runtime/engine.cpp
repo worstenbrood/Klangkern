@@ -141,7 +141,7 @@ int Engine::run(const char* socket_path)
         return 0;
     }, this);
     jack_on_shutdown(client, [](void* context) {
-        static_cast<Engine*>(context)->running_ = 0;
+        static_cast<Engine*>(context)->running_.store(false, std::memory_order_relaxed);
     }, this);
 
     restore_mixer();

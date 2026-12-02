@@ -29,12 +29,14 @@ bool transfer_frame(int peer, short event, Clock::time_point deadline, char* dat
     while (size) {
         const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
         if (remaining.count() <= 0) return false;
-        pollfd io{peer, event, 0};
-        const int ready = poll(&io, 1, static_cast<int>(remaining.count()));
-        if (ready < 0 && errno == EINTR) continue;
-        if (ready <= 0) return false;
         const auto count = transfer(data, size);
-        if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            pollfd io{peer, event, 0};
+            const int ready = poll(&io, 1, static_cast<int>(remaining.count()));
+            if (ready > 0 || (ready < 0 && errno == EINTR)) continue;
+            return false;
+        }
         if (count <= 0) return false;
         data += count;
         size -= static_cast<std::size_t>(count);
@@ -73,7 +75,7 @@ void handle_peer(int peer, const ControlCommand& handle_command)
 }
 }
 
-int run_control_socket(const char* path, const volatile std::sig_atomic_t& running, const ControlCommand& handle_command)
+int run_control_socket(const char* path, const std::atomic<bool>& running, const ControlCommand& handle_command)
 {
     sockaddr_un address{};
     if (std::strlen(path) >= sizeof(address.sun_path)) {
@@ -94,7 +96,7 @@ int run_control_socket(const char* path, const volatile std::sig_atomic_t& runni
         return 1;
     }
 
-    while (running) {
+    while (running.load(std::memory_order_relaxed)) {
         pollfd poll_listener{listener, POLLIN, 0};
         if (poll(&poll_listener, 1, control_poll_interval_ms) <= 0)
             continue;

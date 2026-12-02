@@ -36,17 +36,19 @@ impl Engine {
 
         const MAX_FRAME: usize = 256 * 1024;
         const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
-        let bytes = super::wire::Request {
+        let request = super::wire::Request {
             operation: Some(operation),
-        }
-        .encode_to_vec();
-        if bytes.is_empty() || bytes.len() > MAX_FRAME {
+        };
+        let size = request.encoded_len();
+        if size == 0 || size > MAX_FRAME {
             return None;
         }
+        let mut frame = Vec::with_capacity(size + std::mem::size_of::<u32>());
+        frame.extend_from_slice(&(size as u32).to_be_bytes());
+        request.encode(&mut frame).ok()?;
         timeout(REQUEST_TIMEOUT, async {
             let mut socket = UnixStream::connect(&self.0).await.ok()?;
-            socket.write_u32(bytes.len() as u32).await.ok()?;
-            socket.write_all(&bytes).await.ok()?;
+            socket.write_all(&frame).await.ok()?;
             let size = socket.read_u32().await.ok()? as usize;
             if size == 0 || size > MAX_FRAME {
                 return None;

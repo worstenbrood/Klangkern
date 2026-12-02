@@ -24,7 +24,10 @@ public:
         return head - read_index.load(std::memory_order_acquire) < slots.size() ? &slots[head % slots.size()] : nullptr;
     }
 
-    void publish() noexcept { write_index.fetch_add(1, std::memory_order_release); }
+    void publish() noexcept
+    {
+        write_index.store(write_index.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+    }
 
     const AudioBlock* readable() const noexcept
     {
@@ -32,12 +35,16 @@ public:
         return tail != write_index.load(std::memory_order_acquire) ? &slots[tail % slots.size()] : nullptr;
     }
 
-    void release() noexcept { read_index.fetch_add(1, std::memory_order_release); }
+    void release() noexcept
+    {
+        read_index.store(read_index.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+    }
 
 private:
     static_assert((queue_capacity & (queue_capacity - 1)) == 0);
     std::array<AudioBlock, queue_capacity> slots{};
-    alignas(64) std::atomic<unsigned> write_index{}, read_index{};
+    alignas(64) std::atomic<unsigned> write_index{};
+    alignas(64) std::atomic<unsigned> read_index{};
 };
 
 class RackBridge {

@@ -6,11 +6,12 @@
 
 namespace {
 constexpr int socket_argument = 1;
-volatile std::sig_atomic_t running = 1;
+static_assert(std::atomic<bool>::is_always_lock_free);
+std::atomic<bool> running{true};
 
 void stop(int)
 {
-    running = 0;
+    running.store(false, std::memory_order_relaxed);
 }
 }
 

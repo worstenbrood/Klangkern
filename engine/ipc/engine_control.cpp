@@ -19,7 +19,7 @@ bool Engine::begin_patch_fade(unsigned outputs)
     if (!outputs) return true;
     const auto request = patch_fade.begin(outputs);
     const auto deadline = std::chrono::steady_clock::now() + patch_fade_timeout;
-    while (running_ && std::chrono::steady_clock::now() < deadline) {
+    while (running_.load(std::memory_order_relaxed) && std::chrono::steady_clock::now() < deadline) {
         if (patch_fade.ready(request)) return true;
         std::this_thread::sleep_for(patch_fade_poll_interval);
     }

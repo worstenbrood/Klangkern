@@ -25,7 +25,7 @@ function applyPatch(editors, update) {
 
 const disconnected = { phase: 'connecting', editors: [] };
 
-export function useEditorPreviews(enabled, onParameter) {
+export function useEditorPreviews(enabled, onParameter, frameRate) {
   const [state, setState] = useState(disconnected);
   const connection = useRef(null);
   const parameterHandler = useRef(onParameter);
@@ -43,6 +43,7 @@ export function useEditorPreviews(enabled, onParameter) {
     const publish = phase => setState({ phase, editors: [...editors.values()] });
     const url = new URL(effectEditorSocketPath, window.location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('fps', frameRate);
     const socket = new WebSocket(url, protocol);
     connection.current = socket;
     socket.binaryType = 'arraybuffer';
@@ -86,7 +87,7 @@ export function useEditorPreviews(enabled, onParameter) {
       socket.close();
       setState(disconnected);
     };
-  }, [enabled]);
+  }, [enabled, frameRate]);
 
   return { ...state, send };
 }

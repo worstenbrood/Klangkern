@@ -20,7 +20,6 @@ const MAX_WIDTH: u16 = 1920;
 const MAX_HEIGHT: u16 = 1200;
 const MAX_RECTS: usize = 16;
 const RGBA: usize = 4;
-const FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const DISCONNECT_CHECK: Timespec = Timespec {
     tv_sec: 0,
     tv_nsec: 250_000_000,
@@ -28,7 +27,13 @@ const DISCONNECT_CHECK: Timespec = Timespec {
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
-pub(super) fn run(display: &str, window: u32, id: u16, sender: &Sender<Update>) -> Result<()> {
+pub(super) fn run(
+    display: &str,
+    window: u32,
+    id: u16,
+    frame_interval: Duration,
+    sender: &Sender<Update>,
+) -> Result<()> {
     let (connection, screen) = x11rb::connect(Some(display))?;
     let setup = connection.setup();
     let screen = &setup.roots[screen];
@@ -104,7 +109,7 @@ pub(super) fn run(display: &str, window: u32, id: u16, sender: &Sender<Update>) 
         }
         // Coalesce bursts before fetching accumulated damage. Drawing after
         // subtraction produces another notification for the next iteration.
-        thread::sleep(FRAME_INTERVAL);
+        thread::sleep(frame_interval);
         connection.damage_subtract(damage, 0u32, region)?;
         let changes = connection.xfixes_fetch_region(region)?.reply()?;
         let geometry = connection.get_geometry(window)?.reply()?;

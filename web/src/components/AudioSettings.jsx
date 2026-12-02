@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { VstViewSettings } from './VstViewSettings.jsx';
 
 const settingsUrl = '/api/settings/audio';
 const vst3SettingsUrl = '/api/settings/vst3';
@@ -136,6 +137,7 @@ export function AudioSettings({ revision, runtime }) {
       </form>
       <Vst3Settings settings={settings} saving={saving} setSaving={setSaving}
         update={vst3Directory => setSettings(current => ({ ...current, vst3Directory }))} />
+      <VstViewSettings />
     </div>
   );
 }

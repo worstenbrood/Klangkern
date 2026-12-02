@@ -3,16 +3,18 @@ import React, { useEffect, useRef } from 'react';
 const xButtons = [1, 2, 3];
 const scrollUp = 4;
 const scrollDown = 5;
-const moveInterval = 1000 / 30;
 
-export function RackEditorCanvas({ editor, values, send }) {
+export function RackEditorCanvas({ editor, values, send, settings }) {
   const { id, canvas } = editor;
   const container = useRef(null);
   const synced = useRef(null);
   const dragging = useRef(false);
+  const { interactive, wheel, pointerRate, scale } = settings;
 
   useEffect(() => {
     container.current.replaceChildren(canvas);
+    if (!interactive) return;
+    const moveInterval = 1000 / pointerRate;
     let held = null;
     let moveTimer = null;
     let latestMove = null;
@@ -79,7 +81,7 @@ export function RackEditorCanvas({ editor, values, send }) {
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
     canvas.addEventListener('lostpointercapture', up);
-    canvas.addEventListener('wheel', scroll, { passive: false });
+    if (wheel) canvas.addEventListener('wheel', scroll, { passive: false });
     canvas.addEventListener('contextmenu', context);
     return () => {
       clearMove();
@@ -93,7 +95,7 @@ export function RackEditorCanvas({ editor, values, send }) {
       canvas.removeEventListener('wheel', scroll);
       canvas.removeEventListener('contextmenu', context);
     };
-  }, [canvas, id, send]);
+  }, [canvas, id, send, interactive, wheel, pointerRate]);
 
   useEffect(() => {
     const encoded = JSON.stringify(values);
@@ -106,5 +108,5 @@ export function RackEditorCanvas({ editor, values, send }) {
     for (const [parameter, value] of changed) editor.parameterValues.set(parameter, Math.fround(value));
   }, [canvas, editor, id, send, values]);
 
-  return <div ref={container} data-editor-input />;
+  return <div ref={container} data-editor-input={interactive || undefined} style={{ maxWidth: `${scale}%` }} />;
 }

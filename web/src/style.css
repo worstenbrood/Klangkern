@@ -158,7 +158,9 @@ footer { margin-top: 14px; }
 .audio-settings h2 { color: #e9a365; font-size: 1rem; }
 .active-audio-card { color: #b9bdc5; }
 .audio-settings input { min-width: 0; max-width: 100%; padding: 6px; background: #16181b; color: inherit; border: 1px solid #555960; border-radius: 3px; font: inherit; }
-.audio-settings .vst3-settings { margin-top: 16px; padding-top: 16px; border-top: 1px solid #363a41; }
+.audio-settings :is(.vst3-settings, .vst-view-settings) { margin-top: 16px; padding-top: 16px; border-top: 1px solid #363a41; }
+.vst-view-checkbox { display: flex; align-items: center; gap: .55rem; }
+.audio-settings .vst-view-checkbox input { min-height: 0; accent-color: #e9a365; }
 .settings-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .settings-actions button { padding-inline: 10px; }
 .effects-rack { display: grid; gap: var(--channel-gap); margin-top: 8px; }

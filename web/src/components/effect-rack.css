@@ -52,7 +52,8 @@
 .effect-unit .rack-editor-toggle[aria-pressed="true"] { border-color: #b68155; color: #ffbf8d; }
 .effect-unit[data-native-editor] { grid-template-columns: minmax(0, 1fr) auto; }
 .rack-editor-preview { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
-.rack-editor-preview canvas { display: block; max-inline-size: 100%; block-size: auto; touch-action: none; }
+.rack-editor-preview canvas { display: block; max-inline-size: 100%; block-size: auto; }
+.rack-editor-preview [data-editor-input] canvas { touch-action: none; }
 .rack-editor-preview p { margin: .4rem 0; font-size: .85rem; }
 .effect-unit:has(.rack-parameters > *) .rack-fixed-controls { border-inline-start: 1px solid #474049; padding-inline-start: 12px; }
 [data-effect-slot][data-drag-ready="true"] { user-select: none; -webkit-touch-callout: none; }

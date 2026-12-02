@@ -7,6 +7,7 @@ import { RackIconButton } from './RackIconButton.jsx';
 import { useEditorPreviews } from './useEditorPreviews.js';
 import { RackEditorCanvas } from './RackEditorCanvas.jsx';
 import { useNativeRackEdits } from './useNativeRackEdits.js';
+import { readVstViewSettings } from '../vstViewSettings.js';
 import { disconnectedRoute, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit, stacksEffectControls } from './rackSlots.js';
 import './effect-rack.css';
 
@@ -24,9 +25,10 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
   const effectChoices = useMemo(() => plugins.filter(plugin => plugin.format === effectType), [plugins, effectType]);
   const setSlot = (index, value) => save(replaceSlot(rack, index, value));
   const [nativeViews, setNativeViews] = useState({});
+  const [vstView] = useState(readVstViewSettings);
   const queueEdit = useNativeRackEdits(rack, busy, save);
   const { phase, editors, send } = useEditorPreviews(populated.some(({ index, slot, plugin }) =>
-    plugin?.format === 'vst3' && nativeViews[index] === slot.kind), applyNativeEdit);
+    plugin?.format === 'vst3' && nativeViews[index] === slot.kind), applyNativeEdit, vstView.frameRate);
   const instances = new Map();
 
   const { groupProps, controls } = useEffectReorder(rack, populated, save, busy);
@@ -116,7 +118,7 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
             {native ? (
               <div className="rack-editor-preview">
                 {phase === 'connected' && editor?.status === 'ready'
-                  ? <RackEditorCanvas editor={editor} send={send}
+                  ? <RackEditorCanvas editor={editor} send={send} settings={vstView}
                     values={plugin.parameters.map((parameter, i) => [Number(parameter.id), slot.parameters[i]])} />
                   : <p role="status">{phase === 'connecting' || editor?.status === 'loading'
                     ? 'Opening native preview…' : 'Native preview unavailable for this instance.'}</p>}

@@ -67,6 +67,12 @@ def main():
 
                 address = "ws://127.0.0.1:15081/api/effects/editor/ws"
                 protocols = ["klangkern-editor-v2"]
+                try:
+                    create_connection(address + "?fps=61", subprotocols=protocols, timeout=2)
+                except WebSocketBadStatusException as failure:
+                    assert failure.status_code == 400
+                else:
+                    raise AssertionError("Out-of-range preview frame rate was accepted")
                 for options in ({}, {"subprotocols": protocols, "origin": "http://example.invalid"}):
                     try:
                         create_connection(address, timeout=2, **options)
@@ -74,7 +80,7 @@ def main():
                         assert failure.status_code == 403
                     else:
                         raise AssertionError("Unauthorized editor connection was accepted")
-                viewport = create_connection(address, subprotocols=protocols, timeout=2)
+                viewport = create_connection(address + "?fps=15", subprotocols=protocols, timeout=2)
                 try:
                     assert json.loads(viewport.recv())["editors"] == [
                         {"id": 1, "title": "First effect", "classId": first_class.upper()},

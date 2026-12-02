@@ -1,9 +1,12 @@
 use axum::{
-    extract::ws::{Message, WebSocket, WebSocketUpgrade},
+    extract::{
+        Query,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tokio::{
     sync::{Semaphore, mpsc},
@@ -16,6 +19,8 @@ mod interaction;
 const PROTOCOL: &str = "klangkern-editor-v2";
 const WINDOWS_ENV: &str = "KLANGKERN_EDITOR_WINDOWS";
 const MAX_EDITORS: usize = 8;
+const DEFAULT_FRAME_RATE: u16 = 30;
+const FRAME_RATE_RANGE: std::ops::RangeInclusive<u16> = 5..=60;
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 static VIEWER: Semaphore = Semaphore::const_new(1);
 
@@ -77,7 +82,21 @@ fn parse_editors(config: &str) -> Option<Vec<Editor>> {
     (!editors.is_empty()).then_some(editors)
 }
 
-pub async fn connect(headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
+#[derive(Deserialize)]
+pub(super) struct PreviewOptions {
+    fps: Option<u16>,
+}
+
+pub async fn connect(
+    headers: HeaderMap,
+    Query(options): Query<PreviewOptions>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let fps = options.fps.unwrap_or(DEFAULT_FRAME_RATE);
+    if !FRAME_RATE_RANGE.contains(&fps) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let frame_interval = Duration::from_secs(1) / u32::from(fps);
     let Ok(config) = std::env::var(WINDOWS_ENV) else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -117,7 +136,7 @@ pub async fn connect(headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response 
         .max_message_size(1024)
         .on_upgrade(move |socket| async move {
             let _viewer = viewer;
-            stream(socket, editors).await;
+            stream(socket, editors, frame_interval).await;
         })
 }
 
@@ -133,7 +152,7 @@ async fn send(socket: &mut WebSocket, message: Message) -> bool {
         .is_ok_and(|result| result.is_ok())
 }
 
-async fn stream(mut socket: WebSocket, editors: Vec<Editor>) {
+async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Duration) {
     if !send(
         &mut socket,
         Message::Text(serde_json::json!({"editors": &editors}).to_string().into()),
@@ -170,8 +189,13 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>) {
             }
             let sender = sender.clone();
             tokio::task::spawn_blocking(move || {
-                if let Err(error) = capture::run(&editor.display, editor.window, editor.id, &sender)
-                {
+                if let Err(error) = capture::run(
+                    &editor.display,
+                    editor.window,
+                    editor.id,
+                    frame_interval,
+                    &sender,
+                ) {
                     eprintln!("VST3 editor preview {}: {error}", editor.id);
                 }
                 let _ = sender.blocking_send(Update::Closed(editor.id));

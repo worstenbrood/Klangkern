@@ -3,6 +3,7 @@
   --effect-label-size: .75rem;
   --effect-label-line-height: calc(var(--effect-label-size) * 1.25);
   --effect-control-gap: 5px;
+  --effect-parameter-column: 4rem;
   --effect-row-padding: 10px;
   --effect-row-height: calc(var(--effect-knob-size) + 2 * var(--effect-label-line-height)
     + 2 * var(--effect-control-gap) + 2 * var(--effect-row-padding) + 2px);
@@ -26,9 +27,12 @@
 }
 
 .rack-add { display: flex; align-items: center; gap: .65rem; margin-bottom: .4rem; }
-.effect-unit:has(.rack-parameters) {
-  grid-template-columns: minmax(min(32%, 13rem), 1fr) minmax(0, auto) auto;
+.effects-rack .effect-unit {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: stretch;
 }
+.rack-effect-content { display: grid; align-self: start; gap: inherit; min-width: 0; }
+.rack-effect-content .rack-parameters:empty { display: none; }
 .effect-unit[data-effect-enabled="false"],
 .rack-effect-row[data-effect-enabled="false"] { filter: grayscale(1); opacity: .75; }
 .rack-effect-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .45rem; overflow-wrap: anywhere; }
@@ -36,10 +40,7 @@
 .rack-effect-heading h2 { color: var(--rack-effect-color, #e9a365); }
 .rack-effect-heading .effect-enabled { margin-inline-start: -8px; }
 .rack-effect-actions { display: flex; align-items: center; gap: .45rem; }
-.effects-rack .effect-unit { position: relative; padding-inline-end: 48px; }
 .effect-unit :is(.rack-editor-toggle, .rack-remove-effect) {
-  position: absolute;
-  inset-inline-end: 4px;
   inline-size: 32px;
   block-size: 32px;
   min-block-size: 0;
@@ -47,20 +48,20 @@
   border-color: transparent;
   color: #b9bdc5;
 }
-.effect-unit .rack-editor-toggle { inset-block-start: 4px; }
-.effect-unit .rack-remove-effect { inset-block-end: 4px; }
 .effect-unit :is(.rack-editor-toggle, .rack-remove-effect):enabled:hover,
 .effect-unit .rack-editor-toggle[aria-pressed="true"] { border-color: #b68155; color: #ffbf8d; }
-.effect-unit[data-native-editor] {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-content: start;
-  align-items: start;
-}
-.rack-editor-preview { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+.effect-unit .rack-editor-toggle { margin-block-end: auto; }
+.rack-editor-preview { min-width: 0; }
 .rack-editor-preview canvas { display: block; max-inline-size: 100%; block-size: auto; }
 .rack-editor-preview [data-editor-input] canvas { touch-action: none; }
 .rack-editor-preview p { margin: .4rem 0; font-size: .85rem; }
-.effect-unit:has(.rack-parameters > *) .rack-fixed-controls { border-inline-start: 1px solid #474049; padding-inline-start: 12px; }
+.effect-unit .rack-fixed-controls {
+  align-self: stretch;
+  flex-direction: column;
+  justify-content: flex-end;
+  border-inline-start: 1px solid #474049;
+  padding-inline-start: 12px;
+}
 [data-effect-slot][data-drag-ready="true"] { user-select: none; -webkit-touch-callout: none; }
 @media (any-pointer: fine) {
   [data-effect-slot][data-drag-ready="true"] { cursor: grab; }
@@ -72,7 +73,15 @@
   pointer-events: none;
   box-shadow: 0 6px 18px #0e1013;
 }
-.rack-parameters { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; align-content: center; gap: .75rem; }
+.rack-parameters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, min(100%, var(--effect-parameter-column)));
+  justify-content: start;
+  justify-items: center;
+  align-items: stretch;
+  gap: .75rem;
+}
+.rack-parameters > button { align-self: center; }
 .rack-parameters > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .rack-patch { position: relative; display: grid; gap: 2rem; padding: 1rem; background: #191b1f; border-radius: 4px; }
 .rack-patch-row { position: relative; }
@@ -142,61 +151,26 @@
 @media (max-width: 640px) {
   .rack-add { display: grid; grid-template-columns: auto minmax(0, 1fr); }
   .rack-add select { min-height: 44px; font-size: 16px; }
-  .effect-unit:has(.rack-parameters) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
-    gap: .45rem;
-    padding-inline: 9px;
-  }
+  .effects-rack .effect-unit { gap: .45rem; padding-inline: 9px; }
   .rack-effect-heading, .rack-fixed-controls { gap: .35rem; }
-  .effects-rack .effect-unit { padding-inline-end: 48px; }
   .effect-unit :is(.rack-editor-toggle, .rack-remove-effect) { inline-size: 40px; block-size: 40px; }
   .rack-effect-heading h2 { font-size: 1rem; }
   .effects-rack, .rack-patch { --effect-label-size: .85rem; }
   .rack-parameters > * { font-size: var(--effect-label-size); }
   .rack-parameters { gap: .45rem; }
-  .effect-unit:has(.rack-parameters > *) .rack-fixed-controls { padding-inline-start: 8px; }
+  .effect-unit .rack-fixed-controls { padding-inline-start: 8px; }
   .rack-icon { width: 44px; height: 44px; }
   .effect-enabled { width: var(--knob-touch-size); height: var(--knob-touch-size); }
 
   .rack-effect-row[data-stacked-controls] {
     min-block-size: calc(var(--effect-row-height) + var(--knob-touch-size) + .55rem);
   }
-  .effect-unit[data-stacked-controls]:has(.rack-parameters) {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: .75rem;
-  }
-  .effect-unit[data-stacked-controls] .rack-parameters {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 4rem), 1fr));
-    align-items: stretch;
-    justify-items: center;
-  }
-  .effect-unit[data-stacked-controls] .rack-parameters > button {
-    align-self: center;
-  }
-  .effect-unit[data-stacked-controls]:has(.rack-parameters > *) .rack-fixed-controls {
-    justify-content: flex-end;
-    border-inline-start: 0;
-    border-block-start: 1px solid #474049;
-    padding-inline-start: 0;
-    padding-block-start: .65rem;
-  }
-
   .rack-patch { gap: 1.5rem; padding: .75rem; }
   .rack-io-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem .45rem; }
   .rack-effect-row { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; row-gap: .45rem; }
   .rack-effect-row strong { grid-column: 1 / -1; }
   .rack-effect-port { text-align: center; overflow-wrap: anywhere; }
   .rack-jack.patch-jack { width: 40px; height: 40px; }
-}
-
-@media (max-width: 349px) {
-  .effect-unit:not([data-stacked-controls]):has(.rack-parameters > :nth-child(2)) {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .effect-unit:not([data-stacked-controls]):has(.rack-parameters > :nth-child(2)) .rack-effect-heading {
-    grid-column: 1 / -1;
-  }
 }
 
 @media (max-width: 640px), (pointer: coarse) {

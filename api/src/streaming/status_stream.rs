@@ -24,6 +24,7 @@ pub(super) struct Snapshot {
     previous: Weak<Snapshot>,
     full: OnceLock<Utf8Bytes>,
     adjacent_delta: OnceLock<Option<Utf8Bytes>>,
+    adjacent_rack_delta: OnceLock<Option<Utf8Bytes>>,
 }
 
 impl Snapshot {
@@ -33,14 +34,25 @@ impl Snapshot {
             .clone()
     }
 
-    pub(super) fn update(&self, previous: Option<&Arc<Self>>) -> Option<Utf8Bytes> {
+    pub(super) fn update(
+        &self,
+        previous: Option<&Arc<Self>>,
+        compact_rack: bool,
+    ) -> Option<Utf8Bytes> {
         let Some(previous) = previous else {
             return Some(self.full());
         };
-        let encode =
-            || delta(Some(&previous.value), &self.value).map(|value| value.to_string().into());
+        let encode = || {
+            delta(Some(&previous.value), &self.value, compact_rack)
+                .map(|value| value.to_string().into())
+        };
         if Weak::as_ptr(&self.previous) == Arc::as_ptr(previous) {
-            self.adjacent_delta.get_or_init(encode).clone()
+            let cache = if compact_rack {
+                &self.adjacent_rack_delta
+            } else {
+                &self.adjacent_delta
+            };
+            cache.get_or_init(encode).clone()
         } else {
             encode()
         }
@@ -92,6 +104,7 @@ impl StatusStream {
                     previous,
                     full: OnceLock::new(),
                     adjacent_delta: OnceLock::new(),
+                    adjacent_rack_delta: OnceLock::new(),
                 })));
             }
         });
@@ -109,6 +122,7 @@ mod tests {
             previous,
             full: OnceLock::new(),
             adjacent_delta: OnceLock::new(),
+            adjacent_rack_delta: OnceLock::new(),
         })
     }
 
@@ -117,8 +131,8 @@ mod tests {
         let first = snapshot(1, false, Weak::new());
         let second = snapshot(2, false, Arc::downgrade(&first));
         let third = snapshot(2, true, Arc::downgrade(&second));
-        let adjacent = third.update(Some(&second)).unwrap();
-        let skipped = third.update(Some(&first)).unwrap();
+        let adjacent = third.update(Some(&second), true).unwrap();
+        let skipped = third.update(Some(&first), true).unwrap();
         assert_eq!(
             serde_json::from_str::<Value>(adjacent.as_str()).unwrap()["channelChanges"],
             json!([{"id": 1, "mute": true}])

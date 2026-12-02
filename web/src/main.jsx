@@ -1,6 +1,7 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ResourceMeters } from './components/ResourceMeters.jsx';
+import { applyRackDelta } from './rackStatus.js';
 import { PatchToggle } from './components/PatchToggle.jsx';
 import { RackIconButton } from './components/RackIconButton.jsx';
 import { tabs, useNavigation } from './navigation.js';
@@ -70,6 +71,7 @@ function App() {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('configuration', '1');
     url.searchParams.set('delta', '1');
+    url.searchParams.set('rackDelta', '1');
 
     function connect() {
       let status = null;
@@ -81,6 +83,9 @@ function App() {
         if (message?.delta) {
           if (!status) return;
           status = { ...status, ...message.delta };
+          if (message.rackDelta && status.effectRack) {
+            status.effectRack = applyRackDelta(status.effectRack, message.rackDelta);
+          }
           if (message.channelChanges) {
             const changes = new Map(message.channelChanges.map(channel => [channel.id, channel]));
             status.channels = status.channels.map(channel => changes.has(channel.id)

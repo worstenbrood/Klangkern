@@ -1,4 +1,4 @@
-# KLANGKERN — 0.4.0
+# KLANGKERN — 0.4.1
 
 Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, Rust REST API (Axum and Tokio), React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
 
@@ -23,7 +23,7 @@ The engine publishes its built-in plugin catalog in `effectPlugins` through `GET
 
 Each output has a native three-band EQ before its fader, with fixed splits at 250 Hz and 2.5 kHz and up to ±12 dB per band. The bands start at 0 dB. The OUT meter measures the resulting signal after EQ, fader, mute and solo.
 
-The browser receives mixer and effect changes over `/api/status/ws?configuration=1&delta=1`. While clients are connected, the API reads one shared snapshot from the engine up to ten times per second over the Unix socket. Each connection receives a full snapshot first, followed by changed status and channel fields. The same stream tells clients when to refresh audio settings or the preset list. Reconnecting and changing the device or channel layout send a fresh snapshot. Clients can omit `delta=1` to receive full snapshots. HTTP `GET /api/status` remains available for diagnostics.
+The browser receives mixer and effect changes over `/api/status/ws?configuration=1&delta=1&rackDelta=1`. While clients are connected, the API reads one shared snapshot from the engine up to ten times per second over the Unix socket. Each connection receives a full snapshot first, followed by changed status and channel fields. With `rackDelta=1`, effect rack changes include the revision and only changed slot fields, parameter indices and routes when the rack layout can be reused. Clients that omit `rackDelta=1` receive the full rack when it changes. The same stream tells clients when to refresh audio settings or the preset list. Reconnecting and changing the device or channel layout send a fresh snapshot. Clients can omit `delta=1` to receive full snapshots. HTTP `GET /api/status` remains available for diagnostics.
 
 The patchbay lets each output select an input (1–8) or disconnect its source (0). An input can feed several outputs. Input gain applies to every route from that input. IN meters show the peak after input gain and before output volume, mute and solo. Routes reset to 1:1 when the engine starts, all outputs start muted, and physical JACK connections are made separately.
 Raspberry Pi OS Lite 64-bit, Pi 5, PiMIDI and Raspiaudio 8xIN8xOUT. Install the vendor drivers for your exact OS/kernel first, following https://blokas.io/pimidi/ and https://raspiaudio.com/product/8xin8xout/. No device-tree overlays are assumed by this project. Check coexistence before proceeding.

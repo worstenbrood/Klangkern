@@ -57,7 +57,7 @@ async fn send_updates(
                 if result.is_err() { return; }
                 let Some(snapshot) = receiver.borrow_and_update().clone() else { continue; };
                 let payload = if options.delta == ENABLED_QUERY_FLAG {
-                    snapshot.update(previous.as_ref())
+                    snapshot.update(previous.as_ref(), options.rack_delta == ENABLED_QUERY_FLAG)
                 } else if options.configuration != ENABLED_QUERY_FLAG && snapshot.value.get("channels").is_none() {
                     Some("null".into())
                 } else {

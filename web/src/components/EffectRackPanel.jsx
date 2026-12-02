@@ -111,45 +111,47 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
             data-native-editor={native || undefined}
             data-stacked-controls={stacksEffectControls(slot, plugin) ? '' : undefined}
             style={{ '--rack-effect-color': effectColor(index, slot) }} key={`${index}:${slot.kind}`}>
-            <div className="rack-effect-heading">
-              <EffectEnabled label={`Enable effect ${index + 1}`} checked={!slot.bypass} disabled={busy}
-                onChange={checked => setSlot(index, { ...slot, bypass: !checked })} />
-              <div>
-                <h2>{plugin?.name ?? 'Unknown effect'} {index + 1}</h2>
-                {plugin?.format !== 'internal' && vst3UnavailableSlots.includes(index + 1)
-                  && <small>Plugin unavailable</small>}
+            <div className="rack-effect-content">
+              <div className="rack-effect-heading">
+                <EffectEnabled label={`Enable effect ${index + 1}`} checked={!slot.bypass} disabled={busy}
+                  onChange={checked => setSlot(index, { ...slot, bypass: !checked })} />
+                <div>
+                  <h2>{plugin?.name ?? 'Unknown effect'} {index + 1}</h2>
+                  {plugin?.format !== 'internal' && vst3UnavailableSlots.includes(index + 1)
+                    && <small>Plugin unavailable</small>}
+                </div>
               </div>
+              {native ? (
+                <div className="rack-editor-preview">
+                  {phase === 'connected' && editor?.status === 'ready'
+                    ? <RackEditorCanvas editor={editor} send={send} settings={vstView}
+                      values={plugin.parameters.map((parameter, i) => [Number(parameter.id), slot.parameters[i]])} />
+                    : <p role="status">{phase === 'connecting' || editor?.status === 'loading'
+                      ? 'Opening native preview…' : 'Native preview unavailable for this instance.'}</p>}
+                </div>
+              ) : <div className="rack-parameters">
+                {plugin?.parameters.map((parameter, parameterIndex) => (
+                  <PluginParameter key={parameter.id} accessibleLabel={`${parameter.name} effect ${index + 1}`}
+                    parameter={parameter} disabled={busy}
+                    value={slot.parameters[parameterIndex]} update={value => setSlot(index, {
+                      ...slot,
+                      parameters: slot.parameters.map((current, position) => position === parameterIndex ? value : current),
+                    })} />
+                ))}
+              </div>}
             </div>
-            {vst3 && <RackIconButton className="mixer-button rack-icon rack-editor-toggle"
-              label={`${native ? 'Show parameters for' : 'Show native editor for'} ${plugin.name} ${index + 1}`}
-              path={native ? parametersIcon : editorIcon} aria-pressed={native}
-              onClick={() => setNativeViews(previous => ({ ...previous, [index]: native ? undefined : slot.kind }))} />}
-            {native ? (
-              <div className="rack-editor-preview">
-                {phase === 'connected' && editor?.status === 'ready'
-                  ? <RackEditorCanvas editor={editor} send={send} settings={vstView}
-                    values={plugin.parameters.map((parameter, i) => [Number(parameter.id), slot.parameters[i]])} />
-                  : <p role="status">{phase === 'connecting' || editor?.status === 'loading'
-                    ? 'Opening native preview…' : 'Native preview unavailable for this instance.'}</p>}
-              </div>
-            ) : <div className="rack-parameters">
-              {plugin?.parameters.map((parameter, parameterIndex) => (
-                <PluginParameter key={parameter.id} accessibleLabel={`${parameter.name} effect ${index + 1}`}
-                  parameter={parameter} disabled={busy}
-                  value={slot.parameters[parameterIndex]} update={value => setSlot(index, {
-                    ...slot,
-                    parameters: slot.parameters.map((current, position) => position === parameterIndex ? value : current),
-                  })} />
-              ))}
-            </div>}
             <div className="rack-effect-actions rack-fixed-controls">
+              {vst3 && <RackIconButton className="mixer-button rack-icon rack-editor-toggle"
+                label={`${native ? 'Show parameters for' : 'Show native editor for'} ${plugin.name} ${index + 1}`}
+                path={native ? parametersIcon : editorIcon} aria-pressed={native}
+                onClick={() => setNativeViews(previous => ({ ...previous, [index]: native ? undefined : slot.kind }))} />}
               {slot.wet != null && <PluginParameter accessibleLabel={`Dry/Wet effect ${index + 1}`}
                 parameter={dryWet} value={fromWet(slot.wet)} disabled={busy}
                 update={mix => setSlot(index, { ...slot, wet: toWet(mix) })} />}
+              <RackIconButton className="mixer-button rack-icon rack-remove-effect"
+                label={`Remove effect ${index + 1}`} disabled={busy}
+                path="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6" onClick={() => remove(index)} />
             </div>
-            <RackIconButton className="mixer-button rack-icon rack-remove-effect"
-              label={`Remove effect ${index + 1}`} disabled={busy}
-              path="M3 6h18m-2 0-1 14H6L5 6m4 0V3h6v3m-5 4v6m4-6v6" onClick={() => remove(index)} />
           </article>
         );
       })}

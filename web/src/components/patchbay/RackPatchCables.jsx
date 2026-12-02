@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useJackLayout } from './useJackLayout.js';
-import { effectPositionChanged } from './EffectReorder.jsx';
+import { effectPositionChanged } from '../effects/EffectReorder.jsx';
 
 const minimumCableBend = 26;
 const cableBendFactor = 0.4;

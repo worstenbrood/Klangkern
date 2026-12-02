@@ -1,4 +1,5 @@
 use super::Update;
+use crate::engine::limits::MAX_EFFECT_PARAMETERS;
 use serde::Deserialize;
 use std::io;
 use tokio::{
@@ -107,14 +108,14 @@ pub(super) fn interact(
                 button,
                 pressed,
             } => {
-                let info = connection.get_geometry(window)?.reply()?;
-                if x >= info.width || y >= info.height || button > 5 {
+                if button > 5 || x > i16::MAX as u16 || y > i16::MAX as u16 {
                     continue;
                 }
-                let point = connection
-                    .translate_coordinates(window, root, x as i16, y as i16)?
-                    .reply()?;
-                if !point.same_screen {
+                let geometry = connection.get_geometry(window)?;
+                let point = connection.translate_coordinates(window, root, x as i16, y as i16)?;
+                let info = geometry.reply()?;
+                let point = point.reply()?;
+                if !point.same_screen || x >= info.width || y >= info.height {
                     continue;
                 }
                 fake(
@@ -145,7 +146,7 @@ pub(super) fn interact(
                 connection.flush()?;
             }
             Operation::Parameters { values } => {
-                if values.len() > 32 {
+                if values.len() > MAX_EFFECT_PARAMETERS {
                     continue;
                 }
                 let mut lines = String::new();

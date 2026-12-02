@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { channelPairLabel, groupMixerChannels } from '../mixerChannels.js';
+import { channelPairLabel, groupMixerChannels } from '../../mixerChannels.js';
 import { RackCables, RackJack } from './RackPatchCables.jsx';
 import { effectColor, inputColor } from './patchbayColors.js';
-import { useEffectReorder } from './EffectReorder.jsx';
-import { RackIconButton, unplugIconPath } from './RackIconButton.jsx';
-import { disconnectedRoute, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit, stacksEffectControls } from './rackSlots.js';
+import { useEffectReorder } from '../effects/EffectReorder.jsx';
+import { RackIconButton, unplugIconPath } from '../effects/RackIconButton.jsx';
+import { disconnectedRoute, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit, stacksEffectControls } from '../effects/rackSlots.js';
 import './patchbay.css';
-import './effect-rack.css';
+import '../effects/effect-rack.css';
 
 const groupPorts = (ports, stereo) => stereo ? [ports] : ports.map(port => [port]);
 const portLabel = group => {

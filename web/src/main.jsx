@@ -1,9 +1,9 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ResourceMeters } from './components/ResourceMeters.jsx';
+import { ResourceMeters } from './components/meters/ResourceMeters.jsx';
 import { applyRackDelta } from './rackStatus.js';
-import { PatchToggle } from './components/PatchToggle.jsx';
-import { RackIconButton } from './components/RackIconButton.jsx';
+import { PatchToggle } from './components/patchbay/PatchToggle.jsx';
+import { RackIconButton } from './components/effects/RackIconButton.jsx';
 import { tabs, useNavigation } from './navigation.js';
 import './style.css';
 
@@ -13,7 +13,7 @@ const connectionLabels = {
   offline: 'Engine offline',
   reconnecting: 'Reconnecting',
 };
-const PresetDialog = React.lazy(() => import('./components/Presets.jsx').then(module => ({ default: module.PresetDialog })));
+const PresetDialog = React.lazy(() => import('./components/presets/Presets.jsx').then(module => ({ default: module.PresetDialog })));
 const stereoMixerPreference = 'klangkern.stereoMixer';
 
 function storedStereoMixer() {
@@ -180,7 +180,8 @@ function App() {
   const outputs = channels?.slice(0, data.playbackPorts?.length ?? channels.length) ?? [];
   const patchOpen = tab?.patch === path;
 
-  async function saveRack(rack, { background = false } = {}) {
+  const deviceProfile = data?.deviceProfile;
+  const saveRack = React.useCallback(async (rack, { background = false } = {}) => {
     if (!background) setRackBusy(true);
     setError('');
     try {
@@ -192,7 +193,7 @@ function App() {
       const result = await response.json();
       if (!response.ok || !result.ok) throw Error(result.detail ?? 'Could not change effects rack.');
       const saved = { ...rack, revision: result.revision };
-      setData(status => status?.deviceProfile === data.deviceProfile && status?.effectRack?.revision === rack.revision
+      setData(status => status?.deviceProfile === deviceProfile && status?.effectRack?.revision === rack.revision
         ? { ...status, effectRack: saved } : status);
       return saved;
     } catch (err) {
@@ -200,7 +201,7 @@ function App() {
     } finally {
       if (!background) setRackBusy(false);
     }
-  }
+  }, [deviceProfile]);
 
   function navigateTabs(event) {
     if (event.target.getAttribute('role') !== 'tab') return;

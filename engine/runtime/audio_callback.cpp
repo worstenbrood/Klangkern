@@ -157,11 +157,6 @@ int Engine::process(jack_nframes_t frame_count) noexcept
         const unsigned output_delay = rack_delays[effect_rack::left_source(slot) - 1];
         const unsigned right_sources = effect.right_input();
         const bool shared_input = right_sources == effect.sources;
-        const bool fully_wet = wet && rack_mix[slot] == 1.f && mix_target[slot] == 1.f;
-        const auto dry_left_input = fully_wet ? RackHistory::Mix{}
-            : history.mix(rack_delays, effect.sources, output_delay, input_buffers, input_gains);
-        const auto dry_right_input = shared_input || fully_wet ? RackHistory::Mix{}
-            : history.mix(rack_delays, right_sources, output_delay, input_buffers, input_gains);
         if (request) {
             const auto send_left = history.mix(rack_delays, effect.sources, stage.input_delay, input_buffers, input_gains);
             const auto send_right = shared_input ? RackHistory::Mix{}
@@ -171,15 +166,25 @@ int Engine::process(jack_nframes_t frame_count) noexcept
                 request->right_samples[frame] = shared_input ? request->samples[frame] : send_right.sample(frame);
             }
         }
-        for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
-            const float dry_left = dry_left_input.sample(frame);
-            const float dry_right = shared_input ? dry_left : dry_right_input.sample(frame);
-            const float mix = rack_mix[slot] + mix_step[slot] * (frame + 1);
-            // A missed worker deadline uses the same delayed dry block at unity.
-            left[frame] = wet ? process_sample(dry_left * (1.f - mix)
-                + process_sample(wet->samples[frame], mix, false), 1.f, false) : dry_left;
-            right[frame] = wet ? process_sample(dry_right * (1.f - mix)
-                + process_sample(wet->right_samples[frame], mix, false), 1.f, false) : dry_right;
+        if (wet && rack_mix[slot] == effect_rack::fully_wet && mix_target[slot] == effect_rack::fully_wet) {
+            for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
+                left[frame] = process_sample(wet->samples[frame], 1.f, false);
+                right[frame] = process_sample(wet->right_samples[frame], 1.f, false);
+            }
+        } else {
+            const auto dry_left_input = history.mix(rack_delays, effect.sources, output_delay, input_buffers, input_gains);
+            const auto dry_right_input = shared_input ? RackHistory::Mix{}
+                : history.mix(rack_delays, right_sources, output_delay, input_buffers, input_gains);
+            for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
+                const float dry_left = dry_left_input.sample(frame);
+                const float dry_right = shared_input ? dry_left : dry_right_input.sample(frame);
+                const float mix = rack_mix[slot] + mix_step[slot] * (frame + 1);
+                // A missed worker deadline uses the same delayed dry block at unity.
+                left[frame] = wet ? process_sample(dry_left * (1.f - mix)
+                    + process_sample(wet->samples[frame], mix, false), 1.f, false) : dry_left;
+                right[frame] = wet ? process_sample(dry_right * (1.f - mix)
+                    + process_sample(wet->right_samples[frame], mix, false), 1.f, false) : dry_right;
+            }
         }
         if (request) {
             request->sequence = sequence;

@@ -2,12 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { PluginParameter } from './PluginParameter.jsx';
 import { useEffectReorder } from './EffectReorder.jsx';
 import { EffectEnabled } from './EffectEnabled.jsx';
-import { defaultEffectHue, effectColor } from './patchbayColors.js';
+import { defaultEffectHue, effectColor } from '../patchbay/patchbayColors.js';
 import { RackIconButton } from './RackIconButton.jsx';
-import { useEditorPreviews } from './useEditorPreviews.js';
-import { RackEditorCanvas } from './RackEditorCanvas.jsx';
-import { useNativeRackEdits } from './useNativeRackEdits.js';
-import { readVstViewSettings } from '../vstViewSettings.js';
+import { useEditorPreviews } from '../editor/useEditorPreviews.js';
+import { RackEditorCanvas } from '../editor/RackEditorCanvas.jsx';
+import { useNativeRackEdits } from '../editor/useNativeRackEdits.js';
+import { readVstViewSettings } from '../../vstViewSettings.js';
 import { disconnectedRoute, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit, stacksEffectControls } from './rackSlots.js';
 import './effect-rack.css';
 
@@ -18,7 +18,9 @@ const fromWet = wet => wet * 2 - 1;
 const editorIcon = 'M3 5h18v14H3zM3 9h18';
 const parametersIcon = 'M5 4v16m7-16v16m7-16v16M3 9h4m3 6h4m3-8h4';
 
-export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType }) {
+export const EffectRackPanel = React.memo(function EffectRackPanel({
+  rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType,
+}) {
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
   const disconnected = disconnectedRoute(rack);
   const populated = useMemo(() => populatedSlots(rack, plugins), [rack, plugins]);
@@ -157,4 +159,4 @@ export function EffectRackPanel({ rack, plugins, vst3AvailableKinds, vst3Unavail
       })}
     </section>
   );
-}
+});

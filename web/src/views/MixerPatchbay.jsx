@@ -1,5 +1,5 @@
 import React from 'react';
-import { Patchbay } from '../components/Patchbay.jsx';
+import { Patchbay } from '../components/patchbay/Patchbay.jsx';
 
 export default function MixerPatchbay({ data, inputs, outputs, change, patchToolbar, stereoMixer, saveRack, rackBusy }) {
   return data && <Patchbay key={stereoMixer ? 'stereo' : 'mono'} stereoMixer={stereoMixer}

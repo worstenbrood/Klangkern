@@ -8,14 +8,13 @@ use axum::{
 };
 use serde_json::Value as JsonValue;
 
-use crate::engine::limits::MAX_ENGINE_CHANNELS;
+use crate::engine::limits::{MAX_EFFECT_PARAMETERS, MAX_ENGINE_CHANNELS};
 
 const RACK_SLOTS: u32 = 8;
 const DISCONNECT_BIT: u32 = MAX_ENGINE_CHANNELS + RACK_SLOTS;
 const LAST_SOURCE: u32 = DISCONNECT_BIT + 1 + RACK_SLOTS;
 const SOURCE_MASK: u32 = ((1 << LAST_SOURCE) - 1) & !(1 << DISCONNECT_BIT);
 const WET_RANGE: std::ops::RangeInclusive<f32> = 0.0..=1.0;
-const MAX_PARAMETERS: usize = 32;
 const HUE_COUNT: u32 = 360;
 
 pub fn valid_rack(rack: &Rack) -> bool {
@@ -32,7 +31,7 @@ pub fn valid_rack(rack: &Rack) -> bool {
                 && slot
                     .color_hue
                     .is_none_or(|hue| slot.kind != 0 && hue < HUE_COUNT)
-                && slot.parameters.len() <= MAX_PARAMETERS
+                && slot.parameters.len() <= MAX_EFFECT_PARAMETERS
                 && slot.parameters.iter().all(|level| level.is_finite())
         })
 }

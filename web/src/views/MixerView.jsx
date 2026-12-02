@@ -1,7 +1,7 @@
 import React from 'react';
-import { GainKnob, RotaryKnob } from '../components/GainKnob.jsx';
-import { LevelMeter } from '../components/LevelMeter.jsx';
-import { VolumeFader } from '../components/VolumeFader.jsx';
+import { GainKnob, RotaryKnob } from '../components/controls/GainKnob.jsx';
+import { LevelMeter } from '../components/controls/LevelMeter.jsx';
+import { VolumeFader } from '../components/controls/VolumeFader.jsx';
 import { channelPairLabel, groupMixerChannels, stereoSide } from '../mixerChannels.js';
 
 const eqBands = ['High', 'Mid', 'Low'];

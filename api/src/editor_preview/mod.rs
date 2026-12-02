@@ -6,7 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::{
     collections::HashMap,
     sync::{
@@ -22,73 +22,16 @@ use tokio::{
 };
 
 mod capture;
+mod catalog;
 mod interaction;
 
 const PROTOCOL: &str = "klangkern-editor-v2";
 const WINDOWS_ENV: &str = "KLANGKERN_EDITOR_WINDOWS";
-const MAX_EDITORS: usize = 8;
+use catalog::{Editor, MAX_EDITORS, parse_editors};
 const DEFAULT_FRAME_RATE: u16 = 30;
 const FRAME_RATE_RANGE: std::ops::RangeInclusive<u16> = 5..=60;
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 static VIEWER: Semaphore = Semaphore::const_new(1);
-
-#[derive(Serialize)]
-struct Editor {
-    id: u16,
-    title: String,
-    #[serde(rename = "classId")]
-    class_id: String,
-    #[serde(skip)]
-    display: String,
-    #[serde(skip)]
-    window: u32,
-    #[serde(skip)]
-    pipe: Option<String>,
-}
-
-fn parse_editors(config: &str) -> Option<Vec<Editor>> {
-    let mut editors: Vec<Editor> = Vec::new();
-    for (index, line) in config.lines().enumerate() {
-        let mut fields = line.splitn(5, '\t');
-        let display = fields.next()?;
-        let window = fields.next()?;
-        let class_id = fields.next()?;
-        let title = fields.next()?;
-        let pipe = fields.next().map(str::to_owned);
-        if index >= MAX_EDITORS
-            || class_id.len() != 32
-            || !class_id.bytes().all(|byte| byte.is_ascii_hexdigit())
-            || title.is_empty()
-            || title.len() > 128
-            || title.chars().any(char::is_control)
-            || !display.strip_prefix(':').is_some_and(|number| {
-                !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
-            })
-        {
-            return None;
-        }
-        let window = window
-            .strip_prefix("0x")
-            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-            .or_else(|| window.parse().ok())
-            .filter(|window| *window != 0)?;
-        if editors
-            .iter()
-            .any(|editor| editor.display == display && editor.window == window)
-        {
-            return None;
-        }
-        editors.push(Editor {
-            id: index as u16 + 1,
-            title: title.into(),
-            class_id: class_id.to_ascii_uppercase(),
-            display: display.into(),
-            window,
-            pipe,
-        });
-    }
-    (!editors.is_empty()).then_some(editors)
-}
 
 #[derive(Deserialize)]
 pub(super) struct PreviewOptions {

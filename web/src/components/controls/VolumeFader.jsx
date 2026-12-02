@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { amplitudeToDecibels, decibelsToAmplitude } from '../decibels.js';
+import { amplitudeToDecibels, decibelsToAmplitude } from '../../decibels.js';
 import { LevelMeter } from './LevelMeter.jsx';
 import { steppedValue, ValueEditor } from './ValueEditor.jsx';
 import './mixer-controls.css';

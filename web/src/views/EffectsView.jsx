@@ -1,5 +1,5 @@
 import React from 'react';
-import { EffectRackPanel } from '../components/EffectRackPanel.jsx';
+import { EffectRackPanel } from '../components/effects/EffectRackPanel.jsx';
 
 export default function EffectsView({ data, rackBusy, saveRack, effectType, setEffectType }) {
   if (!data?.effectRack || !data.effectPlugins) return null;

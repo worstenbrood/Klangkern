@@ -1,4 +1,4 @@
-import { defaultEffectHue } from './patchbayColors.js';
+import { defaultEffectHue } from '../patchbay/patchbayColors.js';
 
 const minimumStackedEffectControls = 4;
 export const stacksEffectControls = (slot, plugin) =>

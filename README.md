@@ -1,4 +1,4 @@
-# KLANGKERN — 0.4.1
+# KLANGKERN — 0.4.2
 
 Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, Rust REST API (Axum and Tokio), React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
 

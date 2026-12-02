@@ -1,5 +1,5 @@
 import React from 'react';
-import { amplitudeToDecibels } from '../decibels.js';
+import { amplitudeToDecibels } from '../../decibels.js';
 import './mixer-controls.css';
 
 const inputMeterFloor = -60;

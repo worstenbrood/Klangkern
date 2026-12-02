@@ -9,8 +9,8 @@ use x11rb::{
         damage::{ConnectionExt as _, ReportLevel},
         xfixes::ConnectionExt as _,
         xproto::{
-            ChangeWindowAttributesAux, ConnectionExt as _, EventMask, ImageFormat, ImageOrder,
-            Rectangle,
+            ChangeWindowAttributesAux, ConnectionExt as _, EventMask, GetGeometryReply,
+            ImageFormat, ImageOrder, Rectangle,
         },
     },
     rust_connection::RustConnection,
@@ -84,7 +84,7 @@ pub(super) fn run(
         .check()?;
     connection.xfixes_create_region(region, &[])?.check()?;
     connection.damage_subtract(damage, 0u32, 0u32)?;
-    let mut frame = Frame::new(&connection, window, id, generation)?;
+    let mut frame = Frame::new(connection.get_geometry(window)?.reply()?, id, generation)?;
     let initial = frame.bounds;
     if !capture(&connection, window, &mut frame, initial, true, sender)? {
         return Ok(());
@@ -119,10 +119,12 @@ pub(super) fn run(
             break;
         }
         connection.damage_subtract(damage, 0u32, region)?;
-        let changes = connection.xfixes_fetch_region(region)?.reply()?;
-        let geometry = connection.get_geometry(window)?.reply()?;
+        let changes = connection.xfixes_fetch_region(region)?;
+        let geometry = connection.get_geometry(window)?;
+        let changes = changes.reply()?;
+        let geometry = geometry.reply()?;
         if (geometry.width, geometry.height) != (frame.bounds.width, frame.bounds.height) {
-            frame = Frame::new(&connection, window, id, generation)?;
+            frame = Frame::new(geometry, id, generation)?;
             let full = frame.bounds;
             if !capture(&connection, window, &mut frame, full, true, sender)? {
                 break;
@@ -153,8 +155,7 @@ struct Frame {
 }
 
 impl Frame {
-    fn new(connection: &RustConnection, window: u32, id: u16, generation: u64) -> Result<Self> {
-        let geometry = connection.get_geometry(window)?.reply()?;
+    fn new(geometry: GetGeometryReply, id: u16, generation: u64) -> Result<Self> {
         let (width, height) = (geometry.width, geometry.height);
         if !(1..=MAX_WIDTH).contains(&width)
             || !(1..=MAX_HEIGHT).contains(&height)

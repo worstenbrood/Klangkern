@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RotaryKnob } from './GainKnob.jsx';
+import { RotaryKnob } from '../controls/GainKnob.jsx';
 import { RackIconButton } from './RackIconButton.jsx';
 
 const bypassIcon = 'M12 3v9m-5.3-7a8 8 0 1 0 10.6 0';

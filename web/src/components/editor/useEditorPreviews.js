@@ -1,27 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { effectEditorSocketPath } from '../editorPreviewProtocol.js';
-
-const protocol = 'klangkern-editor-v2';
-const headerBytes = 14;
-const channels = 4;
-const maximumWidth = 1920;
-const maximumHeight = 1200;
-
-function applyPatch(editors, update) {
-  if (!(update instanceof ArrayBuffer) || update.byteLength < headerBytes) return null;
-  const header = new DataView(update);
-  const [id, canvasWidth, canvasHeight, left, top, width, height] =
-    Array.from({ length: headerBytes / 2 }, (_, index) => header.getUint16(index * 2, true));
-  const editor = editors.get(id);
-  if (!editor || !width || !height || canvasWidth > maximumWidth || canvasHeight > maximumHeight
-    || left + width > canvasWidth || top + height > canvasHeight
-    || update.byteLength !== headerBytes + width * height * channels) return null;
-  const { canvas, context } = editor;
-  if (canvas.width !== canvasWidth) canvas.width = canvasWidth;
-  if (canvas.height !== canvasHeight) canvas.height = canvasHeight;
-  context.putImageData(new ImageData(new Uint8ClampedArray(update, headerBytes), width, height), left, top);
-  return editor;
-}
+import { applyEditorPatch, editorWebSocketProtocol, effectEditorSocketPath } from '../../editorPreviewProtocol.js';
 
 const disconnected = { phase: 'connecting', editors: [] };
 
@@ -45,7 +23,7 @@ export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) 
     const url = new URL(effectEditorSocketPath, window.location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('fps', frameRate);
-    const socket = new WebSocket(url, protocol);
+    const socket = new WebSocket(url, editorWebSocketProtocol);
     connection.current = socket;
     subscribed.current = new Set();
     socket.binaryType = 'arraybuffer';
@@ -75,7 +53,7 @@ export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) 
         }
         return;
       }
-      const editor = applyPatch(editors, event.data);
+      const editor = applyEditorPatch(editors, event.data);
       if (!editor) { socket.close(); return; }
       if (editor.status === 'loading') {
         editor.status = 'ready';

@@ -1,5 +1,5 @@
 import React from 'react';
-import { EffectsPatchbay } from '../components/EffectsPatchbay.jsx';
+import { EffectsPatchbay } from '../components/patchbay/EffectsPatchbay.jsx';
 
 export default function EffectsPatchbayView({ data, inputs, outputs, change, rackBusy, saveRack, stereoMixer }) {
   if (!data?.effectRack || !data.effectPlugins) return null;

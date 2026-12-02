@@ -1,9 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { channelPairLabel, groupMixerChannels, stereoSide } from '../mixerChannels.js';
+import { channelPairLabel, groupMixerChannels, stereoSide } from '../../mixerChannels.js';
 import { inputColor } from './patchbayColors.js';
-import { RackIconButton, unplugIconPath } from './RackIconButton.jsx';
-import { disconnectedRoute } from './rackSlots.js';
+import { RackIconButton, unplugIconPath } from '../effects/RackIconButton.jsx';
+import { disconnectedRoute } from '../effects/rackSlots.js';
 import { useJackLayout } from './useJackLayout.js';
 import './patchbay.css';
 

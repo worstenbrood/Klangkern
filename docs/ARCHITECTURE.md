@@ -1,4 +1,6 @@
 # Architecture and product brief
+
+The React app keeps route entry points in `web/src/views`. Components are grouped by feature under `web/src/components`: audio controls, effects, native editor, patchbays, presets, settings, and system meters. The Rust API keeps the editor catalog, X11 capture, and interaction transport in separate modules under `api/src/editor_preview`.
 KLANGKERN — ENGINEERED FOR NOISE. Working name selected by owner; trademark/domain availability not checked. Standalone headless studio effects processor, MIDI router, mixer and virtual instrument host; intended for hardware techno/Schranz setups, including TD-3 and TR-8S.
 
 Target: Raspberry Pi 5, Raspberry Pi OS Lite 64-bit, PiMIDI 2 in/2 out, Raspiaudio 8xIN8xOUT. No desktop required for normal operation. Browser UI on LAN eventually, offline operation and last-known-safe preset restoration. Initial access via SSH tunnel only.

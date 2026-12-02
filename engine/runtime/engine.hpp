@@ -83,6 +83,7 @@ private:
     effect_rack::Plan rack_order;
     std::unique_ptr<RackHistory> rack_history;
     RackHistory::Delays rack_delays{};
+    unsigned history_inputs{};
     struct VstSlot {
         vst3::RackBridge* bridge{};
         unsigned first_sequence{};

@@ -6,12 +6,16 @@ const touchSlop = 8;
 const longPressDelay = 400;
 const controlsSelector = 'button, input, label, .knob';
 
+export const effectPositionChanged = 'effect-position-changed';
+
 function clearDrag(drag) {
   const active = drag.current;
   if (!active) return;
   active.detachTouch?.();
+  const wasDragging = active.row.hasAttribute('data-dragging');
   active.row.removeAttribute('data-dragging');
   active.row.style.removeProperty('translate');
+  if (wasDragging) active.row.dispatchEvent(new Event(effectPositionChanged, { bubbles: true }));
   drag.current = null;
 }
 
@@ -50,6 +54,7 @@ export function useEffectReorder(rack, populated, save, busy) {
   function translate(active, group, point) {
     active.row.setAttribute('data-dragging', '');
     active.row.style.translate = `${point.clientX - active.x}px ${point.clientY - active.y}px`;
+    active.row.dispatchEvent(new Event(effectPositionChanged, { bubbles: true }));
     setDropSlot(target(group, point));
   }
 

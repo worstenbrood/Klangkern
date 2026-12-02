@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useJackLayout } from './useJackLayout.js';
+import { effectPositionChanged } from './EffectReorder.jsx';
 
 const minimumCableBend = 26;
 const cableBendFactor = 0.4;
@@ -39,11 +40,11 @@ export function RackJack({ port, label, color, selected, disabled, pick, connect
   );
 }
 
-export function RackCables({ panel, links, selected, select, busy }) {
+export function RackCables({ panel, links, selected, select, busy, revision }) {
   const [hovered, setHovered] = useState(null);
   const [focused, setFocused] = useState(null);
-  const layout = links.map(({ from, to }) => `${from}:${to}`).join(',');
-  const { positions } = useJackLayout(panel, layout);
+  const layout = `${revision}|${links.map(({ from, to }) => `${from}:${to}`).join(',')}`;
+  const { positions } = useJackLayout(panel, layout, effectPositionChanged);
 
   const cables = links.flatMap(({ from, to, label, fallback, color, disconnect }) => {
     const start = positions[from];

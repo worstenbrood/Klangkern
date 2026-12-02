@@ -142,6 +142,9 @@ void test_rack_latency()
     using namespace effect_rack;
     auto history = std::make_unique<RackHistory>();
     RackHistory::Delays delays{};
+    const RackHistory::Block live_input{.5f};
+    const RackHistory::Inputs inputs{live_input.data()};
+    const RackHistory::Gains gains{2.f};
     const unsigned first = left_source(0);
     const unsigned second = left_source(1);
     const unsigned junction = source_bit(1) | source_bit(first);
@@ -149,18 +152,20 @@ void test_rack_latency()
     const unsigned input_delay = RackHistory::input_delay(delays, junction);
     assert(input_delay == vst3::latency_blocks);
     delays[second - 1] = input_delay + vst3::latency_blocks;
+    assert(history->tap(1, 0, inputs, gains).sample(0) == 1.f);
+    assert(history->tap(1, 1, inputs, gains).sample(0) == 0.f);
     for (unsigned block = 0; block < RackHistory::depth + 1; ++block) {
         history->begin(1);
         history->write(1)[0] = block == 0 ? 1.f : 0.f;
-        history->write(first)[0] = history->mix(delays, source_bit(1), delays[first - 1], 0);
-        assert(history->mix(delays, junction, input_delay, 0) == (block == input_delay ? 2.f : 0.f));
-        history->write(second)[0] = history->mix(delays, junction, delays[second - 1], 0);
-        assert(history->read(second, 0, 0) == (block == delays[second - 1] ? 2.f : 0.f));
+        history->write(first)[0] = history->mix(delays, source_bit(1), delays[first - 1], inputs, gains).sample(0);
+        assert(history->mix(delays, junction, input_delay, inputs, gains).sample(0) == (block == input_delay ? 2.f : 0.f));
+        history->write(second)[0] = history->mix(delays, junction, delays[second - 1], inputs, gains).sample(0);
+        assert(history->tap(second, 0, inputs, gains).sample(0) == (block == delays[second - 1] ? 2.f : 0.f));
     }
     history->invalidate(second);
-    assert(history->read(second, 0, 0) == 0.f);
+    assert(!history->read(second, 0));
     history->begin(2);
-    assert(history->read(1, 1, 0) == 0.f);
+    assert(!history->read(1, 1));
 }
 
 int main() {

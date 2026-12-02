@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export function useJackLayout(panel, layoutKey) {
+export function useJackLayout(panel, layoutKey, positionEvent) {
   const [layout, setLayout] = useState({ positions: {}, horizontal: false });
 
   useEffect(() => {
@@ -18,11 +18,25 @@ export function useJackLayout(panel, layoutKey) {
     }
 
     measure();
+    let frame = null;
+    function scheduleMeasure() {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        measure();
+      });
+    }
+
+    if (positionEvent) element.addEventListener(positionEvent, scheduleMeasure);
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     for (const bank of element.querySelectorAll('[data-patch-bank]')) observer.observe(bank);
-    return () => observer.disconnect();
-  }, [panel, layoutKey]);
+    return () => {
+      observer.disconnect();
+      if (positionEvent) element.removeEventListener(positionEvent, scheduleMeasure);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [panel, layoutKey, positionEvent]);
 
   return layout;
 }

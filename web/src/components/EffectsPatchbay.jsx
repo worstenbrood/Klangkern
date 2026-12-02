@@ -139,7 +139,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
       <div className="rack-patch" ref={panel} {...groupProps} onKeyDown={event => {
         if (event.key === 'Escape') { setSelected(null); setSelectedCable(null); }
       }}>
-        <RackCables panel={panel} links={[...links.values()]} selected={selectedCable} busy={busy}
+        <RackCables panel={panel} links={[...links.values()]} selected={selectedCable} busy={busy} revision={rack.revision}
           select={cable => { setSelected(null); setSelectedCable(cable); }} />
         <div className="rack-patch-row rack-io-row rack-input-row" data-stereo={stereoMixer || undefined} data-patch-bank>
           {inputGroups.map(group => (

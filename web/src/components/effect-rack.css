@@ -82,6 +82,7 @@
 .rack-jack[aria-pressed="true"] { --jack-color: #e9a365; }
 .rack-cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 .rack-cable-overlay { z-index: 3; }
+.rack-patch:has(> [data-dragging]) .rack-cable-overlay { z-index: 5; }
 .rack-cable-line { fill: none; stroke: var(--rack-input-color, #e9a365); stroke-width: 2; opacity: .8; }
 .rack-cable-target { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; outline: none; }
 .rack-cable-line[data-highlighted="true"] { stroke: var(--rack-input-color, #ffe2bd); stroke-width: 4; opacity: 1; }

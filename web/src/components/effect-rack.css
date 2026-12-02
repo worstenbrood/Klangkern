@@ -131,13 +131,29 @@
   .rack-icon { width: 44px; height: 44px; }
   .effect-enabled { width: var(--knob-touch-size); height: var(--knob-touch-size); }
 
-  .effect-unit[data-stacked-controls], .rack-effect-row[data-stacked-controls] {
+  .rack-effect-row[data-stacked-controls] {
     min-block-size: calc(var(--effect-row-height) + var(--knob-touch-size) + .55rem);
   }
-  .effect-unit[data-stacked-controls] {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .effect-unit[data-stacked-controls]:has(.rack-parameters) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: .75rem;
   }
-  .effect-unit[data-stacked-controls] .rack-effect-heading { grid-column: 1 / -1; }
+  .effect-unit[data-stacked-controls] .rack-parameters {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 4rem), 1fr));
+    align-items: stretch;
+    justify-items: center;
+  }
+  .effect-unit[data-stacked-controls] .rack-parameters > button {
+    align-self: center;
+  }
+  .effect-unit[data-stacked-controls]:has(.rack-parameters > *) .rack-fixed-controls {
+    justify-content: flex-end;
+    border-inline-start: 0;
+    border-block-start: 1px solid #474049;
+    padding-inline-start: 0;
+    padding-block-start: .65rem;
+  }
 
   .rack-patch { gap: 1.5rem; padding: .75rem; }
   .rack-io-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem .45rem; }
@@ -148,8 +164,12 @@
 }
 
 @media (max-width: 349px) {
-  .effect-unit:has(.rack-parameters > :nth-child(2)) { grid-template-columns: minmax(0, 1fr) auto; }
-  .effect-unit:has(.rack-parameters > :nth-child(2)) .rack-effect-heading { grid-column: 1 / -1; }
+  .effect-unit:not([data-stacked-controls]):has(.rack-parameters > :nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .effect-unit:not([data-stacked-controls]):has(.rack-parameters > :nth-child(2)) .rack-effect-heading {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 640px), (pointer: coarse) {

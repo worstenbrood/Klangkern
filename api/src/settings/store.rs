@@ -14,7 +14,8 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::engine::limits::{FIRST_CHANNEL, MAX_ENGINE_CHANNELS};
+use crate::engine::limits::{DEFAULT_RACK_LIMIT, FIRST_CHANNEL, MAX_ENGINE_CHANNELS};
+use std::sync::atomic::AtomicU32;
 
 const MISSING_RUNTIME_TIMESTAMP: &str = "0001-01-01T00:00:00";
 const LEGACY_AUDIO_DEVICE_FILE: &str = "audio-device.json";
@@ -36,6 +37,7 @@ pub struct Settings {
     pub writes: Mutex<()>,
     pub(super) audio_version: AtomicU64,
     pub(super) presets_version: AtomicU64,
+    pub(super) effect_rack_limit: AtomicU32,
     hidden_windows_vst3_kinds: RwLock<Vec<u32>>,
 }
 
@@ -65,12 +67,14 @@ impl Settings {
             writes: Mutex::new(()),
             audio_version: AtomicU64::new(0),
             presets_version: AtomicU64::new(0),
+            effect_rack_limit: AtomicU32::new(DEFAULT_RACK_LIMIT),
             hidden_windows_vst3_kinds: RwLock::new(Vec::new()),
         }
     }
 
-    pub(crate) async fn load_windows_vst3_visibility(&self) {
+    pub(crate) async fn load_preferences(&self) {
         if let Ok(config) = self.read::<Configuration>(CONFIG_FILE).await {
+            self.effect_rack_limit.store(config.effect_rack_limit(), Ordering::Relaxed);
             self.update_windows_vst3_visibility(&config).await;
         }
     }
@@ -94,6 +98,7 @@ impl Settings {
             })
             .unwrap_or_else(|| MISSING_RUNTIME_TIMESTAMP.to_owned());
         json!({"audio": self.audio_version.load(Ordering::Relaxed),
+            "effectRackLimit": self.effect_rack_limit.load(Ordering::Relaxed),
             "presets": self.presets_version.load(Ordering::Relaxed), "runtime": runtime,
             "hiddenWindowsVst3Kinds": *self.hidden_windows_vst3_kinds.read().await})
     }

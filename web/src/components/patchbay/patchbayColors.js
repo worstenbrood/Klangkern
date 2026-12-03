@@ -3,7 +3,7 @@ const inputColors = ['#e9a365', '#7ecfb1', '#79adea', '#e48091', '#d2bd6d', '#a8
 export const inputColor = channel => inputColors[channel - 1];
 
 // Separate hue bands keep adjacent and duplicate effects distinguishable.
-const effectHues = [263, 53, 192, 328, 112, 19, 220, 157];
+const effectHues = [263, 53, 192, 328, 112, 19, 220, 157, 288, 78, 238];
 const effectHueVariation = 6;
 const effectColorSeed = 0x9e3779b1;
 

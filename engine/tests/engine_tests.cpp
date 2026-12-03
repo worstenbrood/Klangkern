@@ -10,20 +10,28 @@
 void test_effect_rack()
 {
     using namespace effect_rack;
-    const std::string unused = " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0";
+    std::string unused;
+    for (unsigned i = 2; i < count; ++i) unused += " 0 0 0 0";
     const std::string routes = " 10 10 17 0 0 0 0 0";
     std::istringstream settings("1 5 0 1 3 2 256 0 1 .5" + unused + routes);
     Rack rack;
     assert(rack.read(settings));
     assert(rack.slots[0].wet == fully_wet);
     assert(rack.slots[0].color_hue == 257 && rack.slots[2].color_hue == unset_hue);
+    std::string wet, right, blank_hues;
+    for (unsigned i = 0; i < count; ++i) {
+        wet += " 1";
+        right += " -1";
+        if (i >= 2) blank_hues += " -1";
+    }
     std::istringstream colored_settings("1 5 0 1 3 2 256 0 1 .5" + unused + routes
-        + " 1 1 1 1 1 1 1 1 -1 -1 -1 -1 -1 -1 -1 -1 0 300 -1 -1 -1 -1 -1 -1");
+        + wet + right + " 0 300" + blank_hues);
     Rack colored_rack;
     assert(colored_rack.read(colored_settings));
     assert(colored_rack.slots[0].color_hue == 0 && colored_rack.slots[1].color_hue == 300);
     assert(rack.same_path(colored_rack, 0));
-    std::istringstream mixed_settings("1 5 0 1 3 2 256 0 1 .5" + unused + routes + " 0 .25 1 1 1 1 1 1");
+    std::istringstream mixed_settings("1 5 0 1 3 2 256 0 1 .5" + unused + routes
+        + " 0 .25" + wet.substr(4));
     Rack mixed_rack;
     assert(mixed_rack.read(mixed_settings));
     assert(mixed_rack.slots[0].wet == 0.f && mixed_rack.slots[1].wet == .25f);
@@ -69,6 +77,29 @@ void test_effect_rack()
     assert(!next.read(outside_range));
     std::istringstream wrong_count("1 5 0 0 2 256 0 1 .5" + unused + routes);
     assert(!next.read(wrong_count));
+}
+
+void test_expanded_rack()
+{
+    using namespace effect_rack;
+    static_assert(left_source(7) == 16 && disconnected == 17 && right_source(7) == 25);
+    static_assert(left_source(8) == 26 && right_source(10) == 31 && right_source(count - 1) == 137);
+    Rack rack;
+    unsigned source = 1;
+    for (unsigned slot = 0; slot < count; ++slot) {
+        rack.slots[slot] = {2, source_bit(source), 0, 1, 0, {.5f}};
+        source = left_source(slot);
+    }
+    rack.routes[0] = source;
+    assert(rack.valid());
+    Plan plan;
+    assert(rack.resolve(source, plan) && plan.size == count);
+    const auto sample = render(rack, plan, source, [](unsigned) { return 1.f; },
+        [](unsigned, EffectSamples input) { return EffectSamples{input[0] * .5f, 0.f}; });
+    assert(sample == std::ldexp(1.f, -static_cast<int>(count)));
+    assert(!rack.valid_source(right_source(count - 1)));
+    rack.slots[0].sources = source_bit(source);
+    assert(!rack.valid());
 }
 
 void test_stereo_routes()
@@ -140,21 +171,21 @@ void test_rack_latency()
 {
     using klangkern::RackHistory;
     using namespace effect_rack;
-    auto history = std::make_unique<RackHistory>();
+    auto history = std::make_unique<RackHistory>(2);
     RackHistory::Delays delays{};
     const RackHistory::Block live_input{.5f};
     const RackHistory::Inputs inputs{live_input.data()};
     const RackHistory::Gains gains{2.f};
     const unsigned first = left_source(0);
     const unsigned second = left_source(1);
-    const unsigned junction = source_bit(1) | source_bit(first);
+    const auto junction = source_bit(1) | source_bit(first);
     delays[first - 1] = vst3::latency_blocks;
     const unsigned input_delay = RackHistory::input_delay(delays, junction);
     assert(input_delay == vst3::latency_blocks);
     delays[second - 1] = input_delay + vst3::latency_blocks;
     assert(history->tap(1, 0, inputs, gains).sample(0) == 1.f);
     assert(history->tap(1, 1, inputs, gains).sample(0) == 0.f);
-    for (unsigned block = 0; block < RackHistory::depth + 1; ++block) {
+    for (unsigned block = 0; block < 2 * vst3::latency_blocks + 2; ++block) {
         history->begin(1);
         history->write(1)[0] = block == 0 ? 1.f : 0.f;
         history->write(first)[0] = history->mix(delays, source_bit(1), delays[first - 1], inputs, gains).sample(0);
@@ -176,11 +207,12 @@ void test_sample_accurate_rack_latency()
     constexpr unsigned latency = 6;
     constexpr unsigned input = 1;
     constexpr unsigned effect = left_source(0);
-    auto history = std::make_unique<RackHistory>();
+    constexpr unsigned worker_count = 1;
+    auto history = std::make_unique<RackHistory>(worker_count);
     RackHistory::Delays delays{};
     delays[effect - 1] = latency;
     const auto sources = source_bit(input) | source_bit(effect);
-    for (unsigned block = 0; block < RackHistory::history_samples / frames + 2; ++block) {
+    for (unsigned block = 0; block < RackHistory::capacity_samples(worker_count) / frames + 2; ++block) {
         history->begin(frames);
         auto* dry = history->write(input);
         auto* wet = history->write(effect);
@@ -199,6 +231,7 @@ void test_sample_accurate_rack_latency()
 
 int main() {
     test_effect_rack();
+    test_expanded_rack();
     test_rack_latency();
     test_sample_accurate_rack_latency();
     test_stereo_routes();

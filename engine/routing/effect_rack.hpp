@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../dsp/internal_plugins.hpp"
+#include "rack_sources.hpp"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -8,17 +9,7 @@
 #include <string>
 
 namespace effect_rack {
-constexpr unsigned count = 8;
-// Keep persisted input, left output, and disconnected IDs stable.
-constexpr unsigned disconnected = 2 * count + 1;
-constexpr unsigned last_source = disconnected + count;
-constexpr unsigned source_mask = ((1u << last_source) - 1) & ~(1u << (disconnected - 1));
-constexpr unsigned mirrored_input = ~0u;
-constexpr unsigned source_bit(unsigned source) noexcept {
-    return source > 0 && source <= last_source && source != disconnected ? 1u << (source - 1) : 0;
-}
-constexpr unsigned left_source(unsigned slot) noexcept { return count + slot + 1; }
-constexpr unsigned right_source(unsigned slot) noexcept { return disconnected + slot + 1; }
+constexpr Sources mirrored_input{~std::uint64_t{0}};
 constexpr unsigned empty = 0;
 constexpr unsigned hue_count = 360;
 constexpr unsigned unset_hue = hue_count;
@@ -26,65 +17,71 @@ constexpr float fully_wet = 1.f;
 using EffectSamples = std::array<float, 2>;
 
 struct Slot {
-    unsigned kind{}, sources{}, bypass{}, parameter_count{}, worker{};
+    unsigned kind{};
+    Sources sources{};
+    unsigned bypass{}, parameter_count{}, worker{};
     internal_plugins::Values parameters{};
     float wet{fully_wet};
     // Older racks fed the same mix to both inputs of a stereo plugin.
-    unsigned right_sources{mirrored_input};
+    Sources right_sources{mirrored_input};
     // Control-plane metadata. The audio exchange does not copy it.
     unsigned color_hue{unset_hue};
 
-    unsigned right_input() const noexcept { return right_sources == mirrored_input ? sources : right_sources; }
-    unsigned input_sources() const noexcept { return sources | right_input(); }
+    Sources right_input() const noexcept { return right_sources == mirrored_input ? sources : right_sources; }
+    Sources input_sources() const noexcept { return sources | right_input(); }
 };
 
 struct Plan {
-    unsigned inputs{}, visited{};
+    Sources inputs{};
+    SlotMask visited{};
     std::array<unsigned, count> slots{};
     unsigned size{};
 };
 
 struct Rack {
     std::array<Slot, count> slots{};
-    std::array<unsigned, count> routes{};
+    std::array<unsigned, channel_count> routes{};
 
     void assign_missing_colors() noexcept {
-        constexpr std::array<int, count> effect_hues{263, 53, 192, 328, 112, 19, 220, 157};
+        constexpr std::array effect_hues{263, 53, 192, 328, 112, 19, 220, 157, 288, 78, 238};
         constexpr int variation = 6;
         constexpr std::uint32_t seed_multiplier = 0x9e3779b1;
         for (unsigned i = 0; i < count; ++i) {
             auto& slot = slots[i];
             if (slot.kind == empty || slot.color_hue != unset_hue) continue;
             const std::uint32_t seed = (slot.kind ^ (i + 1)) * seed_multiplier;
-            slot.color_hue = effect_hues[i] + static_cast<int>(seed % (2 * variation + 1)) - variation;
+            slot.color_hue = effect_hues[i % effect_hues.size()]
+                + static_cast<int>(seed % (2 * variation + 1)) - variation;
         }
     }
 
     bool valid_source(unsigned source) const noexcept {
-        if (source <= count) return source != 0;
-        if (!source_bit(source)) return false;
-        if (source < disconnected) return slots[source - count - 1].kind != empty;
-        const auto kind = slots[source - disconnected - 1].kind;
+        if (source <= channel_count) return source != 0;
+        if (!is_source(source)) return false;
+        const auto slot = source_slot(source);
+        const auto kind = slots[slot].kind;
+        if (source == left_source(slot)) return kind != empty;
         if (!internal_plugins::is_external(kind)) return false;
         const auto* plugin = internal_plugins::find(kind);
         return !plugin || plugin->output.channels == 2;
     }
 
-    bool resolve(unsigned source, Plan& plan, unsigned ancestors = 0) const noexcept {
+    bool resolve(unsigned source, Plan& plan, SlotMask ancestors = 0) const noexcept {
         if (!valid_source(source))
             return false;
-        if (source <= count) {
-            plan.inputs |= source_bit(source);
+        if (source <= channel_count) {
+            plan.inputs.add(source);
             return true;
         }
-        const unsigned slot = source - (source < disconnected ? count : disconnected) - 1;
-        const unsigned bit = 1u << slot;
+        const unsigned slot = source_slot(source);
+        const auto bit = slot_bit(slot);
         if (ancestors & bit)
             return false;
         if (plan.visited & bit)
             return true;
-        for (unsigned upstream = slots[slot].input_sources(); upstream; upstream &= upstream - 1)
-            if (!resolve(__builtin_ctz(upstream) + 1, plan, ancestors | bit))
+        auto upstream = slots[slot].input_sources();
+        while (const auto next = upstream.take_first())
+            if (!resolve(next, plan, ancestors | bit))
                 return false;
         plan.slots[plan.size++] = slot;
         plan.visited |= bit;
@@ -93,9 +90,12 @@ struct Rack {
 
     bool read(std::istream& stream) {
         for (auto& slot : slots) {
-            if (!(stream >> slot.kind >> slot.sources >> slot.bypass >> slot.parameter_count)
+            unsigned sources;
+            if (!(stream >> slot.kind >> sources >> slot.bypass >> slot.parameter_count)
+                || (sources & ~legacy_source_mask)
                 || slot.parameter_count > internal_plugins::max_parameters)
                 return false;
+            slot.sources = sources;
             for (unsigned i = 0; i < slot.parameter_count; ++i)
                 if (!(stream >> slot.parameters[i])) return false;
         }
@@ -111,7 +111,10 @@ struct Rack {
             for (auto& slot : slots) {
                 int right;
                 if (!(stream >> right) || right < -1) return false;
-                if (right >= 0) slot.right_sources = static_cast<unsigned>(right);
+                if (right >= 0) {
+                    if (static_cast<unsigned>(right) & ~legacy_source_mask) return false;
+                    slot.right_sources = static_cast<unsigned>(right);
+                }
             }
         }
         stream >> std::ws;
@@ -120,6 +123,21 @@ struct Rack {
                 int hue;
                 if (!(stream >> hue) || hue < -1 || hue >= static_cast<int>(hue_count)) return false;
                 if (hue >= 0) slot.color_hue = static_cast<unsigned>(hue);
+            }
+        }
+        stream >> std::ws;
+        if (!stream.eof()) {
+            for (auto& slot : slots) {
+                for (auto* sources : {&slot.sources, &slot.right_sources}) {
+                    unsigned length;
+                    if (!(stream >> length) || length > last_source - legacy_mask_width) return false;
+                    if (length && *sources == mirrored_input) return false;
+                    for (unsigned i = 0; i < length; ++i) {
+                        unsigned source;
+                        if (!(stream >> source) || source <= legacy_mask_width || !is_source(source)) return false;
+                        sources->add(source);
+                    }
+                }
             }
         }
         assign_missing_colors();
@@ -132,11 +150,11 @@ struct Rack {
             if (slot.parameter_count > internal_plugins::max_parameters || slot.bypass > 1
                 || (slot.color_hue != unset_hue && (slot.kind == empty || slot.color_hue >= hue_count))
                 || !std::isfinite(slot.wet) || slot.wet < 0.f || slot.wet > fully_wet
-                || (slot.sources & ~source_mask) || (slot.kind == empty && slot.sources != 0))
+                || (slot.kind == empty && slot.sources))
                 return false;
             const auto* plugin = internal_plugins::find(slot.kind);
             if (slot.right_sources != mirrored_input
-                && ((slot.right_sources & ~source_mask) || !internal_plugins::is_external(slot.kind)
+                && (!internal_plugins::is_external(slot.kind)
                     || (plugin && plugin->input.channels != 2)))
                 return false;
             if (plugin && slot.parameter_count != plugin->parameter_count)
@@ -161,7 +179,7 @@ struct Rack {
         if (routes[output] != other.routes[output])
             return false;
         const auto source = routes[output];
-        if (source <= count || source == disconnected)
+        if (source <= channel_count || source == disconnected)
             return true;
         return same_effect_path(other, source);
     }
@@ -187,15 +205,15 @@ float render(const Rack& rack, const Plan& plan, unsigned route,
     ReadInput read_input, ProcessEffect process_effect) noexcept
 {
     std::array<float, last_source> samples{};
-    for (unsigned inputs = plan.inputs; inputs; inputs &= inputs - 1) {
-        const unsigned input = __builtin_ctz(inputs);
-        samples[input] = read_input(input);
+    auto inputs = plan.inputs;
+    while (const auto source = inputs.take_first()) {
+        samples[source - 1] = read_input(source - 1);
     }
     for (unsigned i = 0; i < plan.size; ++i) {
         const unsigned slot = plan.slots[i];
-        const auto mix = [&](unsigned upstream) {
+        const auto mix = [&](Sources upstream) {
             float sum = 0.f;
-            for (; upstream; upstream &= upstream - 1) sum += samples[__builtin_ctz(upstream)];
+            while (const auto source = upstream.take_first()) sum += samples[source - 1];
             return std::isfinite(sum) ? sum : 0.f;
         };
         const auto& effect = rack.slots[slot];
@@ -212,29 +230,32 @@ float render(const Rack& rack, const Plan& plan, unsigned route,
 // snapshot if a write overlaps the read, without spinning or waiting.
 class Exchange {
     struct AtomicSlot {
-        std::atomic<unsigned> kind{}, sources{}, bypass{}, parameter_count{}, worker{};
+        std::atomic<unsigned> kind{}, bypass{}, parameter_count{}, worker{};
         std::array<std::atomic<float>, internal_plugins::max_parameters> parameters{};
         std::atomic<float> wet{fully_wet};
-        std::atomic<unsigned> right_sources{mirrored_input};
+        static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+        std::array<std::atomic<std::uint64_t>, Sources::word_count> sources{}, right_sources{};
     };
     std::array<AtomicSlot, count> slots{};
-    std::array<std::atomic<unsigned>, count> routes{};
+    std::array<std::atomic<unsigned>, channel_count> routes{};
     std::atomic<unsigned> sequence{0};
 public:
     unsigned publish(const Rack& rack) noexcept {
         ++sequence;
         for (unsigned i = 0; i < count; ++i) {
             slots[i].kind = rack.slots[i].kind;
-            slots[i].sources = rack.slots[i].sources;
             slots[i].bypass = rack.slots[i].bypass;
             slots[i].parameter_count = rack.slots[i].parameter_count;
             slots[i].worker = rack.slots[i].worker;
             slots[i].wet = rack.slots[i].wet;
-            slots[i].right_sources = rack.slots[i].right_sources;
+            for (unsigned word = 0; word < Sources::word_count; ++word) {
+                slots[i].sources[word] = rack.slots[i].sources.words[word];
+                slots[i].right_sources[word] = rack.slots[i].right_sources.words[word];
+            }
             for (unsigned parameter = 0; parameter < internal_plugins::max_parameters; ++parameter)
                 slots[i].parameters[parameter] = rack.slots[i].parameters[parameter];
-            routes[i] = rack.routes[i];
         }
+        for (unsigned i = 0; i < channel_count; ++i) routes[i] = rack.routes[i];
         return ++sequence;
     }
 
@@ -244,13 +265,17 @@ public:
             return false;
         Rack snapshot;
         for (unsigned i = 0; i < count; ++i) {
-            snapshot.slots[i] = {slots[i].kind.load(), slots[i].sources.load(),
+            snapshot.slots[i] = {slots[i].kind.load(), {},
                 slots[i].bypass.load(), slots[i].parameter_count.load(), slots[i].worker.load(), {},
-                slots[i].wet.load(), slots[i].right_sources.load()};
+                slots[i].wet.load(), {}};
+            for (unsigned word = 0; word < Sources::word_count; ++word) {
+                snapshot.slots[i].sources.words[word] = slots[i].sources[word].load();
+                snapshot.slots[i].right_sources.words[word] = slots[i].right_sources[word].load();
+            }
             for (unsigned parameter = 0; parameter < internal_plugins::max_parameters; ++parameter)
                 snapshot.slots[i].parameters[parameter] = slots[i].parameters[parameter].load();
-            snapshot.routes[i] = routes[i].load();
         }
+        for (unsigned i = 0; i < channel_count; ++i) snapshot.routes[i] = routes[i].load();
         if (sequence.load() != before)
             return false;
         rack = snapshot;

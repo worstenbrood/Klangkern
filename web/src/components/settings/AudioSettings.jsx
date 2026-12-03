@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { VstViewSettings } from './VstViewSettings.jsx';
+import { EffectRackSettings } from './EffectRackSettings.jsx';
 
 const settingsUrl = '/api/settings/audio';
 const vst3SettingsUrl = '/api/settings/vst3';
@@ -167,6 +168,8 @@ export function AudioSettings({ revision, runtime }) {
             disabled={saving || !settings?.devices.some(device => device.id === selected)}>Save</button>
         </div>
       </form>
+      <EffectRackSettings settings={settings} saving={saving} setSaving={setSaving}
+        update={changes => setSettings(current => ({ ...current, ...changes }))} />
       <Vst3Settings settings={settings} saving={saving} setSaving={setSaving}
         update={changes => setSettings(current => ({ ...current, ...changes }))} />
       <VstViewSettings />

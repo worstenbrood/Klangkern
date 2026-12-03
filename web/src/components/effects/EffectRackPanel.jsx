@@ -9,7 +9,7 @@ import { useEditorPreviews } from '../editor/useEditorPreviews.js';
 import { RackEditorCanvas } from '../editor/RackEditorCanvas.jsx';
 import { useNativeRackEdits } from '../editor/useNativeRackEdits.js';
 import { readVstViewSettings } from '../settings/vstViewSettings.js';
-import { disconnectedRoute, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit, stacksEffectControls } from './rackSlots.js';
+import { disconnectedRoute, effectSources, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, stacksEffectControls, writeEffectSources } from './rackSlots.js';
 import './effect-rack.css';
 
 const emptySlot = { kind: 0, sources: 0, bypass: false, parameters: [] };
@@ -22,9 +22,10 @@ const isWindowsEffect = plugin => plugin?.format === 'vst3' && plugin.name.endsW
 
 export const EffectRackPanel = React.memo(function EffectRackPanel({
   rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType,
-  hiddenEffectKinds, toolbar,
+  hiddenEffectKinds, toolbar, limit = rack.slots.length,
 }) {
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
+  const rackFull = firstFree < 0 || rack.slots.filter(slot => slot.kind).length >= limit;
   const disconnected = disconnectedRoute(rack);
   const populated = useMemo(() => populatedSlots(rack, plugins, hiddenEffectKinds), [rack, plugins, hiddenEffectKinds]);
   const effectChoices = useMemo(() => plugins.filter(plugin => plugin.format === effectType
@@ -80,13 +81,15 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
   function remove(index) {
     const left = leftSource(rack, index);
     const right = rightSource(rack, index);
-    const mask = sourceBit(left) | sourceBit(right);
+    const remaining = sources => sources.filter(source => source !== left && source !== right);
     save({
       ...rack,
-      slots: rack.slots.map((slot, i) => i === index ? emptySlot : {
-        ...slot,
-        sources: slot.sources & ~mask,
-        rightSources: slot.rightSources == null ? slot.rightSources : slot.rightSources & ~mask,
+      slots: rack.slots.map((slot, i) => {
+        if (i === index) return emptySlot;
+        if (!slot.kind) return slot;
+        const updated = writeEffectSources(slot, remaining(effectSources(slot)));
+        return slot.rightSources == null ? updated
+          : writeEffectSources(updated, remaining(effectSources(slot, true)), true);
       }),
       routes: rack.routes.map(route => route === left || route === right ? disconnected : route),
     });
@@ -98,7 +101,7 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
         <option value="internal">Internal</option>
         <option value="vst3">VST3</option>
       </select>
-      <select aria-label="Add effect" value="" disabled={busy || firstFree < 0} onChange={event => {
+      <select aria-label="Add effect" value="" disabled={busy || rackFull} onChange={event => {
         const kind = Number(event.target.value);
         const plugin = effectChoices.find(plugin => plugin.kind === kind);
         if (!plugin) return;
@@ -109,7 +112,7 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
           rightSources: isStereoInput(plugin) ? 0 : null,
         });
       }}>
-        <option value="" disabled>{firstFree < 0 ? 'Rack full'
+        <option value="" disabled>{rackFull ? `Rack limit reached (${limit})`
           : effectChoices.length ? 'Add effect' : 'No VST3 effects available'}</option>
         {effectChoices.map(plugin => <option key={plugin.id} value={plugin.kind}
           disabled={effectType === 'vst3' && !hasFreeWorker(plugin.kind)}>{plugin.name}</option>)}

@@ -6,7 +6,7 @@
 #include <cstddef>
 
 namespace klangkern::engine_config {
-inline constexpr unsigned channel_count = effect_rack::count;
+inline constexpr unsigned channel_count = effect_rack::channel_count;
 inline constexpr unsigned first_channel = 1;
 inline constexpr unsigned disconnected_source = 0;
 inline constexpr auto patch_fade_timeout = std::chrono::milliseconds(350);

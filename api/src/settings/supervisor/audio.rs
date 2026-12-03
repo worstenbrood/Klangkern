@@ -3,7 +3,7 @@ use super::{
     vst3::{Scan, Workers},
 };
 use crate::{
-    endpoints::valid_rack,
+    endpoints::{expand_saved_rack, valid_rack},
     engine::{
         limits::{FIRST_CHANNEL, MAX_ENGINE_CHANNELS},
         wire::Rack,
@@ -325,7 +325,8 @@ fn configure_routes(command: &mut Command, config: &Configuration, id: &str) {
         );
 }
 
-fn rack_settings(mut rack: Rack) -> String {
+fn rack_settings(rack: Rack) -> String {
+    let mut rack = expand_saved_rack(rack);
     for slot in &mut rack.slots {
         if slot.kind == 0 || slot.color_hue.is_some_and(|hue| hue >= 360) {
             slot.color_hue = None;
@@ -360,5 +361,11 @@ fn rack_settings(mut rack: Rack) -> String {
             .iter()
             .map(|slot| slot.color_hue.map_or(-1, i64::from).to_string()),
     );
+    for slot in &rack.slots {
+        for sources in [&slot.extended_sources, &slot.extended_right_sources] {
+            values.push(sources.len().to_string());
+            values.extend(sources.iter().map(ToString::to_string));
+        }
+    }
     values.join(" ")
 }

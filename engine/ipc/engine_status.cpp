@@ -25,8 +25,14 @@ void Engine::write_rack(wire::Rack& message) const
     for (const auto& slot : rack.slots) {
         auto* entry = message.add_slots();
         entry->set_kind(slot.kind);
-        entry->set_sources(slot.sources);
-        if (slot.right_sources != effect_rack::mirrored_input) entry->set_right_sources(slot.right_sources);
+        entry->set_sources(slot.sources.legacy_mask());
+        auto extended = slot.sources & ~effect_rack::Sources{effect_rack::legacy_source_mask};
+        while (const auto source = extended.take_first()) entry->add_extended_sources(source);
+        if (slot.right_sources != effect_rack::mirrored_input) {
+            entry->set_right_sources(slot.right_sources.legacy_mask());
+            extended = slot.right_sources & ~effect_rack::Sources{effect_rack::legacy_source_mask};
+            while (const auto source = extended.take_first()) entry->add_extended_right_sources(source);
+        }
         entry->set_bypass(slot.bypass);
         entry->set_wet(slot.wet);
         if (slot.color_hue != effect_rack::unset_hue)

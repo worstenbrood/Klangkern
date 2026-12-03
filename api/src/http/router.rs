@@ -19,6 +19,7 @@ pub fn router(app: App, web: PathBuf) -> Router {
         .route(routes::STATUS, get(endpoints::status))
         .route(routes::STATUS_WS, get(streaming::connect))
         .route(routes::EFFECT_RACK, put(endpoints::rack))
+        .route(routes::EFFECT_RACK_SETTINGS, put(settings::save_effect_rack_limit))
         .route(
             routes::AUDIO_SETTINGS,
             get(settings::get_audio).put(settings::save_audio),

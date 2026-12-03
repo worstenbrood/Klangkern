@@ -12,5 +12,9 @@ pub(super) struct SlotBody {
     pub(super) parameters: Vec<f32>,
     pub(super) wet: Option<f32>,
     pub(super) right_sources: Option<u32>,
+    #[serde(default)]
+    pub(super) extended_sources: Vec<u32>,
+    #[serde(default)]
+    pub(super) extended_right_sources: Vec<u32>,
     pub(super) color_hue: Option<u32>,
 }

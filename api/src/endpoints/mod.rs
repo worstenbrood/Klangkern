@@ -9,5 +9,5 @@ pub use channel::{CHANNEL_CONTROLS, channel, update};
 use engine_reply::unavailable;
 pub use engine_reply::{ack, engine_error, route_message, route_result};
 pub use json_body::decode_body;
-pub use rack::{rack, valid_rack};
+pub use rack::{expand_saved_rack, rack, valid_rack};
 pub use status::status;

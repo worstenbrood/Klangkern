@@ -6,6 +6,7 @@ use crate::{
     engine::Engine, engine::wire::Status, settings::AudioSelection, settings::Configuration,
     settings::Device, settings::PortProfile, settings::Settings, settings::discover_devices,
     settings::store_rack,
+    settings::routing::{occupied_slots, rack_limit_message},
 };
 use serde_json::json;
 use std::{collections::BTreeMap, sync::atomic::Ordering, time::Duration, time::Instant};
@@ -25,6 +26,12 @@ impl Settings {
         mut mixer: Option<MixerPreset>,
         mut effects: Option<EffectsPreset>,
     ) -> Result<(), PresetError> {
+        let limit = original.effect_rack_limit();
+        if effects.as_ref().and_then(|effects| effects.rack.as_ref())
+            .is_some_and(|rack| occupied_slots(rack) > limit)
+        {
+            return Err(rejected(rack_limit_message(limit)));
+        }
         let runtime = self.runtime().await;
         let device = match audio {
             Some(audio) => Some(resolve_device(audio).await?),

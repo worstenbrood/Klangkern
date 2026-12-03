@@ -1,7 +1,7 @@
 use super::{EffectsPreset, MixerPreset, PresetError, capture_count, playback_count, rejected};
 use crate::{
     endpoints::ack, endpoints::engine_error, endpoints::route_message, endpoints::update,
-    endpoints::valid_rack, engine::Engine, engine::wire::ChannelUpdate, engine::wire::Control,
+    endpoints::{expand_saved_rack, valid_rack}, engine::Engine, engine::wire::ChannelUpdate, engine::wire::Control,
     engine::wire::Error, engine::wire::Status, engine::wire::channel_update::Value,
 };
 use std::{collections::BTreeMap, time::Duration, time::Instant};
@@ -45,7 +45,7 @@ pub(in crate::settings) fn validate(
             ));
         }
         let (Some(mut rack), Some(live)) = (
-            effects.rack.clone().filter(valid_rack),
+            effects.rack.clone().map(expand_saved_rack).filter(valid_rack),
             current.effect_rack.as_ref(),
         ) else {
             return Err(rejected(
@@ -97,8 +97,9 @@ pub(in crate::settings) async fn apply(
     let updates = changes(current, mixer);
     let rack = effects
         .and_then(|effects| effects.rack.clone())
-        .and_then(|mut rack| {
+        .and_then(|rack| {
             let live = current.effect_rack.as_ref()?;
+            let mut rack = expand_saved_rack(rack);
             rack.revision = live.revision;
             (&rack != live).then_some(rack)
         });

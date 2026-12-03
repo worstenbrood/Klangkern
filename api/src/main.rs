@@ -35,7 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or_else(|| directory.join(DEFAULT_SOCKET_NAME)),
     );
     let settings = Arc::new(Settings::new(directory));
-    settings.load_windows_vst3_visibility().await;
+    settings.load_preferences().await;
     let stream = streaming::StatusStream::start(engine.clone(), settings.clone());
     let web = std::env::var_os(WEB_ROOT_ENV)
         .map(PathBuf::from)

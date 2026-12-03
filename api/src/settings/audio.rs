@@ -1,4 +1,5 @@
 use crate::{
+    engine::limits::RACK_SLOTS,
     App, endpoints::decode_body, settings::AudioSelection, settings::BIT_DEPTHS,
     settings::BUFFER_SIZES, settings::DEFAULT_BUFFER_SIZE, settings::DEFAULT_SAMPLE_RATE,
     settings::Device, settings::SAMPLE_RATES, settings::unavailable,
@@ -83,6 +84,7 @@ pub async fn get_audio(State(app): State<App>) -> Response {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let device = config.device.as_ref();
+    let effect_rack_limit = config.effect_rack_limit();
     let windows_configured = super::vst3::windows_vst3_configured();
     let folder = config
         .vst3
@@ -102,6 +104,7 @@ pub async fn get_audio(State(app): State<App>) -> Response {
         "bitDepth": device.map_or(super::DEFAULT_BIT_DEPTH, |device| device.bit_depth),
         "options": {"sampleRates": SAMPLE_RATES, "bufferSizes": BUFFER_SIZES, "bitDepths": BIT_DEPTHS},
         "vst3Directory": folder, "runtime": runtime,
+        "effectRackLimit": effect_rack_limit, "effectRackCapacity": RACK_SLOTS,
         "windowsVst3Configured": windows_configured,
         "windowsVst3Enabled": windows_configured && config.windows_vst3_enabled.unwrap_or(true)}),
     )

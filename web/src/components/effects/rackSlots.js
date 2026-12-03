@@ -4,19 +4,48 @@ const minimumStackedEffectControls = 4;
 export const stacksEffectControls = (slot, plugin) =>
   (plugin?.parameters.length ?? 0) + Number(slot.wet != null) >= minimumStackedEffectControls;
 
-export const sourceBit = source => 1 << (source - 1);
-export const disconnectedRoute = rack => rack.routes.length + rack.slots.length + 1;
-export const leftSource = (rack, index) => rack.routes.length + index + 1;
-export const rightSource = (rack, index) => disconnectedRoute(rack) + index + 1;
+const legacyMaskWidth = 31;
+const legacyRackCapacity = 8;
+export const disconnectedRoute = rack => rack.routes.length + legacyRackCapacity + 1;
+export const leftSource = (rack, index) => index < legacyRackCapacity
+  ? rack.routes.length + index + 1
+  : disconnectedRoute(rack) + legacyRackCapacity + 2 * (index - legacyRackCapacity) + 1;
+export const rightSource = (rack, index) => index < legacyRackCapacity
+  ? disconnectedRoute(rack) + index + 1
+  : leftSource(rack, index) + 1;
 export const isStereoInput = plugin => plugin?.format === 'vst3' && plugin.inputs?.[0]?.channels === 2;
+
+function sourceIds(mask, extended = []) {
+  const ids = [];
+  for (let bits = mask; bits; bits &= bits - 1) {
+    ids.push(32 - Math.clz32(bits & -bits));
+  }
+  return ids.concat(extended);
+}
+
+export function effectSources(slot, right = false) {
+  return right && slot.rightSources != null
+    ? sourceIds(slot.rightSources, slot.extendedRightSources)
+    : sourceIds(slot.sources, slot.extendedSources);
+}
+
+export function writeEffectSources(slot, sources, right = false) {
+  let mask = 0;
+  const extended = [];
+  for (const source of sources) {
+    if (source <= legacyMaskWidth) mask |= 1 << (source - 1);
+    else extended.push(source);
+  }
+  return right ? { ...slot, rightSources: mask, extendedRightSources: extended }
+    : { ...slot, sources: mask, extendedSources: extended };
+}
 
 function effectInputPorts(index, slot, plugin) {
   const name = plugin?.inputs?.[0]?.name || 'IN';
   const stereo = isStereoInput(plugin) || (!plugin && slot.rightSources != null);
-  const left = { port: `e${index + 1}`, name: stereo ? `${name} L` : name, field: 'sources', sources: slot.sources };
+  const left = { port: `e${index + 1}`, name: stereo ? `${name} L` : name, right: false, sources: effectSources(slot) };
   return stereo
-    ? [left, { port: `r${index + 1}`, name: `${name} R`, field: 'rightSources',
-        sources: slot.rightSources ?? slot.sources }]
+    ? [left, { port: `r${index + 1}`, name: `${name} R`, right: true, sources: effectSources(slot, true) }]
     : [left];
 }
 
@@ -58,25 +87,18 @@ export function moveEffect(rack, from, to, positions = rack.slots.flatMap((slot,
     [leftSource(rack, order[index]), leftSource(rack, position)],
     [rightSource(rack, order[index]), rightSource(rack, position)],
   ]));
-  const remapSources = sources => {
-    let remapped = sources;
-    for (const [source] of outputRemap) remapped &= ~sourceBit(source);
-    for (const [source, target] of outputRemap) {
-      if (sources & sourceBit(source)) remapped |= sourceBit(target);
-    }
-    return remapped;
-  };
+  const remapSources = sources => sources.map(source => outputRemap.get(source) ?? source);
   const slots = rack.slots.map((_, position) => {
     const index = positions.indexOf(position);
     const previous = index < 0 ? position : order[index];
     const slot = rack.slots[previous];
     if (!slot.kind) return slot;
-    return {
-      ...slot,
+    const remapped = {
+      ...writeEffectSources(slot, remapSources(effectSources(slot))),
       colorHue: index < 0 ? slot.colorHue : slot.colorHue ?? defaultEffectHue(previous, slot.kind),
-      sources: remapSources(slot.sources),
-      rightSources: slot.rightSources == null ? slot.rightSources : remapSources(slot.rightSources),
     };
+    return slot.rightSources == null ? remapped
+      : writeEffectSources(remapped, remapSources(effectSources(slot, true)), true);
   });
   return { ...rack, slots, routes: rack.routes.map(source => outputRemap.get(source) ?? source) };
 }

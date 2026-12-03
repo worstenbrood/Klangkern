@@ -4,6 +4,7 @@ pub(super) const EFFECT_RACK: &str = "/api/effects/rack";
 #[cfg(target_os = "linux")]
 pub(super) const EFFECT_EDITOR_WS: &str = "/api/effects/editor/ws";
 pub(super) const AUDIO_SETTINGS: &str = "/api/settings/audio";
+pub(super) const EFFECT_RACK_SETTINGS: &str = "/api/settings/effects/rack";
 pub(super) const VST3_SETTINGS: &str = "/api/settings/vst3";
 pub(super) const WINDOWS_VST3_SETTINGS: &str = "/api/settings/vst3/windows";
 pub(crate) const PRESETS: &str = "/api/presets";

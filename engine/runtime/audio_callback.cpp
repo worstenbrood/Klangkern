@@ -20,7 +20,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
     history.begin(frame_count);
     const bool rack_changed = rack_exchange.read(next_rack, audio_rack_version);
     if (rack_changed) {
-        const unsigned previously_active = rack_order.visited;
+        const auto previously_active = rack_order.visited;
         rack_order = {};
         for (unsigned output = 0; output < channel_count; ++output) {
             auto& plan = rack_plans[output];
@@ -39,7 +39,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
             auto& stage = vst_slots[i];
             auto* next_bridge = effect.worker ? vst_workers[effect.worker - 1].bridge.get() : nullptr;
             const auto source = effect_rack::left_source(i);
-            const bool reactivated = (rack_order.visited & ~previously_active & (1u << i)) != 0;
+            const bool reactivated = (rack_order.visited & ~previously_active & effect_rack::slot_bit(i)) != 0;
             if (next_bridge != stage.bridge)
                 stage.wet_paused = false;
             if (reactivated || next_bridge != stage.bridge || !next_rack.same_effect_path(audio_rack, source)) {
@@ -53,17 +53,19 @@ int Engine::process(jack_nframes_t frame_count) noexcept
         audio_rack = next_rack;
     }
 
-    unsigned changed_latency = 0;
+    effect_rack::SlotMask changed_latency = 0;
     for (unsigned i = 0; i < vst_slots.size(); ++i) {
         auto& stage = vst_slots[i];
         const unsigned latency = stage.bridge ? stage.bridge->plugin_latency() : 0;
         if (stage.plugin_latency != latency) {
             stage.plugin_latency = latency;
-            changed_latency |= 1u << i;
+            changed_latency |= effect_rack::slot_bit(i);
         }
     }
     if (rack_changed || frame_size_changed || changed_latency) {
-        unsigned required_history = 0, changed_sources = 0;
+        unsigned required_history = 0;
+        effect_rack::Sources changed_sources;
+        auto reachable_sources = rack_order.inputs;
         for (unsigned i = 0; i < rack_order.size; ++i) {
             const unsigned slot = rack_order.slots[i];
             auto& stage = vst_slots[slot];
@@ -74,19 +76,19 @@ int Engine::process(jack_nframes_t frame_count) noexcept
             const unsigned output_delay = stage.input_delay + (stage.bridge && buffered
                 ? vst3::latency_blocks * frame_count + stage.plugin_latency : 0);
             const bool upstream_changed = (sources & changed_sources) != 0;
-            if (upstream_changed || (changed_latency & (1u << slot))) {
+            if (upstream_changed || (changed_latency & effect_rack::slot_bit(slot))) {
                 history.invalidate(left);
                 history.invalidate(right);
                 changed_sources |= effect_rack::source_bit(left) | effect_rack::source_bit(right);
                 if (upstream_changed) stage.first_sequence = sequence;
             }
             if (output_delay)
-                required_history |= sources & rack_order.inputs;
+                required_history |= (sources & rack_order.inputs).legacy_mask();
             rack_delays[left - 1] = output_delay;
             rack_delays[right - 1] = output_delay;
-            effect_rack::Plan plan;
-            audio_rack.resolve(left, plan);
-            stage.has_input = plan.inputs != 0;
+            stage.has_input = static_cast<bool>(sources & reachable_sources);
+            if (stage.has_input)
+                reachable_sources |= effect_rack::source_bit(left) | effect_rack::source_bit(right);
         }
         for (unsigned changed = history_inputs ^ required_history; changed; changed &= changed - 1)
             history.invalidate(__builtin_ctz(changed) + first_channel);
@@ -201,7 +203,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
             else mix_target[slot] = 0.f;
         }
         const unsigned output_delay = rack_delays[effect_rack::left_source(slot) - 1];
-        const unsigned right_sources = effect.right_input();
+        const auto right_sources = effect.right_input();
         const bool shared_input = right_sources == effect.sources;
         if (request) {
             const auto send_left = history.mix(rack_delays, effect.sources, stage.input_delay, input_buffers, input_gains);

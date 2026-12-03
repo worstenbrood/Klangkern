@@ -63,21 +63,35 @@ wire::Reply Engine::update_rack(const wire::Rack& message)
         target.kind = slot.kind();
         target.bypass = slot.bypass();
         target.wet = slot.has_wet() ? slot.wet() : effect_rack::fully_wet;
+        if (slot.sources() & ~effect_rack::legacy_source_mask)
+            return control_result(wire::ERROR_INVALID_RACK);
         target.sources = slot.sources();
+        for (const auto source : slot.extended_sources()) {
+            if (source <= effect_rack::legacy_mask_width || !effect_rack::is_source(source))
+                return control_result(wire::ERROR_INVALID_RACK);
+            target.sources.add(source);
+        }
         if (slot.has_color_hue()) {
             if (slot.color_hue() >= effect_rack::hue_count)
                 return control_result(wire::ERROR_INVALID_RACK);
             target.color_hue = slot.color_hue();
         }
         if (slot.has_right_sources()) {
-            if (slot.right_sources() & ~effect_rack::source_mask)
+            if (slot.right_sources() & ~effect_rack::legacy_source_mask)
                 return control_result(wire::ERROR_INVALID_RACK);
             target.right_sources = slot.right_sources();
+            for (const auto source : slot.extended_right_sources()) {
+                if (source <= effect_rack::legacy_mask_width || !effect_rack::is_source(source))
+                    return control_result(wire::ERROR_INVALID_RACK);
+                target.right_sources.add(source);
+            }
+        } else if (slot.extended_right_sources_size()) {
+            return control_result(wire::ERROR_INVALID_RACK);
         }
         target.parameter_count = slot.parameters_size();
         std::copy(slot.parameters().begin(), slot.parameters().end(), target.parameters.begin());
-        next.routes[i] = message.routes(i);
     }
+    for (unsigned i = 0; i < channel_count; ++i) next.routes[i] = message.routes(i);
     next.assign_missing_colors();
     if (!next.valid()) return control_result(wire::ERROR_INVALID_RACK);
     if (message.revision() != rack_revision) return control_result(wire::ERROR_STALE_RACK);

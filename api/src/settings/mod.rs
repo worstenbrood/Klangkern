@@ -18,6 +18,7 @@ use routing::store_rack;
 pub use store::Settings;
 #[cfg(target_os = "linux")]
 pub(crate) use supervisor::AudioSupervisor;
+pub use routing::save_effect_rack_limit;
 pub use vst3::{save_vst3, save_windows_vst3};
 
 const SAMPLE_RATES: [u32; 6] = [44100, 48000, 88200, 96000, 176400, 192000];

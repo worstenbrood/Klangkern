@@ -314,6 +314,7 @@ function App() {
                 <View data={data} inputs={inputs} outputs={outputs} change={change} rackBusy={rackBusy}
                   saveRack={saveRack} effectType={effectType} setEffectType={setEffectType} effectToolbar={effectToolbar}
                   hiddenEffectKinds={configuration?.hiddenWindowsVst3Kinds}
+                  effectRackLimit={configuration?.effectRackLimit}
                   revision={item.label === 'Settings' ? configuration?.audio : configuration?.presets}
                   workerStatus={workerStatus}
                   runtime={configuration?.runtime} patchToolbar={patchToolbar} savedPreset={savedPreset}

@@ -4,7 +4,7 @@ import { RackCables, RackJack } from './RackPatchCables.jsx';
 import { effectColor, inputColor } from './patchbayColors.js';
 import { useEffectReorder } from '../effects/EffectReorder.jsx';
 import { RackIconButton, unplugIconPath } from '../effects/RackIconButton.jsx';
-import { disconnectedRoute, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit, stacksEffectControls } from '../effects/rackSlots.js';
+import { disconnectedRoute, effectSources, leftSource, populatedSlots, replaceSlot, rightSource, stacksEffectControls, writeEffectSources } from '../effects/rackSlots.js';
 import './patchbay.css';
 import '../effects/effect-rack.css';
 
@@ -19,7 +19,6 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
   const panel = useRef(null);
   useEffect(() => { setSelected(null); setSelectedCable(null); }, [rack.revision, stereoMixer]);
   const disconnected = disconnectedRoute(rack);
-  const lastSource = rightSource(rack, rack.slots.length - 1);
   const populated = populatedSlots(rack, plugins, hiddenEffectKinds).map(effect => ({
     ...effect,
     color: effectColor(effect.index, effect.slot),
@@ -63,15 +62,13 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
         const { index, input, stereo } = target;
         if (source === leftSource(rack, index) || source === rightSource(rack, index)) return;
         const slot = slots[index];
-        const before = slot[input.field] ?? slot.sources;
-        const bit = sourceBit(source);
-        const after = connected ? before | bit : before & ~bit;
-        if (before === after) continue;
-        slots[index] = {
-          ...slot,
-          rightSources: stereo ? slot.rightSources ?? slot.sources : slot.rightSources,
-          [input.field]: after,
-        };
+        const before = effectSources(slot, input.right);
+        if (before.includes(source) === connected) continue;
+        const independent = stereo && slot.rightSources == null
+          ? writeEffectSources(slot, effectSources(slot, true), true)
+          : slot;
+        slots[index] = writeEffectSources(independent,
+          connected ? [...before, source] : before.filter(id => id !== source), input.right);
       } else {
         const index = Number(port.slice(1)) - 1;
         const after = connected ? source : disconnected;
@@ -127,9 +124,7 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
     });
   }
   destinations.forEach(({ input }, port) => {
-    for (let source = 1; source <= lastSource; source += 1) {
-      if (source !== disconnected && (input.sources & sourceBit(source))) link(source, port);
-    }
+    input.sources.forEach(source => link(source, port));
   });
   outputs.forEach(output => link(rack.routes[output.id - 1] || output.source,
     `o${output.id}`, rack.routes[output.id - 1] === 0));
@@ -183,11 +178,12 @@ export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, ch
             </div>
             <div className="rack-effect-actions">
               <RackIconButton label={`Unplug all input cables from effect ${index + 1}`}
-                disabled={busy || !inputPorts.some(input => input.sources)}
+                disabled={busy || !inputPorts.some(input => input.sources.length)}
                 path={unplugIconPath}
-                onClick={() => setSlot(index, {
-                  ...slot, sources: 0, rightSources: inputPorts.length === 2 ? 0 : slot.rightSources,
-                })} />
+                onClick={() => {
+                  const cleared = writeEffectSources(slot, []);
+                  setSlot(index, inputPorts.length === 2 ? writeEffectSources(cleared, [], true) : cleared);
+                }} />
             </div>
           </div>;
         })}

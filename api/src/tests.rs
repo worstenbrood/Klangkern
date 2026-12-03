@@ -130,7 +130,7 @@ mod unix {
                 }],
                 effect_rack: Some(Rack {
                     revision: 1,
-                    slots: vec![RackSlot::default(); 8],
+                    slots: vec![RackSlot::default(); crate::engine::limits::RACK_SLOTS as usize],
                     routes: vec![0; 8],
                 }),
                 effect_plugins: vec![crate::engine::wire::Plugin {
@@ -220,6 +220,23 @@ mod unix {
         rack["routes"][0] = json!(17);
         rack["slots"][0] = json!({"kind":1,"parameters":[3.0],"colorHue":0});
         let empty_slot = rack["slots"][1].clone();
+        let settings_path = "/api/settings/effects/rack";
+        assert_eq!(
+            send(&router, Method::PUT, settings_path, json!({"limit": 65})).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            send(&router, Method::PUT, settings_path, json!({"limit": 1})).await.0,
+            StatusCode::OK
+        );
+        let (_, settings) = send(&sandbox.router(), Method::GET, "/api/settings/audio", Value::Null).await;
+        assert_eq!(settings["effectRackLimit"], 1);
+        let mut oversized = rack.clone();
+        oversized["slots"][1] = json!({"kind":1,"bypass":true,"parameters":[3.0]});
+        assert_eq!(
+            send(&router, Method::PUT, "/api/effects/rack", oversized).await.0,
+            StatusCode::CONFLICT
+        );
         let mut invalid_rack = rack.clone();
         invalid_rack["slots"][0]["colorHue"] = json!(360);
         assert_eq!(
@@ -254,6 +271,10 @@ mod unix {
         .await;
         assert_eq!(code, StatusCode::CREATED);
         let load = format!("/api/presets/{}/load", preset["id"].as_str().unwrap());
+        let mut stored: Value = serde_json::from_slice(&tokio::fs::read(&config_path).await.unwrap()).unwrap();
+        stored["presets"][preset["id"].as_str().unwrap()]["effects"]["rack"]["slots"]
+            .as_array_mut().unwrap().truncate(crate::engine::limits::LEGACY_RACK_SLOTS as usize);
+        tokio::fs::write(&config_path, stored.to_string()).await.unwrap();
         let (_, status) = send(&router, Method::GET, "/api/status", Value::Null).await;
         let mut rack = status["effectRack"].clone();
         rack["slots"][1] = rack["slots"][0].clone();
@@ -311,6 +332,21 @@ mod unix {
         );
         let (_, restored) = send(&router, Method::GET, "/api/status", Value::Null).await;
         assert_eq!(restored["channels"][0]["gain"], 1.0);
+        assert_eq!(
+            send(&router, Method::PUT, settings_path, json!({"limit": 64})).await.0,
+            StatusCode::OK
+        );
+        let mut expanded = restored["effectRack"].clone();
+        for slot in expanded["slots"].as_array_mut().unwrap() {
+            *slot = json!({"kind":1,"parameters":[3.0]});
+        }
+        expanded["slots"][62]["extendedSources"] = json!([132]);
+        expanded["slots"][63]["extendedSources"] = json!([134]);
+        expanded["routes"][0] = json!(136);
+        assert_eq!(
+            send(&router, Method::PUT, "/api/effects/rack", expanded).await.0,
+            StatusCode::OK
+        );
         server.abort();
     }
 

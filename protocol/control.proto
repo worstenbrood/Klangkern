@@ -41,6 +41,8 @@ message RackSlot {
   optional float wet = 5;
   optional uint32 right_sources = 6;
   optional uint32 color_hue = 7;
+  repeated uint32 extended_sources = 8;
+  repeated uint32 extended_right_sources = 9;
 }
 
 message Rack {

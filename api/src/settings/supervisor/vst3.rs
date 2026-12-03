@@ -31,7 +31,7 @@ mod wire {
 }
 
 const PLUGINS_PER_PLATFORM: u32 = 8;
-const INSTANCES: usize = 2;
+const INSTANCES: usize = 8;
 const BUNDLE_LIMIT: usize = 32;
 const CATALOG_LIMIT: usize = 128 * 1024;
 pub(super) const NATIVE_SCAN_BUDGET: Duration = Duration::from_secs(12);
@@ -529,7 +529,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn windows_catalog_has_eight_classes_and_two_workers_each() {
+    async fn windows_catalog_has_eight_classes_and_eight_workers_each() {
         let directory = std::env::temp_dir().join(format!("klangkern-scan-{}", Uuid::new_v4()));
         fs::create_dir(&directory).await.unwrap();
         let script = directory.join("worker.sh");
@@ -584,7 +584,7 @@ mod tests {
         );
         workers.stop().await;
         fs::remove_dir_all(directory).await.unwrap();
-        assert_eq!(result, (8, 16, 8));
+        assert_eq!(result, (8, 64, 8));
     }
 
     #[tokio::test]

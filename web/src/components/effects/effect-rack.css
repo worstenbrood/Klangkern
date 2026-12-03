@@ -22,6 +22,22 @@
 }
 :is(.rack-parameters, .rack-fixed-controls) .knob { --knob-size: var(--effect-knob-size); }
 
+.effects-rack {
+  --effect-hardware-face: linear-gradient(#484d54, #2d3036);
+  --effect-hardware-bezel: #52575f;
+  --effect-hardware-indicator: #ffbf8d;
+}
+.effects-rack .knob {
+  border-color: var(--effect-hardware-bezel);
+  background: var(--effect-hardware-face);
+  box-shadow: inset 0 1px #ffffff26, inset 0 -2px 3px #0006, 0 2px 3px #111317;
+}
+.effects-rack .knob::after {
+  border-radius: 1px;
+  background: var(--effect-hardware-indicator);
+  box-shadow: 0 0 3px #e9a36566;
+}
+
 @media (max-width: 640px), (any-pointer: coarse) {
   .effects-rack, .rack-patch { --effect-knob-size: var(--knob-touch-size); }
 }
@@ -83,7 +99,20 @@
 }
 .rack-parameters > button { align-self: center; }
 .rack-parameters > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
-.rack-patch { position: relative; display: grid; gap: 2rem; padding: 1rem; background: #191b1f; border-radius: 4px; }
+.rack-patch {
+  --rack-effect-gap: .5rem;
+  --rack-io-gap: 2rem;
+  position: relative;
+  display: grid;
+  gap: var(--rack-effect-gap);
+  padding: 1rem;
+  background: #191b1f;
+  border-radius: 4px;
+}
+.rack-io-row + .rack-patch-row,
+.rack-effect-row + .rack-io-row {
+  margin-block-start: calc(var(--rack-io-gap) - var(--rack-effect-gap));
+}
 .rack-patch-row { position: relative; }
 .rack-io-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(65px, 1fr)); gap: .55rem; }
 .rack-io-group { display: flex; justify-content: space-evenly; gap: .3rem; padding: 12px 3px; }
@@ -137,7 +166,7 @@
   width: 38px;
   height: 24px;
   padding: 2px;
-  border: 1px solid #52575f;
+  border: 1px solid var(--effect-hardware-bezel);
   border-radius: 5px;
   background: #111215;
   font: 700 10px/1 system-ui, sans-serif;
@@ -147,7 +176,7 @@
   display: grid;
   place-items: center;
   border-radius: 2px;
-  background: linear-gradient(#484d54, #2d3036);
+  background: var(--effect-hardware-face);
   box-shadow: inset 0 1px #ffffff26, 0 1px 2px #000;
   color: #c9cdd2;
 }
@@ -160,7 +189,7 @@
 }
 .effect-enabled input:checked + .effect-rocker .effect-rocker-on {
   background: linear-gradient(#59402f, #825d43);
-  color: #ffbf8d;
+  color: var(--effect-hardware-indicator);
 }
 .effect-enabled input:focus-visible + .effect-rocker { outline: 2px solid #e9a365; outline-offset: 3px; }
 .effect-enabled:has(input:disabled) { opacity: .5; cursor: default; }
@@ -182,7 +211,7 @@
   .rack-effect-row[data-stacked-controls] {
     min-block-size: calc(var(--effect-row-height) + var(--knob-touch-size) + .55rem);
   }
-  .rack-patch { gap: 1.5rem; padding: .75rem; }
+  .rack-patch { --rack-io-gap: 1.5rem; padding: .75rem; }
   .rack-io-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem .45rem; }
   .rack-effect-row { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; row-gap: .45rem; }
   .rack-effect-row strong { grid-column: 1 / -1; }

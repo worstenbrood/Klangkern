@@ -96,7 +96,8 @@ def main():
     base = urlsplit(options.url)
     status = request(base, "GET", "/api/status", 503)
     assert status["detail"] == "Audio engine unavailable"
-    assert request(base, "GET", "/api/settings/audio", 200)["options"] == {
+    settings = request(base, "GET", "/api/settings/audio", 200)
+    assert settings["options"] == {
         "sampleRates": [44100, 48000, 88200, 96000, 176400, 192000],
         "bufferSizes": [64, 128, 256, 512, 1024, 2048], "bitDepths": [0, 16, 32],
     }
@@ -109,9 +110,10 @@ def main():
     request(base, "PUT", "/api/settings/audio", 400, {"id": "nonexistent-device"})
     request(base, "PUT", "/api/settings/vst3", 400, {"directory": "relative/path"})
     request(base, "PUT", "/api/effects/rack", 400, {"slots": [], "routes": []})
-    rack = {"slots": [{"parameters": []} for _ in range(8)], "routes": [0] * 8}
+    capacity = settings["effectRackCapacity"]
+    rack = {"slots": [{"parameters": []} for _ in range(capacity)], "routes": [0] * 8}
     request(base, "PUT", "/api/effects/rack", 503, rack)
-    request(base, "PUT", "/api/effects/rack", 503, {"SLOTS": [{"Parameters": ["0.25"]}] * 8, "ROUTES": ["0"] * 8})
+    request(base, "PUT", "/api/effects/rack", 503, {"SLOTS": [{"Parameters": ["0.25"]}] * capacity, "ROUTES": ["0"] * 8})
     for control, value in {
         "gain": 1.0, "volume": 1.4125375446, "mute": True, "solo": False, "source": 0,
         "physicalConnected": False, "capturePort": "", "playbackPort": "", "low": -12, "mid": 0, "high": 12,
@@ -127,7 +129,8 @@ def main():
     request(base, "GET", "/missing.js", 404)
     assert websocket(base, "/api/status/ws", 101) is None
     payload = websocket(base, "/api/status/ws?configuration=1&delta=1", 101, f"http://{base.netloc}")
-    assert set(payload["configuration"]) == {"audio", "presets", "runtime"}
+    assert payload["configuration"]["effectRackLimit"] == settings["effectRackLimit"]
+    assert {"audio", "presets", "runtime"} <= payload["configuration"].keys()
     websocket(base, "/api/status/ws", 403, "http://example.invalid")
     check_worker_subscription(base)
     if options.web:

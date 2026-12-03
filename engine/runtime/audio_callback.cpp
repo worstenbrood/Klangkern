@@ -39,12 +39,15 @@ int Engine::process(jack_nframes_t frame_count) noexcept
             auto* next_bridge = effect.worker ? vst_workers[effect.worker - 1].bridge.get() : nullptr;
             const auto source = effect_rack::left_source(i);
             const bool reactivated = (rack_order.visited & ~previously_active & (1u << i)) != 0;
+            if (next_bridge != stage.bridge)
+                stage.wet_paused = false;
             if (reactivated || next_bridge != stage.bridge || !next_rack.same_effect_path(audio_rack, source)) {
                 history.invalidate(source);
                 history.invalidate(effect_rack::right_source(i));
                 stage.first_sequence = sequence;
             }
             stage.bridge = next_bridge;
+            stage.transport_active = false;
         }
         unsigned required_history = 0;
         for (unsigned i = 0; i < rack_order.size; ++i) {
@@ -59,7 +62,6 @@ int Engine::process(jack_nframes_t frame_count) noexcept
             effect_rack::Plan plan;
             next_rack.resolve(effect_rack::left_source(slot), plan);
             stage.has_input = plan.inputs != 0;
-            if (stage.bridge) stage.bridge->set_active(stage.has_input);
         }
         for (unsigned changed = history_inputs ^ required_history; changed; changed &= changed - 1)
             history.invalidate(__builtin_ctz(changed) + first_channel);
@@ -141,8 +143,22 @@ int Engine::process(jack_nframes_t frame_count) noexcept
 
         vst3::AudioBlock* request = nullptr;
         const vst3::AudioBlock* wet = nullptr;
+        const bool uses_wet = rack_mix[slot] != 0.f || mix_target[slot] != 0.f;
+        if (!uses_wet) {
+            stage.first_sequence = sequence;
+            stage.wet_paused = true;
+        }
+        const bool transport_active = stage.has_input && uses_wet;
+        if (stage.bridge && stage.transport_active != transport_active) {
+            stage.bridge->set_active(transport_active);
+            stage.transport_active = transport_active;
+        }
         if (stage.bridge && stage.bridge->available()) {
             while (const auto* response = stage.bridge->responses.readable()) {
+                if (!uses_wet) {
+                    stage.bridge->responses.release();
+                    continue;
+                }
                 const auto delta = static_cast<int>(response->sequence - wanted);
                 if (delta > 0) break;
                 if (delta == 0 && response->request.frames == frame_count
@@ -152,7 +168,12 @@ int Engine::process(jack_nframes_t frame_count) noexcept
                 }
                 stage.bridge->responses.release();
             }
-            if (stage.has_input) request = stage.bridge->requests.writable();
+            if (transport_active) request = stage.bridge->requests.writable();
+        }
+        if (stage.wet_paused) {
+            if (wet) stage.wet_paused = false;
+            // Start the wet fade only when the first fresh worker block arrives.
+            else mix_target[slot] = 0.f;
         }
         const unsigned output_delay = rack_delays[effect_rack::left_source(slot) - 1];
         const unsigned right_sources = effect.right_input();

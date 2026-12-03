@@ -90,6 +90,8 @@ private:
         unsigned first_sequence{};
         unsigned input_delay{};
         bool has_input{};
+        bool transport_active{};
+        bool wet_paused{};
     };
     std::array<VstSlot, effect_rack::count> vst_slots{};
     unsigned vst_sequence{};

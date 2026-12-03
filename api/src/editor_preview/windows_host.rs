@@ -109,13 +109,19 @@ impl WindowsHost {
             "{}\t{window}\t{}\t{}\t{}\treusable",
             entry.display, entry.class_id, entry.title, host.base
         );
-        parse_editors(&descriptor)
+        let editor = parse_editors(&descriptor)
             .and_then(|mut items| items.pop())
             .map(|mut editor| {
                 editor.id = entry.id;
                 editor
             })
-            .ok_or_else(|| io::Error::other("Invalid Windows editor window"))
+            .ok_or_else(|| io::Error::other("Invalid Windows editor window"))?;
+        // Paint after X11 has mapped the Wine drawable, including on a reused HWND.
+        editor.set_visible(true)?;
+        commands
+            .write_all(format!("REPAINT {}\n", entry.id).as_bytes())
+            .await?;
+        Ok(editor)
     }
 
     async fn start(entry: &Editor) -> io::Result<Self> {

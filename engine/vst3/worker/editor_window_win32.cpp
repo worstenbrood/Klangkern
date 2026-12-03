@@ -221,6 +221,11 @@ public:
 
     void hide() { ShowWindow(window, SW_HIDE); }
 
+    void repaint()
+    {
+        RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    }
+
     void show(int x, int y)
     {
         SetWindowPos(window, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -355,6 +360,10 @@ int run_windows_editor_host(WindowsEditorLoad load)
                 if (hidden_editor) windows.erase(hidden_editor);
                 editor->second->hide();
                 hidden_editor = id;
+            } else if (operation == "REPAINT") {
+                const auto editor = windows.find(id);
+                if (editor != windows.end() && hidden_editor != id)
+                    editor->second->repaint();
             } else if (operation == "PARAM") {
                 unsigned parameter;
                 double value;

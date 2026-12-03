@@ -109,6 +109,7 @@ public:
 
     using Audio = std::array<std::array<float, vst3::maximum_frames>, 2>;
     Audio input{}, output{};
+    std::uint32_t latency() const { return processor->getLatencySamples(); }
 
 private:
     IComponent& component;
@@ -124,7 +125,7 @@ private:
 int run_vst3_stream(IComponent& component, IEditController& controller, unsigned sample_rate)
 {
     PluginProcessor delay(component, controller, sample_rate);
-    if (!write(&vst3::ready)) return 1;
+    if (!write(&vst3::ready_with_latency)) return 1;
     vst3::Request request{};
     while (read(&request)) {
         if (!request.frames || request.frames > vst3::maximum_frames || std::any_of(request.parameters.begin(), request.parameters.end(),
@@ -132,7 +133,12 @@ int run_vst3_stream(IComponent& component, IEditController& controller, unsigned
             || !read(delay.input[0].data(), request.frames) || !read(delay.input[1].data(), request.frames)
             || !delay.process(request))
             return 1;
-        if (!write(delay.output[0].data(), request.frames)
+        const auto latency = delay.latency();
+        if (latency > vst3::maximum_plugin_latency) {
+            std::cerr << "VST3 latency exceeds the host limit: " << latency << " samples\n";
+            return 1;
+        }
+        if (!write(&latency) || !write(delay.output[0].data(), request.frames)
             || !write(delay.output[1].data(), request.frames)) return 1;
     }
     return std::cin.eof() ? 0 : 1;

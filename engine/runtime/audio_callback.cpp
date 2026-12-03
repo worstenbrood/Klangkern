@@ -18,7 +18,8 @@ int Engine::process(jack_nframes_t frame_count) noexcept
     const bool buffered = frame_count && frame_count <= vst3::maximum_frames;
     auto& history = *rack_history;
     history.begin(frame_count);
-    if (rack_exchange.read(next_rack, audio_rack_version)) {
+    const bool rack_changed = rack_exchange.read(next_rack, audio_rack_version);
+    if (rack_changed) {
         const unsigned previously_active = rack_order.visited;
         rack_order = {};
         for (unsigned output = 0; output < channel_count; ++output) {
@@ -49,24 +50,47 @@ int Engine::process(jack_nframes_t frame_count) noexcept
             stage.bridge = next_bridge;
             stage.transport_active = false;
         }
-        unsigned required_history = 0;
+        audio_rack = next_rack;
+    }
+
+    unsigned changed_latency = 0;
+    for (unsigned i = 0; i < vst_slots.size(); ++i) {
+        auto& stage = vst_slots[i];
+        const unsigned latency = stage.bridge ? stage.bridge->plugin_latency() : 0;
+        if (stage.plugin_latency != latency) {
+            stage.plugin_latency = latency;
+            changed_latency |= 1u << i;
+        }
+    }
+    if (rack_changed || frame_size_changed || changed_latency) {
+        unsigned required_history = 0, changed_sources = 0;
         for (unsigned i = 0; i < rack_order.size; ++i) {
             const unsigned slot = rack_order.slots[i];
             auto& stage = vst_slots[slot];
-            stage.input_delay = RackHistory::input_delay(rack_delays, next_rack.slots[slot].input_sources());
-            const unsigned output_delay = stage.input_delay + (stage.bridge ? vst3::latency_blocks : 0);
+            const auto sources = audio_rack.slots[slot].input_sources();
+            const auto left = effect_rack::left_source(slot);
+            const auto right = effect_rack::right_source(slot);
+            stage.input_delay = RackHistory::input_delay(rack_delays, sources);
+            const unsigned output_delay = stage.input_delay + (stage.bridge && buffered
+                ? vst3::latency_blocks * frame_count + stage.plugin_latency : 0);
+            const bool upstream_changed = (sources & changed_sources) != 0;
+            if (upstream_changed || (changed_latency & (1u << slot))) {
+                history.invalidate(left);
+                history.invalidate(right);
+                changed_sources |= effect_rack::source_bit(left) | effect_rack::source_bit(right);
+                if (upstream_changed) stage.first_sequence = sequence;
+            }
             if (output_delay)
-                required_history |= next_rack.slots[slot].input_sources() & rack_order.inputs;
-            rack_delays[effect_rack::left_source(slot) - 1] = output_delay;
-            rack_delays[effect_rack::right_source(slot) - 1] = output_delay;
+                required_history |= sources & rack_order.inputs;
+            rack_delays[left - 1] = output_delay;
+            rack_delays[right - 1] = output_delay;
             effect_rack::Plan plan;
-            next_rack.resolve(effect_rack::left_source(slot), plan);
+            audio_rack.resolve(left, plan);
             stage.has_input = plan.inputs != 0;
         }
         for (unsigned changed = history_inputs ^ required_history; changed; changed &= changed - 1)
             history.invalidate(__builtin_ctz(changed) + first_channel);
         history_inputs = required_history;
-        audio_rack = next_rack;
     }
     if (frame_size_changed)
         for (auto& stage : vst_slots) stage.first_sequence = sequence;
@@ -98,12 +122,12 @@ int Engine::process(jack_nframes_t frame_count) noexcept
         const float gain = gains[channel].load(std::memory_order_relaxed);
         input_gains[channel] = gain;
         auto* block = buffered && (history_inputs & (1u << channel))
-            ? &history.write(channel + first_channel) : nullptr;
+            ? history.write(channel + first_channel) : nullptr;
         float peak = 0.f;
 
         for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
             const float sample = process_sample(input[frame], gain, false);
-            if (block) (*block)[frame] = sample;
+            if (block) block[frame] = sample;
             peak = std::max(peak, std::fabs(sample));
         }
 
@@ -129,8 +153,8 @@ int Engine::process(jack_nframes_t frame_count) noexcept
         const unsigned slot = rack_order.slots[i];
         const auto& effect = audio_rack.slots[slot];
         auto& stage = vst_slots[slot];
-        auto& left = history.write(effect_rack::left_source(slot));
-        auto& right = history.write(effect_rack::right_source(slot));
+        auto* left = history.write(effect_rack::left_source(slot));
+        auto* right = history.write(effect_rack::right_source(slot));
         const auto* plugin = audio_plugins[slot];
         if (plugin && plugin->process) {
             const auto input = history.mix(rack_delays, effect.sources, stage.input_delay, input_buffers, input_gains);
@@ -162,6 +186,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
                 const auto delta = static_cast<int>(response->sequence - wanted);
                 if (delta > 0) break;
                 if (delta == 0 && response->request.frames == frame_count
+                    && response->latency == stage.plugin_latency
                     && static_cast<int>(response->sequence - stage.first_sequence) >= 0) {
                     wet = response;
                     break;

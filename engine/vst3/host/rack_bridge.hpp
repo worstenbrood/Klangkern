@@ -11,6 +11,7 @@ namespace vst3 {
 struct AudioBlock {
     Request request{};
     unsigned sequence{};
+    unsigned latency{};
     std::array<float, maximum_frames> samples{};
     std::array<float, maximum_frames> right_samples{};
 };
@@ -53,6 +54,7 @@ public:
     ~RackBridge();
     bool available() const noexcept { return online.load(std::memory_order_acquire); }
     bool processing_failed() const noexcept { return failed.load(std::memory_order_relaxed); }
+    unsigned plugin_latency() const noexcept { return latency.load(std::memory_order_relaxed); }
     void set_active(bool active) noexcept { active_route.store(active, std::memory_order_relaxed); }
     void set_assigned(bool value) noexcept { assigned.store(value, std::memory_order_relaxed); }
     BlockQueue requests, responses;
@@ -64,6 +66,7 @@ private:
 
     const int to_worker, from_worker;
     std::atomic<bool> running{true}, online{false}, active_route{false}, assigned{false}, failed{false};
+    std::atomic<unsigned> latency{};
     std::thread transport;
 };
 }

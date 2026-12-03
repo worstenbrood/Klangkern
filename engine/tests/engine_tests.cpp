@@ -168,9 +168,39 @@ void test_rack_latency()
     assert(!history->read(1, 1));
 }
 
+void test_sample_accurate_rack_latency()
+{
+    using klangkern::RackHistory;
+    using namespace effect_rack;
+    constexpr unsigned frames = 4;
+    constexpr unsigned latency = 6;
+    constexpr unsigned input = 1;
+    constexpr unsigned effect = left_source(0);
+    auto history = std::make_unique<RackHistory>();
+    RackHistory::Delays delays{};
+    delays[effect - 1] = latency;
+    const auto sources = source_bit(input) | source_bit(effect);
+    for (unsigned block = 0; block < RackHistory::history_samples / frames + 2; ++block) {
+        history->begin(frames);
+        auto* dry = history->write(input);
+        auto* wet = history->write(effect);
+        const auto dry_tap = history->tap(input, latency, {}, {});
+        for (unsigned i = 0; i < frames; ++i) {
+            dry[i] = static_cast<float>(block * frames + i + 1);
+            wet[i] = dry_tap.sample(i);
+        }
+        const auto mix = history->mix(delays, sources, latency, {}, {});
+        for (unsigned i = 0; i < frames; ++i) {
+            const int sample = static_cast<int>(block * frames + i) - latency;
+            assert(mix.sample(i) == (sample < 0 ? 0.f : 2.f * (sample + 1)));
+        }
+    }
+}
+
 int main() {
     test_effect_rack();
     test_rack_latency();
+    test_sample_accurate_rack_latency();
     test_stereo_routes();
     assert(apply_saturation(.25f, 0.f) == .25f);
     assert(apply_saturation(.25f, 1.f) > .5f);

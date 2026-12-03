@@ -12,12 +12,15 @@ use tokio::{
 
 // Keep in sync with engine/vst3/protocol/block_protocol.hpp.
 const READY: u32 = 0x4b4b5635;
+const READY_WITH_LATENCY: u32 = 0x4b4b5637;
 const DEFERRED_READY: u32 = 0x4b4b5636;
 const ACTIVATE: u32 = 0;
 const DEACTIVATE: u32 = u32::MAX;
 const PENDING: u32 = 0;
 const PROCESSED: u32 = 1;
 const FAILED: u32 = 2;
+const PROCESSED_WITH_LATENCY: u32 = 3;
+const MAX_PLUGIN_LATENCY: u32 = 16384;
 const MAX_FRAMES: usize = 2048;
 const CHANNELS: usize = 2;
 const SAMPLE_BYTES: usize = size_of::<f32>();
@@ -72,6 +75,7 @@ struct AudioWorker {
     child: Child,
     input: ChildStdin,
     output: ChildStdout,
+    reports_latency: bool,
 }
 
 impl AudioWorker {
@@ -81,10 +85,11 @@ impl AudioWorker {
         let handshake = timeout(STARTUP_TIMEOUT, async {
             let mut hello = [0; size_of::<u32>()];
             output.read_exact(&mut hello).await?;
-            if u32::from_ne_bytes(hello) != READY {
-                return Err(io::Error::other("Invalid VST3 handshake"));
+            match u32::from_ne_bytes(hello) {
+                READY => Ok(false),
+                READY_WITH_LATENCY => Ok(true),
+                _ => Err(io::Error::other("Invalid VST3 handshake")),
             }
-            Ok(())
         });
         let ready = tokio::select! {
             biased;
@@ -92,10 +97,11 @@ impl AudioWorker {
             ready = handshake => ready.unwrap_or_else(|_| Err(io::Error::other("VST3 startup timed out"))),
         };
         match ready {
-            Ok(()) => Ok(Self {
+            Ok(reports_latency) => Ok(Self {
                 child,
                 input,
                 output,
+                reports_latency,
             }),
             Err(error) => {
                 process::stop(&mut child).await;
@@ -104,12 +110,23 @@ impl AudioWorker {
         }
     }
 
-    async fn exchange(&mut self, header: &[u8], audio: &mut [u8]) -> io::Result<()> {
+    async fn exchange(&mut self, header: &[u8], audio: &mut [u8]) -> io::Result<Option<u32>> {
         timeout(EXCHANGE_TIMEOUT, async {
             self.input.write_all(header).await?;
             self.input.write_all(audio).await?;
+            let latency = if self.reports_latency {
+                let mut bytes = [0; size_of::<u32>()];
+                self.output.read_exact(&mut bytes).await?;
+                let samples = u32::from_ne_bytes(bytes);
+                if samples > MAX_PLUGIN_LATENCY {
+                    return Err(io::Error::other("VST3 latency exceeds the host limit"));
+                }
+                Some(samples)
+            } else {
+                None
+            };
             self.output.read_exact(audio).await?;
-            Ok(())
+            Ok(latency)
         })
         .await
         .map_err(|_| io::Error::other("VST3 block timed out"))?
@@ -169,7 +186,7 @@ impl Lifecycle {
         self.starting = Some(Startup { cancel, task });
     }
 
-    async fn process(&mut self, header: &[u8], audio: &mut [u8]) -> u32 {
+    async fn process(&mut self, header: &[u8], audio: &mut [u8]) -> (u32, Option<u32>) {
         if self
             .starting
             .as_ref()
@@ -192,7 +209,8 @@ impl Lifecycle {
         }
         if let Some(worker) = self.worker.as_mut() {
             match worker.exchange(header, audio).await {
-                Ok(()) => return PROCESSED,
+                Ok(Some(samples)) => return (PROCESSED_WITH_LATENCY, Some(samples)),
+                Ok(None) => return (PROCESSED, None),
                 Err(error) => {
                     self.failed = true;
                     eprintln!("VST3 DSP: {error}");
@@ -200,7 +218,7 @@ impl Lifecycle {
                 }
             }
         }
-        if self.failed { FAILED } else { PENDING }
+        (if self.failed { FAILED } else { PENDING }, None)
     }
 
     fn release_worker(&mut self) {
@@ -251,13 +269,16 @@ async fn supervise(
                 frames if frames as usize <= MAX_FRAMES => {
                     let audio = &mut audio[..frames as usize * CHANNELS * SAMPLE_BYTES];
                     requests.read_exact(audio).await?;
-                    let status = if assigned {
+                    let (status, latency) = if assigned {
                         lifecycle.process(&header, audio).await
                     } else {
-                        PENDING
+                        (PENDING, None)
                     };
                     responses.write_all(&status.to_ne_bytes()).await?;
-                    if status == PROCESSED {
+                    if let Some(samples) = latency {
+                        responses.write_all(&samples.to_ne_bytes()).await?;
+                    }
+                    if status == PROCESSED || status == PROCESSED_WITH_LATENCY {
                         responses.write_all(audio).await?;
                     }
                 }

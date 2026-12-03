@@ -24,6 +24,7 @@ PROTOCOL = "klangkern-editor-v2"
 EDITOR_PORT = 15085
 WINDOW_TITLE = "Klangkern Windows VST3 editor"
 READY = 0x4B4B5635
+READY_WITH_LATENCY = 0x4B4B5637
 FRAME_COUNT = 128
 SAMPLE_RATE = 48000
 START_TIMEOUT = 90
@@ -125,7 +126,7 @@ def read_worker(worker, size):
 
 def test_audio(worker, defaults, index, changed):
     ready, = struct.unpack("<I", read_worker(worker, 4))
-    assert ready == READY
+    assert ready in (READY, READY_WITH_LATENCY)
     sine = [0.2 * math.sin(2 * math.pi * 750 * i / SAMPLE_RATE) for i in range(FRAME_COUNT)]
     audio = struct.pack(f"<{FRAME_COUNT * 2}f", *sine, *sine)
 
@@ -134,6 +135,8 @@ def test_audio(worker, defaults, index, changed):
         for _ in range(24):
             worker.stdin.write(frame)
             worker.stdin.flush()
+            if ready == READY_WITH_LATENCY:
+                read_worker(worker, 4)
             output = struct.unpack(f"<{FRAME_COUNT * 2}f", read_worker(worker, len(audio)))
         return math.sqrt(sum(x * x for x in output) / len(output))
 

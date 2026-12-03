@@ -61,13 +61,14 @@ void RackBridge::run()
     using Clock = std::chrono::steady_clock;
     std::uint32_t handshake{};
     if (!transfer(from_worker, &handshake, sizeof(handshake), false, Clock::now() + startup_timeout)
-        || (handshake != ready && handshake != deferred_ready))
+        || (handshake != ready && handshake != deferred_ready && handshake != ready_with_latency))
         return;
     const bool deferred = handshake == deferred_ready;
     bool assigned_to_rack = false;
     online.store(true, std::memory_order_release);
     AudioBlock discarded;
     while (running.load()) {
+        bool carries_latency = handshake == ready_with_latency;
         if (deferred) {
             const bool wanted = assigned.load(std::memory_order_relaxed);
             if (wanted != assigned_to_rack) {
@@ -98,20 +99,29 @@ void RackBridge::run()
         if (deferred) {
             std::uint32_t result{};
             if (!transfer(from_worker, &result, sizeof(result), false, deadline)
-                || (result != pending_block && result != processed_block && result != failed_block))
+                || (result != pending_block && result != processed_block
+                    && result != processed_block_with_latency && result != failed_block))
                 break;
             failed.store(result == failed_block, std::memory_order_relaxed);
-            if (result != processed_block) {
+            carries_latency = result == processed_block_with_latency;
+            if (result != processed_block && !carries_latency) {
                 requests.release();
                 continue;
             }
         }
+        std::uint32_t reported{};
+        if (carries_latency
+            && (!transfer(from_worker, &reported, sizeof(reported), false, deadline)
+                || reported > maximum_plugin_latency))
+            break;
         if (!transfer(from_worker, destination->samples.data(), bytes, false, deadline)
             || !transfer(from_worker, destination->right_samples.data(), bytes, false, deadline))
             break;
         destination->sequence = input->sequence;
+        destination->latency = reported;
         destination->request = request;
         requests.release();
+        latency.store(reported, std::memory_order_relaxed);
         if (output) responses.publish();
     }
     online.store(false, std::memory_order_release);

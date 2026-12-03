@@ -5,6 +5,7 @@
 #include "pluginterfaces/vst/vstspeaker.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 
+#include <arpa/inet.h>
 #include <jack/jack.h>
 #include <poll.h>
 #include <unistd.h>

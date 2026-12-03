@@ -89,6 +89,7 @@ private:
         vst3::RackBridge* bridge{};
         unsigned first_sequence{};
         unsigned input_delay{};
+        unsigned plugin_latency{};
         bool has_input{};
         bool transport_active{};
         bool wet_paused{};

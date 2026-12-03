@@ -126,26 +126,43 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
+  width: 44px;
   height: 32px;
   cursor: pointer;
 }
 .effect-enabled input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
-.effect-check {
+.effect-rocker {
   display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 1px solid #6a737d;
-  border-radius: 4px;
-  background: #17191d;
-  color: #ffbf8d;
+  grid-template-columns: repeat(2, 1fr);
+  width: 38px;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid #52575f;
+  border-radius: 5px;
+  background: #111215;
+  font: 700 10px/1 system-ui, sans-serif;
   pointer-events: none;
 }
-.effect-check svg { visibility: hidden; }
-.effect-enabled input:checked + .effect-check { background: #59402f; border-color: #b68155; }
-.effect-enabled input:checked + .effect-check svg { visibility: visible; }
-.effect-enabled input:focus-visible + .effect-check { outline: 2px solid #e9a365; outline-offset: 3px; }
+.effect-rocker > span {
+  display: grid;
+  place-items: center;
+  border-radius: 2px;
+  background: linear-gradient(#484d54, #2d3036);
+  box-shadow: inset 0 1px #ffffff26, 0 1px 2px #000;
+  color: #c9cdd2;
+}
+.effect-enabled input:not(:checked) + .effect-rocker .effect-rocker-off,
+.effect-enabled input:checked + .effect-rocker .effect-rocker-on {
+  box-shadow: inset 0 2px 3px #0009;
+}
+.effect-enabled input:not(:checked) + .effect-rocker .effect-rocker-off {
+  background: #26292e;
+}
+.effect-enabled input:checked + .effect-rocker .effect-rocker-on {
+  background: linear-gradient(#59402f, #825d43);
+  color: #ffbf8d;
+}
+.effect-enabled input:focus-visible + .effect-rocker { outline: 2px solid #e9a365; outline-offset: 3px; }
 .effect-enabled:has(input:disabled) { opacity: .5; cursor: default; }
 
 @media (max-width: 640px) {

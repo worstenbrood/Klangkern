@@ -32,7 +32,16 @@ select:disabled { opacity: .6; cursor: default; }
 @media (forced-colors: active) {
   select { appearance: auto; background: Canvas; color: CanvasText; }
 }
-main { max-width: 960px; margin: auto; padding: clamp(12px, 3vw, 28px); }
+main { --page-padding: clamp(12px, 3vw, 28px); max-width: 960px; margin: auto; padding: var(--page-padding); }
+.effects-sticky-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 6;
+  margin-block-start: calc(-1 * var(--page-padding));
+  padding-block-start: var(--page-padding);
+  background: #16181b;
+}
+.effects-sticky-toolbar:not(:empty) { padding-block-end: 4px; }
 h1 { margin: 0; color: #e9a365; letter-spacing: .12em; font-size: clamp(1.25rem, 4vw, 1.8rem); }
 .build-version { display: inline-block; color: #a2a6ae; font-size: .75rem; }
 header p, footer { color: #a2a6ae; font-size: .8rem; }
@@ -139,8 +148,8 @@ footer { margin-top: 14px; }
 .mixer-toolbar + .mixer-section { margin-top: 8px; }
 .patch-toggle { flex: none; padding-inline: 10px; }
 .patch-toggle svg { display: block; }
-.mixer-tab-bar { display: flex; gap: 12px; margin-bottom: 10px; padding-bottom: 1px; }
-.mixer-tabs { position: relative; display: flex; flex: 1; gap: 5px; min-width: 0; }
+.mixer-tab-bar { --tab-gap: 5px; display: flex; gap: var(--tab-gap); margin-bottom: 10px; padding-bottom: 1px; }
+.mixer-tabs { position: relative; display: flex; flex: 1; gap: var(--tab-gap); min-width: 0; }
 .mixer-tabs::after { content: ''; position: absolute; inset: 100% 0 auto; border-bottom: 1px solid #363a41; }
 .mixer-button:is(.tab-preset-save, .stereo-mixer-toggle) { display: grid; place-items: center; flex: none; width: 32px; padding: 0; }
 .tab-preset-save.preset-primary:enabled { background: #59402f; border-color: #825d43; color: #ffbf8d; }
@@ -183,7 +192,6 @@ footer { margin-top: 14px; }
   .mixer-header .resource-meters { width: 100%; padding-top: 0; }
   .resource-meter-value { font-size: .7rem; }
   .mixer-button.tab-preset-save { width: 44px; }
-  .mixer-tab-bar { gap: 5px; }
   .mixer-tab {
     flex: 1;
     min-width: 0;

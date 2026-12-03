@@ -52,6 +52,7 @@ function App() {
   const [pending, setPending] = useState({});
   const [rackBusy, setRackBusy] = useState(false);
   const [patchToolbar, setPatchToolbar] = useState(null);
+  const [effectToolbar, setEffectToolbar] = useState(null);
   const [savePresetOpen, setSavePresetOpen] = useState(false);
   const [savedPreset, setSavedPreset] = useState(null);
   const [effectType, setEffectType] = useState('internal');
@@ -251,48 +252,51 @@ function App() {
 
   return (
     <main>
-      <header className="mixer-header">
-        <div className="mixer-heading">
-          <h1>KLANGKERN{' '}<span className="build-version">/ ENGINE {__BUILD_VERSION__}</span></h1>
-          <div className="mixer-description">
-            <p>{channels ? `${inputs.length} IN × ${outputs.length} OUT` : 'AUDIO'} · REALTIME DSP</p>
-            <p className="audio-status">
-              <span className="connection-dot" data-state={connectionStatus} title={connectionLabels[connectionStatus]}
-                role={data ? 'img' : undefined} aria-label={data ? connectionLabels[connectionStatus] : undefined}
-                aria-hidden={!data} />
-              <span>{data ? audioStatus(data) : connectionLabels[connectionStatus]}</span>
-            </p>
+      <div className={path === '/effects' ? 'effects-sticky-header' : undefined}>
+        <header className="mixer-header">
+          <div className="mixer-heading">
+            <h1>KLANGKERN{' '}<span className="build-version">/ ENGINE {__BUILD_VERSION__}</span></h1>
+            <div className="mixer-description">
+              <p>{channels ? `${inputs.length} IN × ${outputs.length} OUT` : 'AUDIO'} · REALTIME DSP</p>
+              <p className="audio-status">
+                <span className="connection-dot" data-state={connectionStatus} title={connectionLabels[connectionStatus]}
+                  role={data ? 'img' : undefined} aria-label={data ? connectionLabels[connectionStatus] : undefined}
+                  aria-hidden={!data} />
+                <span>{data ? audioStatus(data) : connectionLabels[connectionStatus]}</span>
+              </p>
+            </div>
           </div>
+          <ResourceMeters cpu={data?.cpuLoadPercent} memory={data?.memoryUsage} />
+        </header>
+        {savePresetOpen && <ViewLoadBoundary>
+          <Suspense fallback={<p className="view-loading" role="status">Loading preset editor…</p>}>
+            <PresetDialog close={() => setSavePresetOpen(false)} complete={setSavedPreset} stereoMixer={stereoMixer} />
+          </Suspense>
+        </ViewLoadBoundary>}
+        {savedPreset && <p className="preset-feedback" role="status">Saved {savedPreset.name}.</p>}
+        {error && <p className="mixer-error" role="alert">{error}</p>}
+        <div className="mixer-tab-bar">
+          <div className="mixer-tabs" role="tablist" aria-label="Klangkern views" onKeyDown={navigateTabs}>
+            {tabs.map(item => (
+              <React.Fragment key={item.path}>
+                <a href={item.path} id={`tab-${item.label}`} className="mixer-button mixer-link mixer-tab" role="tab"
+                  aria-selected={tab === item} aria-controls={`panel-${item.label}`} tabIndex={tab === item || (!tab && item === tabs[0]) ? 0 : -1}
+                  onClick={event => followLink(event, item.path)}>{item.label}</a>
+                {tab === item && item.patch && <PatchToggle shown={patchOpen} backLabel={item.backLabel}
+                  href={patchOpen ? item.path : item.patch} followLink={followLink} />}
+              </React.Fragment>
+            ))}
+          </div>
+          <RackIconButton className="mixer-button stereo-mixer-toggle"
+            label="Stereomixer" aria-pressed={stereoMixer}
+            title={stereoMixer ? 'Switch to mono mixer' : 'Switch to stereo mixer'}
+            path="M7 4v16M17 4v16M4 8h6v4H4zM14 12h6v4h-6z"
+            onClick={() => changeStereoMixer(!stereoMixer)} />
+          <RackIconButton className="mixer-button preset-primary tab-preset-save" label="Save preset" aria-haspopup="dialog"
+            path="M4 3h13l4 4v14H3V3h1zm3 0v6h10V3M7 21v-8h10v8M14 5v2"
+            onClick={() => { setSavedPreset(null); setSavePresetOpen(true); }} />
         </div>
-        <ResourceMeters cpu={data?.cpuLoadPercent} memory={data?.memoryUsage} />
-      </header>
-      {savePresetOpen && <ViewLoadBoundary>
-        <Suspense fallback={<p className="view-loading" role="status">Loading preset editor…</p>}>
-          <PresetDialog close={() => setSavePresetOpen(false)} complete={setSavedPreset} stereoMixer={stereoMixer} />
-        </Suspense>
-      </ViewLoadBoundary>}
-      {savedPreset && <p className="preset-feedback" role="status">Saved {savedPreset.name}.</p>}
-      {error && <p className="mixer-error" role="alert">{error}</p>}
-      <div className="mixer-tab-bar">
-        <div className="mixer-tabs" role="tablist" aria-label="Klangkern views" onKeyDown={navigateTabs}>
-          {tabs.map(item => (
-            <React.Fragment key={item.path}>
-              <a href={item.path} id={`tab-${item.label}`} className="mixer-button mixer-link mixer-tab" role="tab"
-                aria-selected={tab === item} aria-controls={`panel-${item.label}`} tabIndex={tab === item || (!tab && item === tabs[0]) ? 0 : -1}
-                onClick={event => followLink(event, item.path)}>{item.label}</a>
-              {tab === item && item.patch && <PatchToggle shown={patchOpen} backLabel={item.backLabel}
-                href={patchOpen ? item.path : item.patch} followLink={followLink} />}
-            </React.Fragment>
-          ))}
-        </div>
-        <RackIconButton className="mixer-button stereo-mixer-toggle"
-          label="Stereomixer" aria-pressed={stereoMixer}
-          title={stereoMixer ? 'Switch to mono mixer' : 'Switch to stereo mixer'}
-          path="M7 4v16M17 4v16M4 8h6v4H4zM14 12h6v4h-6z"
-          onClick={() => changeStereoMixer(!stereoMixer)} />
-        <RackIconButton className="mixer-button preset-primary tab-preset-save" label="Save preset" aria-haspopup="dialog"
-          path="M4 3h13l4 4v14H3V3h1zm3 0v6h10V3M7 21v-8h10v8M14 5v2"
-          onClick={() => { setSavedPreset(null); setSavePresetOpen(true); }} />
+        {path === '/effects' && <div ref={setEffectToolbar} className="effects-sticky-toolbar" />}
       </div>
       {tabs.map(item => (
         <div key={item.path} id={`panel-${item.label}`} role="tabpanel"
@@ -308,7 +312,7 @@ function App() {
             <ViewLoadBoundary key={path}>
               <Suspense fallback={<p className="view-loading" role="status">Loading {patchOpen ? 'patchbay' : item.label.toLowerCase()}…</p>}>
                 <View data={data} inputs={inputs} outputs={outputs} change={change} rackBusy={rackBusy}
-                  saveRack={saveRack} effectType={effectType} setEffectType={setEffectType}
+                  saveRack={saveRack} effectType={effectType} setEffectType={setEffectType} effectToolbar={effectToolbar}
                   hiddenEffectKinds={configuration?.hiddenWindowsVst3Kinds}
                   revision={item.label === 'Settings' ? configuration?.audio : configuration?.presets}
                   workerStatus={workerStatus}

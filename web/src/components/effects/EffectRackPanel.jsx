@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { PluginParameter } from './PluginParameter.jsx';
 import { useEffectReorder } from './EffectReorder.jsx';
 import { EffectEnabled } from './EffectEnabled.jsx';
@@ -21,7 +22,7 @@ const isWindowsEffect = plugin => plugin?.format === 'vst3' && plugin.name.endsW
 
 export const EffectRackPanel = React.memo(function EffectRackPanel({
   rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType,
-  hiddenEffectKinds,
+  hiddenEffectKinds, toolbar,
 }) {
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
   const disconnected = disconnectedRoute(rack);
@@ -91,30 +92,33 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
     });
   }
 
+  const selectors = (
+    <div className="rack-add">
+      <select aria-label="Effect type" value={effectType} onChange={event => setEffectType(event.target.value)}>
+        <option value="internal">Internal</option>
+        <option value="vst3">VST3</option>
+      </select>
+      <select aria-label="Add effect" value="" disabled={busy || firstFree < 0} onChange={event => {
+        const kind = Number(event.target.value);
+        const plugin = effectChoices.find(plugin => plugin.kind === kind);
+        if (!plugin) return;
+        const parameters = plugin.parameters.map(parameter => parameter.default);
+        setSlot(firstFree, {
+          ...emptySlot, kind, parameters, wet: toWet(dryWet.default),
+          colorHue: defaultEffectHue(firstFree, kind),
+          rightSources: isStereoInput(plugin) ? 0 : null,
+        });
+      }}>
+        <option value="" disabled>{firstFree < 0 ? 'Rack full'
+          : effectChoices.length ? 'Add effect' : 'No VST3 effects available'}</option>
+        {effectChoices.map(plugin => <option key={plugin.id} value={plugin.kind}
+          disabled={effectType === 'vst3' && !hasFreeWorker(plugin.kind)}>{plugin.name}</option>)}
+      </select>
+    </div>
+  );
   return (
     <section className="effects-rack" aria-label="Effects rack" {...groupProps}>
-      <div className="rack-add">
-        <select aria-label="Effect type" value={effectType} onChange={event => setEffectType(event.target.value)}>
-          <option value="internal">Internal</option>
-          <option value="vst3">VST3</option>
-        </select>
-        <select aria-label="Add effect" value="" disabled={busy || firstFree < 0} onChange={event => {
-          const kind = Number(event.target.value);
-          const plugin = effectChoices.find(plugin => plugin.kind === kind);
-          if (!plugin) return;
-          const parameters = plugin.parameters.map(parameter => parameter.default);
-          setSlot(firstFree, {
-            ...emptySlot, kind, parameters, wet: toWet(dryWet.default),
-            colorHue: defaultEffectHue(firstFree, kind),
-            rightSources: isStereoInput(plugin) ? 0 : null,
-          });
-        }}>
-          <option value="" disabled>{firstFree < 0 ? 'Rack full'
-            : effectChoices.length ? 'Add effect' : 'No VST3 effects available'}</option>
-          {effectChoices.map(plugin => <option key={plugin.id} value={plugin.kind}
-            disabled={effectType === 'vst3' && !hasFreeWorker(plugin.kind)}>{plugin.name}</option>)}
-        </select>
-      </div>
+      {toolbar ? createPortal(selectors, toolbar) : selectors}
       {populated.map(({ slot, index, plugin }, position) => {
         const rowProps = controls(position);
         const vst3 = plugin?.format === 'vst3';

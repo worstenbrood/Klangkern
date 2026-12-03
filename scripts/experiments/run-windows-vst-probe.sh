@@ -29,9 +29,10 @@ if [[ -n ${KLANGKERN_BOX64:-} ]]; then
         --setenv BOX64_DYNACACHE 0
         --setenv BOX64_LD_LIBRARY_PATH /wine/lib64:/wine/lib:/guest-libraries
     )
-    if [[ ${2:-} == --stream && ${KLANGKERN_WINDOWS_VST_LEGACY_STREAM:-0} != 1 ]]; then
-        profile=$(dirname "$(realpath -e -- "$0")")/box64-stream.rc
-        box_options+=(--ro-bind "$profile" /box64-stream.rc --setenv BOX64_RCFILE /box64-stream.rc)
+    if [[ ${2:-} == --stream && ${KLANGKERN_WINDOWS_VST_LEGACY_STREAM:-0} != 1 ]] ||
+       [[ ${1:-} == --editor-host && ${KLANGKERN_WINDOWS_VST_EDITOR_BACKGROUND_DYNAREC:-0} != 1 ]]; then
+        profile=$(dirname "$(realpath -e -- "$0")")/box64-background.rc
+        box_options+=(--ro-bind "$profile" /box64-background.rc --setenv BOX64_RCFILE /box64-background.rc)
     else
         box_options+=(--setenv BOX64_NORCFILES 1)
     fi

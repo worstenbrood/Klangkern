@@ -131,12 +131,14 @@ API supervisor and preview launcher's environment:
 | `KLANGKERN_WINDOWS_VST_STATE_ROOT` | Private directory with prepared Wine states under `scan/*`, `stream/*`, and `editor/*` |
 | `KLANGKERN_BOX64`, `KLANGKERN_BOX64_LIBS` | ARM64 Box64 executable and guest library directory |
 | `KLANGKERN_WINDOWS_VST_EDITOR_DYNAREC` | Editor-only override. Default `1`. Set `0` to test interpreter mode with lower RAM and higher CPU use. |
+| `KLANGKERN_WINDOWS_VST_EDITOR_BACKGROUND_DYNAREC` | Set `1` to restore the normal Box64 settings for Wine background processes in the shared editor host. |
 | `KLANGKERN_WINDOWS_VST_LEGACY_STREAM` | Set `1` to start every Windows audio worker with private Xvfb and the standard Box64 options. |
 
 Stream workers normally start headless. With Box64, the shipped
-`scripts/experiments/box64-stream.rc` leaves Dynarec enabled for the DSP
-process and disables it for the listed Wine background processes. The Rust
-supervisor retries a failed startup handshake once with the legacy
+`scripts/experiments/box64-background.rc` leaves Dynarec enabled for the DSP
+process and disables it for the listed Wine background processes. The shared
+editor host uses the same profile and keeps Dynarec enabled for the editor by
+default. The Rust supervisor retries a failed audio startup handshake once with the legacy
 configuration. Scan and editor modes keep their isolated X11 displays.
 
 Each state directory contains its own initialized `prefix`. Prepare one scan

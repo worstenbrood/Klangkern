@@ -1,4 +1,4 @@
-# Keep Dynarec on for the VST3 worker. These Wine services do not process audio.
+# Keep Dynarec on for the VST3 worker and limit the memory used by Wine helpers.
 [services.exe]
 BOX64_DYNAREC=0
 

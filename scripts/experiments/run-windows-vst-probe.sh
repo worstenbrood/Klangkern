@@ -26,9 +26,21 @@ if [[ -n ${KLANGKERN_BOX64:-} ]]; then
     box64=$(realpath -e -- "$KLANGKERN_BOX64")
     box_options=(
         --ro-bind "$box64" /box64
-        --setenv BOX64_NORCFILES 1 --setenv BOX64_DYNACACHE 0
+        --setenv BOX64_DYNACACHE 0
         --setenv BOX64_LD_LIBRARY_PATH /wine/lib64:/wine/lib:/guest-libraries
     )
+    if [[ ${2:-} == --stream && ${KLANGKERN_WINDOWS_VST_LEGACY_STREAM:-0} != 1 ]]; then
+        profile=$(dirname "$(realpath -e -- "$0")")/box64-stream.rc
+        box_options+=(--ro-bind "$profile" /box64-stream.rc --setenv BOX64_RCFILE /box64-stream.rc)
+    else
+        box_options+=(--setenv BOX64_NORCFILES 1)
+    fi
+    if [[ ${2:-} == --editor || ${1:-} == --editor-host ]]; then
+        case ${KLANGKERN_WINDOWS_VST_EDITOR_DYNAREC:-1} in
+            0|1) box_options+=(--setenv BOX64_DYNAREC "${KLANGKERN_WINDOWS_VST_EDITOR_DYNAREC:-1}") ;;
+            *) printf 'Expected KLANGKERN_WINDOWS_VST_EDITOR_DYNAREC to be 0 or 1.\n' >&2; exit 2 ;;
+        esac
+    fi
     if [[ -n ${KLANGKERN_BOX64_LIBS:-} ]]; then
         box_options+=(--ro-bind "$(realpath -e -- "$KLANGKERN_BOX64_LIBS")" /guest-libraries)
     fi
@@ -57,6 +69,9 @@ if [[ ${2:-} == --editor || ${1:-} == --editor-host ]]; then
     deadline=()
 elif [[ ${2:-} == --stream ]]; then
     deadline=()
+    if [[ ${KLANGKERN_WINDOWS_VST_LEGACY_STREAM:-0} != 1 ]]; then
+        display_runner=()
+    fi
 fi
 
 # Give Wine its own display, prefix, and process namespace.

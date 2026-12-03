@@ -1,4 +1,8 @@
-use super::{Options, deferred_vst3::DeferredWorker, process};
+use super::{
+    Options,
+    deferred_vst3::{DeferredWorker, WINDOWS_LEGACY_STREAM_ENV},
+    process,
+};
 use crate::{
     engine::limits::MAX_EFFECT_PARAMETERS,
     settings::{Configuration, DEFAULT_VST3_DIRECTORY, Settings, vst3::WINDOWS_VST3_NAME_SUFFIX},
@@ -264,7 +268,9 @@ impl Workers {
                     let id = id.clone();
                     let log = log.to_owned();
                     let windows_config = windows_settings.map(Settings::configuration_path);
-                    match DeferredWorker::new(move || {
+                    let retry_with_display = windows_config.is_some()
+                        && std::env::var(WINDOWS_LEGACY_STREAM_ENV).as_deref() != Ok("1");
+                    match DeferredWorker::new(retry_with_display, move || {
                         if let Some(path) = windows_config.as_ref()
                             && !Settings::allow_windows_vst3(std::fs::read(path))
                         {

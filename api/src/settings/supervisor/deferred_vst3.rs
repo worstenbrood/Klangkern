@@ -25,8 +25,14 @@ const HEADER_BYTES: usize = size_of::<u32>() + MAX_EFFECT_PARAMETERS * SAMPLE_BY
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const EXCHANGE_TIMEOUT: Duration = Duration::from_millis(125);
 const MAX_CONCURRENT_STARTUPS: usize = 2;
+pub(super) const WINDOWS_LEGACY_STREAM_ENV: &str = "KLANGKERN_WINDOWS_VST_LEGACY_STREAM";
 static STARTUP_SLOTS: Semaphore = Semaphore::const_new(MAX_CONCURRENT_STARTUPS);
-type Launch = Arc<dyn Fn() -> io::Result<Command> + Send + Sync>;
+
+#[derive(Clone)]
+struct Launch {
+    command: Arc<dyn Fn() -> io::Result<Command> + Send + Sync>,
+    retry_windows_with_display: bool,
+}
 
 pub(super) struct DeferredWorker {
     pub engine_pipes: Option<[OwnedFd; 2]>,
@@ -35,6 +41,7 @@ pub(super) struct DeferredWorker {
 
 impl DeferredWorker {
     pub(super) fn new(
+        retry_windows_with_display: bool,
         command: impl Fn() -> io::Result<Command> + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let (engine_input, requests) = pipe::pipe()?;
@@ -44,7 +51,11 @@ impl DeferredWorker {
             engine_output.into_nonblocking_fd()?,
         ]);
         let task = tokio::spawn(async move {
-            if let Err(error) = supervise(Arc::new(command), requests, responses).await
+            let launch = Launch {
+                command: Arc::new(command),
+                retry_windows_with_display,
+            };
+            if let Err(error) = supervise(launch, requests, responses).await
                 && !matches!(
                     error.kind(),
                     io::ErrorKind::BrokenPipe | io::ErrorKind::UnexpectedEof
@@ -64,7 +75,7 @@ struct AudioWorker {
 }
 
 impl AudioWorker {
-    async fn start(mut child: Child, mut cancel: oneshot::Receiver<()>) -> io::Result<Self> {
+    async fn start(mut child: Child, cancel: &mut oneshot::Receiver<()>) -> io::Result<Self> {
         let input = child.stdin.take().expect("piped worker stdin");
         let mut output = child.stdout.take().expect("piped worker stdout");
         let handshake = timeout(STARTUP_TIMEOUT, async {
@@ -77,7 +88,7 @@ impl AudioWorker {
         });
         let ready = tokio::select! {
             biased;
-            _ = &mut cancel => Err(io::Error::from(io::ErrorKind::Interrupted)),
+            _ = cancel => Err(io::Error::from(io::ErrorKind::Interrupted)),
             ready = handshake => ready.unwrap_or_else(|_| Err(io::Error::other("VST3 startup timed out"))),
         };
         match ready {
@@ -141,7 +152,19 @@ impl Lifecycle {
                 _ = &mut canceled => return Err(io::Error::from(io::ErrorKind::Interrupted)),
                 permit = STARTUP_SLOTS.acquire() => permit.expect("startup semaphore stays open"),
             };
-            AudioWorker::start(command()?.spawn()?, canceled).await
+            let result = AudioWorker::start((command.command)()?.spawn()?, &mut canceled).await;
+            if command.retry_windows_with_display
+                && let Err(error) = &result
+                && error.kind() != io::ErrorKind::Interrupted
+                && matches!(canceled.try_recv(), Err(oneshot::error::TryRecvError::Empty))
+            {
+                eprintln!("Windows VST3 headless startup failed, retrying with Xvfb: {error}");
+                let child = (command.command)()?
+                    .env(WINDOWS_LEGACY_STREAM_ENV, "1")
+                    .spawn()?;
+                return AudioWorker::start(child, &mut canceled).await;
+            }
+            result
         });
         self.starting = Some(Startup { cancel, task });
     }
@@ -269,11 +292,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn windows_worker_retries_a_failed_headless_handshake_with_display() {
+        let launch = Launch {
+            retry_windows_with_display: true,
+            command: Arc::new(|| {
+                let mut command = Command::new("bash");
+                command
+                    .args([
+                        "-c",
+                        "test \"${KLANGKERN_WINDOWS_VST_LEGACY_STREAM:-0}\" = 1 || exit 1; \
+                         printf '\\x35\\x56\\x4b\\x4b'; read -r line",
+                    ])
+                    .env_remove(WINDOWS_LEGACY_STREAM_ENV)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .kill_on_drop(true);
+                Ok(command)
+            }),
+        };
+        let mut lifecycle = Lifecycle::default();
+        lifecycle.activate(launch);
+        let start = lifecycle.starting.take().unwrap();
+        let mut worker = timeout(Duration::from_secs(5), start.task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        process::stop(&mut worker.child).await;
+    }
+
+    #[tokio::test]
     async fn worker_process_starts_on_assignment_and_stops_on_removal() {
         let marker =
             std::env::temp_dir().join(format!("klangkern-worker-{}", uuid::Uuid::new_v4()));
         let target = marker.clone();
-        let mut worker = DeferredWorker::new(move || {
+        let mut worker = DeferredWorker::new(false, move || {
             let mut command = Command::new("bash");
             command
                 .args([

@@ -1,0 +1,18 @@
+# Keep Dynarec on for the VST3 worker. These Wine services do not process audio.
+[services.exe]
+BOX64_DYNAREC=0
+
+[winedevice.exe]
+BOX64_DYNAREC=0
+
+[svchost.exe]
+BOX64_DYNAREC=0
+
+[plugplay.exe]
+BOX64_DYNAREC=0
+
+[rpcss.exe]
+BOX64_DYNAREC=0
+
+[explorer.exe]
+BOX64_DYNAREC=0

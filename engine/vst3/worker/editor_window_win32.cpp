@@ -26,6 +26,10 @@ constexpr DWORD input_buffer_size = 1024;
 constexpr DWORD shutdown_wait_ms = 25;
 constexpr UINT parameter_input = WM_APP + 1;
 constexpr UINT close_editor = WM_APP + 2;
+constexpr UINT request_repaint = WM_APP + 3;
+constexpr UINT_PTR repaint_timer = 1;
+constexpr UINT repaint_interval_ms = 33;
+constexpr wchar_t repaint_pending[] = L"KlangkernRepaintPending";
 constexpr unsigned maximum_editors = 16;
 
 struct CloseWinHandle {
@@ -110,6 +114,11 @@ void resize(HWND window, const ViewRect& rect)
         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+void repaint_editor(HWND window)
+{
+    RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+}
+
 class Frame final : public IPlugFrame, public IComponentHandler {
 public:
     Frame(HWND window, IEditController& controller, unsigned editor = 0)
@@ -138,6 +147,7 @@ public:
     {
         if (syncing) return kResultOk;
         if (!std::isfinite(value) || value < 0 || value > 1) return kInvalidArgument;
+        if (editor) PostMessageW(window, request_repaint, 0, 0);
         const auto written = editor ? std::printf("EDIT %u %u %.9g\n", editor, id, value)
                                     : std::printf("%u %.9g\n", id, value);
         return written > 0 && std::fflush(stdout) == 0 ? kResultOk : kResultFalse;
@@ -188,6 +198,18 @@ private:
 
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
+    if (message == request_repaint) {
+        if (!GetPropW(window, repaint_pending)
+            && SetTimer(window, repaint_timer, repaint_interval_ms, nullptr))
+            SetPropW(window, repaint_pending, reinterpret_cast<HANDLE>(repaint_timer));
+        return 0;
+    }
+    if (message == WM_TIMER && wparam == repaint_timer) {
+        KillTimer(window, repaint_timer);
+        RemovePropW(window, repaint_pending);
+        if (IsWindowVisible(window)) repaint_editor(window);
+        return 0;
+    }
     if (message == WM_CLOSE) {
         const auto editor = GetWindowLongPtrW(window, GWLP_USERDATA);
         if (editor) PostThreadMessageW(GetCurrentThreadId(), close_editor, editor, 0);
@@ -223,7 +245,7 @@ public:
 
     void repaint()
     {
-        RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        repaint_editor(window);
     }
 
     void show(int x, int y)

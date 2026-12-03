@@ -7,7 +7,7 @@ import { RackIconButton } from './RackIconButton.jsx';
 import { useEditorPreviews } from '../editor/useEditorPreviews.js';
 import { RackEditorCanvas } from '../editor/RackEditorCanvas.jsx';
 import { useNativeRackEdits } from '../editor/useNativeRackEdits.js';
-import { readVstViewSettings } from '../../vstViewSettings.js';
+import { readVstViewSettings } from '../settings/vstViewSettings.js';
 import { disconnectedRoute, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, sourceBit, stacksEffectControls } from './rackSlots.js';
 import './effect-rack.css';
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { defaultVstViewSettings, rateOptions, readVstViewSettings, scaleOptions, storeVstViewSettings } from '../../vstViewSettings.js';
+import { defaultVstViewSettings, rateOptions, readVstViewSettings, scaleOptions, storeVstViewSettings } from './vstViewSettings.js';
 
 const fields = [
   { key: 'frameRate', label: 'Preview frame rate', choices: rateOptions, unit: ' fps' },

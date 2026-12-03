@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { channelPairLabel, groupMixerChannels } from '../../mixerChannels.js';
+import { channelPairLabel, groupMixerChannels } from '../../audio/mixerChannels.js';
 import { RackCables, RackJack } from './RackPatchCables.jsx';
 import { effectColor, inputColor } from './patchbayColors.js';
 import { useEffectReorder } from '../effects/EffectReorder.jsx';

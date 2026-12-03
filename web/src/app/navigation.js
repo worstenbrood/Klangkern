@@ -8,12 +8,12 @@ export const tabs = [
 ];
 
 const views = new Map([
-  ['/mixer', lazy(() => import('./views/MixerView.jsx'))],
-  ['/mixer/patchbay', lazy(() => import('./views/MixerPatchbay.jsx'))],
-  ['/effects', lazy(() => import('./views/EffectsView.jsx'))],
-  ['/effects/patchbay', lazy(() => import('./views/EffectsPatchbayView.jsx'))],
-  ['/presets', lazy(() => import('./components/presets/Presets.jsx').then(module => ({ default: module.Presets })))],
-  ['/settings', lazy(() => import('./components/settings/AudioSettings.jsx').then(module => ({ default: module.AudioSettings })))],
+  ['/mixer', lazy(() => import('../views/MixerView.jsx'))],
+  ['/mixer/patchbay', lazy(() => import('../views/MixerPatchbay.jsx'))],
+  ['/effects', lazy(() => import('../views/EffectsView.jsx'))],
+  ['/effects/patchbay', lazy(() => import('../views/EffectsPatchbayView.jsx'))],
+  ['/presets', lazy(() => import('../components/presets/Presets.jsx').then(module => ({ default: module.Presets })))],
+  ['/settings', lazy(() => import('../components/settings/AudioSettings.jsx').then(module => ({ default: module.AudioSettings })))],
 ]);
 
 function currentPath() {

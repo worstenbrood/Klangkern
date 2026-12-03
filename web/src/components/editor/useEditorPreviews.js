@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyEditorPatch, editorWebSocketProtocol, effectEditorSocketPath } from '../../editorPreviewProtocol.js';
+import { applyEditorPatch, editorWebSocketProtocol, effectEditorSocketPath } from './editorPreviewProtocol.js';
 
 const disconnected = { phase: 'connecting', editors: [] };
 

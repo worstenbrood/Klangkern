@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { channelPairLabel, groupMixerChannels, stereoSide } from '../../mixerChannels.js';
+import { channelPairLabel, groupMixerChannels, stereoSide } from '../../audio/mixerChannels.js';
 import { inputColor } from './patchbayColors.js';
 import { RackIconButton, unplugIconPath } from '../effects/RackIconButton.jsx';
 import { disconnectedRoute } from '../effects/rackSlots.js';

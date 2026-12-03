@@ -1,10 +1,10 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ResourceMeters } from './components/meters/ResourceMeters.jsx';
-import { applyRackDelta } from './rackStatus.js';
+import { applyRackDelta } from './components/effects/rackStatus.js';
 import { PatchToggle } from './components/patchbay/PatchToggle.jsx';
 import { RackIconButton } from './components/effects/RackIconButton.jsx';
-import { tabs, useNavigation } from './navigation.js';
+import { tabs, useNavigation } from './app/navigation.js';
 import './style.css';
 
 const connectionLabels = {

@@ -2,7 +2,7 @@ import React from 'react';
 import { GainKnob, RotaryKnob } from '../components/controls/GainKnob.jsx';
 import { LevelMeter } from '../components/controls/LevelMeter.jsx';
 import { VolumeFader } from '../components/controls/VolumeFader.jsx';
-import { channelPairLabel, groupMixerChannels, stereoSide } from '../mixerChannels.js';
+import { channelPairLabel, groupMixerChannels, stereoSide } from '../audio/mixerChannels.js';
 
 const eqBands = ['High', 'Mid', 'Low'];
 const eqDragSensitivity = { normal: 0.05, fine: 0.01 };

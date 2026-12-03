@@ -95,7 +95,13 @@ impl Editor {
             EditorProcess::External => Ok(()),
             EditorProcess::Reusable => {
                 if visible {
-                    return Ok(());
+                    let (display, _) =
+                        x11rb::connect(Some(&self.display)).map_err(|_| Errno::IO)?;
+                    return display
+                        .map_window(self.window)
+                        .map_err(|_| Errno::IO)?
+                        .check()
+                        .map_err(|_| Errno::IO);
                 }
                 use rustix::fs::{Mode, OFlags, open};
                 let pipe = self.pipe.as_ref().ok_or(Errno::INVAL)?;
@@ -104,6 +110,11 @@ impl Editor {
                     OFlags::WRONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
                     Mode::empty(),
                 )?;
+                // Wine can keep its X11 drawable mapped after the HWND is hidden.
+                // Unmap before sending CLOSE, which can evict an older hidden HWND.
+                if let Ok((display, _)) = x11rb::connect(Some(&self.display)) {
+                    let _ = display.unmap_window(self.window).map(|request| request.check());
+                }
                 let command = format!("CLOSE {}\n", self.id);
                 if rustix::io::write(&fd, command.as_bytes())? != command.len() {
                     return Err(Errno::IO);

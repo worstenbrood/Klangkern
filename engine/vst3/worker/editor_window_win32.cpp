@@ -211,7 +211,21 @@ HINSTANCE register_window_class()
 
 class HostedWindow {
 public:
-    explicit HostedWindow(std::unique_ptr<WindowsEditorPlugin> plugin) : plugin(std::move(plugin)) {}
+    HostedWindow(std::unique_ptr<WindowsEditorPlugin> plugin, std::string name, std::string class_id)
+        : plugin(std::move(plugin)), name(std::move(name)), class_id(std::move(class_id)) {}
+
+    bool matches(const std::string& bundle, const std::string& class_uid) const
+    {
+        return name == bundle && class_id == class_uid;
+    }
+
+    void hide() { ShowWindow(window, SW_HIDE); }
+
+    void show(int x, int y)
+    {
+        SetWindowPos(window, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+    }
 
     void open(unsigned id, int x, int y)
     {
@@ -249,6 +263,8 @@ public:
 
 private:
     std::unique_ptr<WindowsEditorPlugin> plugin;
+    std::string name;
+    std::string class_id;
     IPtr<IPlugView> view;
     HWND window{};
     std::unique_ptr<Frame> frame;
@@ -308,11 +324,14 @@ int run_windows_editor_host(WindowsEditorLoad load)
     if (!parameters.start()) return 1;
     std::cout << "WINDOWS_HOST_READY" << std::endl;
     std::map<unsigned, std::unique_ptr<HostedWindow>> windows;
+    unsigned hidden_editor{};
     std::string input;
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         if (!message.hwnd && message.message == close_editor) {
-            windows.erase(static_cast<unsigned>(message.wParam));
+            const auto id = static_cast<unsigned>(message.wParam);
+            if (hidden_editor == id) hidden_editor = 0;
+            windows.erase(id);
             continue;
         }
         if (message.hwnd || message.message != parameter_input) {
@@ -331,7 +350,11 @@ int run_windows_editor_host(WindowsEditorLoad load)
             if (operation == "QUIT") return 0;
             if (!(request >> id) || !id || id > maximum_editors) continue;
             if (operation == "CLOSE") {
-                windows.erase(id);
+                const auto editor = windows.find(id);
+                if (editor == windows.end() || hidden_editor == id) continue;
+                if (hidden_editor) windows.erase(hidden_editor);
+                editor->second->hide();
+                hidden_editor = id;
             } else if (operation == "PARAM") {
                 unsigned parameter;
                 double value;
@@ -349,10 +372,18 @@ int run_windows_editor_host(WindowsEditorLoad load)
                         || class_id.size() != 32
                         || class_id.find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos)
                         throw std::runtime_error("Invalid Windows editor open request");
-                    windows.erase(id);
-                    auto editor = std::make_unique<HostedWindow>(load("Z:\\plugins\\" + name, class_id));
-                    editor->open(id, x, y);
-                    windows.emplace(id, std::move(editor));
+                    const auto previous = windows.find(id);
+                    if (hidden_editor == id) hidden_editor = 0;
+                    if (previous != windows.end() && previous->second->matches(name, class_id)) {
+                        previous->second->show(x, y);
+                    } else {
+                        windows.erase(id);
+                        auto plugin = load("Z:\\plugins\\" + name, class_id);
+                        auto editor = std::make_unique<HostedWindow>(
+                            std::move(plugin), std::move(name), std::move(class_id));
+                        editor->open(id, x, y);
+                        windows.emplace(id, std::move(editor));
+                    }
                     std::cout << "READY " << id << std::endl;
                 } catch (const std::exception& error) {
                     std::cerr << "Windows editor " << id << ": " << error.what() << '\n';

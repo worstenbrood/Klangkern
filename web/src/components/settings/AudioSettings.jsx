@@ -3,6 +3,7 @@ import { VstViewSettings } from './VstViewSettings.jsx';
 
 const settingsUrl = '/api/settings/audio';
 const vst3SettingsUrl = '/api/settings/vst3';
+const windowsVst3SettingsUrl = '/api/settings/vst3/windows';
 
 function Vst3Settings({ settings, saving, setSaving, update }) {
   const [draft, setDraft] = useState(null);
@@ -22,9 +23,29 @@ function Vst3Settings({ settings, saving, setSaving, update }) {
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw Error(result?.detail ?? 'Could not save the VST3 folder.');
-      update(result.vst3Directory);
+      update({ vst3Directory: result.vst3Directory });
       setDraft(null);
       setMessage({ text: result.detail });
+    } catch (error) {
+      setMessage({ text: error.message, error: true });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function setWindowsEnabled(enabled) {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const response = await fetch(windowsVst3SettingsUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw Error(result?.detail ?? 'Could not save Windows VST3 support.');
+      update(result);
+      setMessage({ text: 'Windows VST3 setting saved. Check audio status before unmuting.' });
     } catch (error) {
       setMessage({ text: error.message, error: true });
     } finally {
@@ -40,6 +61,17 @@ function Vst3Settings({ settings, saving, setSaving, update }) {
         aria-describedby="vst3-scan-hint" value={directory} disabled={!settings || saving}
         onChange={event => setDraft(event.target.value)} />
       <p className="active-audio-card" id="vst3-scan-hint">Rescanning restarts audio with outputs muted.</p>
+      <label className="vst-view-checkbox">
+        <input type="checkbox" checked={settings?.windowsVst3Enabled ?? false}
+          disabled={!settings?.windowsVst3Configured || saving} aria-describedby="windows-vst3-hint"
+          onChange={event => setWindowsEnabled(event.target.checked)} />
+        Windows VST3
+      </label>
+      <p className="active-audio-card" id="windows-vst3-hint">
+        {settings && !settings.windowsVst3Configured
+          ? 'The Windows VST3 runtime is not configured on this Pi.'
+          : 'Changing this setting restarts audio with outputs muted.'}
+      </p>
       {scanError && scanError !== message?.text && <p role="alert">{scanError}</p>}
       {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
       <div className="settings-actions">
@@ -136,7 +168,7 @@ export function AudioSettings({ revision, runtime }) {
         </div>
       </form>
       <Vst3Settings settings={settings} saving={saving} setSaving={setSaving}
-        update={vst3Directory => setSettings(current => ({ ...current, vst3Directory }))} />
+        update={changes => setSettings(current => ({ ...current, ...changes }))} />
       <VstViewSettings />
     </div>
   );

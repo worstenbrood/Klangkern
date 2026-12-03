@@ -21,11 +21,13 @@ const isWindowsEffect = plugin => plugin?.format === 'vst3' && plugin.name.endsW
 
 export const EffectRackPanel = React.memo(function EffectRackPanel({
   rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType,
+  hiddenEffectKinds,
 }) {
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
   const disconnected = disconnectedRoute(rack);
-  const populated = useMemo(() => populatedSlots(rack, plugins), [rack, plugins]);
-  const effectChoices = useMemo(() => plugins.filter(plugin => plugin.format === effectType), [plugins, effectType]);
+  const populated = useMemo(() => populatedSlots(rack, plugins, hiddenEffectKinds), [rack, plugins, hiddenEffectKinds]);
+  const effectChoices = useMemo(() => plugins.filter(plugin => plugin.format === effectType
+    && !hiddenEffectKinds?.includes(plugin.kind)), [plugins, effectType, hiddenEffectKinds]);
   const setSlot = (index, value) => save(replaceSlot(rack, index, value));
   const [nativeViews, setNativeViews] = useState({});
   const [vstView] = useState(readVstViewSettings);

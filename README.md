@@ -217,6 +217,12 @@ The same test discovered ADelay and AGain Sample Accurate from one folder and sw
 
 The multi-instance test chained ADelay → AGain and measured 752 samples with a 240-sample delay. Two ADelay instances with independent 240- and 480-sample settings measured 1232 samples together, including four 128-frame transport periods. The test rejected a third instance of the same class and restored both instances after restart with outputs muted.
 
+### Optional Windows VST3 support
+
+On a Pi with the experimental Windows runtime configured, use **Settings → VST3 → Windows VST3** to enable or disable it. The preference is stored on the Pi and applies across presets. Turning it off stops the Wine editor host and Windows DSP workers, skips Windows scanning, and hides detected Windows plug-ins in the picker, rack, patchbay and editor list. Saved slots, cables and parameter values are retained. The audio session restarts with all outputs muted when the setting changes. An existing Windows installation remains enabled until switched off. On an installation without a configured Windows runtime, the switch is off.
+
+The Windows worker runs out of process on ARM64 Linux with a 4 KiB page kernel. It needs native Box64, its x86-64 guest libraries, portable x86-64 Wine, and the MinGW-built Klangkern Windows VST3 worker. It loads Windows x86-64 VST3 bundles. Standalone VST2 DLLs are outside the rack integration. A Windows editor also needs the X11 preview stack below. See the [Windows VST3 requirements and validation notes](docs/hardware/WINDOWS_VST_EXPERIMENT.md#requirements-for-a-klangkern-os-image) for packaging the runtime in a future Klangkern OS image.
+
 ### Experimental X11 editor preview
 
 The preview opens an independent VST3 editor instance. Mouse and touch gestures reach that editor, and normalized parameter edits are applied through the rack API. The live rack uses its own DSP workers. Use a plug-in with a native ARM64 X11 editor. Changes that a plug-in keeps in private state outside its exposed parameters stay in the editor instance.
@@ -241,6 +247,3 @@ With Xvfb, xauth, Python Xlib and websocket-client installed, run the preview tr
 xvfb-run -n 99 -s '-screen 0 640x480x24' \
   python3 api/tests/editor_preview_contract.py api/target/release/klangkern-api
 ```
-
-## Codex handover
-Start with [CODEX_START.md](CODEX_START.md) and [AGENTS.md](AGENTS.md). Additional architecture, milestones, measurements, original photos and both concept renders are under `docs/`.

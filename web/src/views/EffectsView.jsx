@@ -1,10 +1,11 @@
 import React from 'react';
 import { EffectRackPanel } from '../components/effects/EffectRackPanel.jsx';
 
-export default function EffectsView({ data, rackBusy, saveRack, effectType, setEffectType }) {
+export default function EffectsView({ data, rackBusy, saveRack, effectType, setEffectType, hiddenEffectKinds }) {
   if (!data?.effectRack || !data.effectPlugins) return null;
   return (
     <EffectRackPanel key={data.deviceProfile} rack={data.effectRack} plugins={data.effectPlugins}
+      hiddenEffectKinds={hiddenEffectKinds}
       vst3AvailableKinds={data.vst3AvailableKinds ?? []} vst3UnavailableSlots={data.vst3UnavailableSlots ?? []}
       save={saveRack} busy={rackBusy} effectType={effectType} setEffectType={setEffectType} />
   );

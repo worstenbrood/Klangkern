@@ -13,6 +13,9 @@ pub(in crate::settings) struct Configuration {
     pub(in crate::settings) patchbays: Option<BTreeMap<String, BTreeMap<String, JsonValue>>>,
     pub(in crate::settings) presets: Option<BTreeMap<Uuid, SavedPreset>>,
     pub(in crate::settings) vst3: Option<Vst3Configuration>,
+    pub(in crate::settings) windows_vst3_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(in crate::settings) windows_vst3_kinds: Vec<u32>,
 }
 
 impl Configuration {

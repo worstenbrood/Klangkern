@@ -144,3 +144,22 @@ each have a catalog limit of eight classes. Windows scanning has a separate
 time budget and the eight rack slots are shared by all effect formats.
 Windows entries appear as `(Windows)` in the VST3 picker. Pass their bundle
 and class ID to the preview launcher to make their editor available.
+
+## Requirements for a Klangkern OS image
+
+Treat Windows VST3 as an optional package set. The ARM64 engine, Rust API,
+React interface and native Linux plug-ins can run without it.
+
+| Layer | Requirements |
+|---|---|
+| Kernel | ARM64 Linux with 4096-byte pages and user, mount, PID and network namespaces for Bubblewrap. Verify `getconf PAGESIZE` on the target. For a Pi 5 image, verify the HiFiBerry DAC8x/ADC8x and JACK on that kernel too. |
+| Translation | Native ARM64 Box64 and a compatible portable x86-64 Wine runtime with `bin/wine` and `bin/wineserver`. Supply the guest libraries used by that Wine build, including the tested `libgcc_s.so.1`, `libstdc++.so.6` and `libunwind.so.8`. The reference test used Box64 `v0.4.5-1` and Wine 11.16 WoW64. |
+| Build | Cross-compile `engine/vst3/windows` with CMake and a 64-bit MinGW C++ toolchain. Supply the pinned VST3 SDK, static MinGW Protobuf and matching generated C++ bindings for the worker protocol using `KLANGKERN_VST3_SDK`, `KLANGKERN_WINDOWS_PROTOBUF` and `KLANGKERN_GENERATED_PROTOBUF`. Ship the resulting `klangkern-vst3-windows.exe`. Python is only used by test tooling. |
+| Runtime isolation | Install Bubblewrap, Bash, `file`, `flock`, Xvfb, `xvfb-run` and `xauth`. Run under the Klangkern service account with the dedicated plug-in directory and private pre-initialized Wine prefixes described above. Keep the executable, Wine runtime and plug-in bundles read-only inside the sandbox. |
+| Bundle layout | Install bundles of the form `Name.vst3/Contents/x86_64-win/Name.vst3`, with exactly one x86-64 PE32+ DLL in the architecture directory. Windows VST2 DLLs are outside the rack integration. |
+| Editor preview | Add X11 tools, including `xwininfo`, and the XDamage/XFixes extensions. Run the preview API under the same service account and home directory as the audio API so both read the same switch. Route `/api/effects/editor/ws` to the preview API, preserving same-origin headers. The shared Xvfb launcher starts Wine on the first Windows editor request. |
+
+Use the environment variables above to wire both API services to the packaged
+runtime. Validate discovery, DSP, native editor interaction, and worker
+shutdown via **Settings → VST3 → Windows VST3** on the target before
+including the package set in an OS release.

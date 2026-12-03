@@ -8,7 +8,10 @@ use serde_json::json;
 use std::{
     collections::BTreeMap, io, path::PathBuf, sync::atomic::AtomicU64, sync::atomic::Ordering,
 };
-use tokio::{fs, io::AsyncWriteExt, sync::Mutex};
+use tokio::{
+    fs, io::AsyncWriteExt,
+    sync::{Mutex, RwLock},
+};
 use uuid::Uuid;
 
 use crate::engine::limits::{FIRST_CHANNEL, MAX_ENGINE_CHANNELS};
@@ -21,21 +24,64 @@ const LEGACY_PORT_FIELDS: usize = 3;
 const CONFIG_TEMP_PREFIX: &str = "audio-config";
 const CONFIG_TEMP_EXTENSION: &str = "tmp";
 
+#[cfg(target_os = "linux")]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WindowsVst3Preference {
+    windows_vst3_enabled: Option<bool>,
+}
+
 pub struct Settings {
     pub(super) directory: PathBuf,
     pub writes: Mutex<()>,
     pub(super) audio_version: AtomicU64,
     pub(super) presets_version: AtomicU64,
+    hidden_windows_vst3_kinds: RwLock<Vec<u32>>,
 }
 
 impl Settings {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn configuration_path(&self) -> PathBuf {
+        self.directory.join(CONFIG_FILE)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn windows_vst3_enabled(&self) -> bool {
+        Self::allow_windows_vst3(fs::read(self.configuration_path()).await)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn allow_windows_vst3(configuration: io::Result<Vec<u8>>) -> bool {
+        match configuration {
+            Ok(bytes) => serde_json::from_slice::<WindowsVst3Preference>(&bytes)
+                .is_ok_and(|config| config.windows_vst3_enabled.unwrap_or(true)),
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        }
+    }
+
     pub fn new(directory: PathBuf) -> Self {
         Self {
             directory,
             writes: Mutex::new(()),
             audio_version: AtomicU64::new(0),
             presets_version: AtomicU64::new(0),
+            hidden_windows_vst3_kinds: RwLock::new(Vec::new()),
         }
+    }
+
+    pub(crate) async fn load_windows_vst3_visibility(&self) {
+        if let Ok(config) = self.read::<Configuration>(CONFIG_FILE).await {
+            self.update_windows_vst3_visibility(&config).await;
+        }
+    }
+
+    pub(super) async fn update_windows_vst3_visibility(&self, config: &Configuration) {
+        let hidden = if config.windows_vst3_enabled == Some(false) {
+            config.windows_vst3_kinds.clone()
+        } else {
+            Vec::new()
+        };
+        *self.hidden_windows_vst3_kinds.write().await = hidden;
     }
 
     pub async fn version(&self) -> JsonValue {
@@ -48,7 +94,8 @@ impl Settings {
             })
             .unwrap_or_else(|| MISSING_RUNTIME_TIMESTAMP.to_owned());
         json!({"audio": self.audio_version.load(Ordering::Relaxed),
-            "presets": self.presets_version.load(Ordering::Relaxed), "runtime": runtime})
+            "presets": self.presets_version.load(Ordering::Relaxed), "runtime": runtime,
+            "hiddenWindowsVst3Kinds": *self.hidden_windows_vst3_kinds.read().await})
     }
 
     pub(super) async fn read<T: DeserializeOwned>(&self, name: &str) -> io::Result<T> {

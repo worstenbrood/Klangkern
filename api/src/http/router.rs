@@ -24,6 +24,7 @@ pub fn router(app: App, web: PathBuf) -> Router {
             get(settings::get_audio).put(settings::save_audio),
         )
         .route(routes::VST3_SETTINGS, put(settings::save_vst3))
+        .route(routes::WINDOWS_VST3_SETTINGS, put(settings::save_windows_vst3))
         .route(
             routes::PRESETS,
             get(settings::presets::list).post(settings::presets::save),

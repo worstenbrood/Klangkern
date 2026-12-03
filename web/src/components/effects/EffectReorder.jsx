@@ -38,7 +38,7 @@ export function useEffectReorder(rack, populated, save, busy) {
   function move(from, to) {
     finish();
     if (busy) return;
-    const next = moveEffect(rack, from, to);
+    const next = moveEffect(rack, from, to, populated.map(effect => effect.index));
     if (next !== rack) save(next);
   }
 

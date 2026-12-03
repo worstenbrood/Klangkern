@@ -83,6 +83,7 @@ pub async fn get_audio(State(app): State<App>) -> Response {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let device = config.device.as_ref();
+    let windows_configured = super::vst3::windows_vst3_configured();
     let folder = config
         .vst3
         .map(|value| value.directory)
@@ -100,7 +101,9 @@ pub async fn get_audio(State(app): State<App>) -> Response {
         "bufferSize": device.map_or(DEFAULT_BUFFER_SIZE, |device| device.buffer_size),
         "bitDepth": device.map_or(super::DEFAULT_BIT_DEPTH, |device| device.bit_depth),
         "options": {"sampleRates": SAMPLE_RATES, "bufferSizes": BUFFER_SIZES, "bitDepths": BIT_DEPTHS},
-        "vst3Directory": folder, "runtime": runtime}),
+        "vst3Directory": folder, "runtime": runtime,
+        "windowsVst3Configured": windows_configured,
+        "windowsVst3Enabled": windows_configured && config.windows_vst3_enabled.unwrap_or(true)}),
     )
     .into_response()
 }

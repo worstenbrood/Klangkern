@@ -1,6 +1,6 @@
 use axum::{
     extract::{
-        Query,
+        Query, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode, header},
@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{Semaphore, mpsc},
+    sync::{Semaphore, mpsc, watch},
     task::JoinSet,
     time::timeout,
 };
@@ -26,6 +26,7 @@ mod catalog;
 mod interaction;
 mod warm;
 mod windows_host;
+mod windows_setting;
 
 const PROTOCOL: &str = "klangkern-editor-v2";
 const WINDOWS_ENV: &str = "KLANGKERN_EDITOR_WINDOWS";
@@ -41,6 +42,7 @@ pub(super) struct PreviewOptions {
 }
 
 pub async fn connect(
+    State(app): State<crate::App>,
     headers: HeaderMap,
     Query(options): Query<PreviewOptions>,
     upgrade: WebSocketUpgrade,
@@ -84,12 +86,17 @@ pub async fn connect(
     let Ok(viewer) = VIEWER.try_acquire() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
+    let windows_enabled = if editors.iter().any(|editor| editor.bundle.is_some()) {
+        Some(windows_setting::subscribe(app.settings).await)
+    } else {
+        None
+    };
     upgrade
         .protocols([PROTOCOL])
         .max_message_size(1024)
         .on_upgrade(move |socket| async move {
             let _viewer = viewer;
-            stream(socket, editors, frame_interval).await;
+            stream(socket, editors, frame_interval, windows_enabled).await;
         })
 }
 
@@ -105,7 +112,23 @@ async fn send(socket: &mut WebSocket, message: Message) -> bool {
         .is_ok_and(|result| result.is_ok())
 }
 
-async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Duration) {
+async fn setting_changed(setting: &mut Option<watch::Receiver<bool>>) {
+    if let Some(setting) = setting {
+        let _ = setting.changed().await;
+    } else {
+        std::future::pending::<()>().await;
+    }
+}
+
+async fn stream(
+    mut socket: WebSocket,
+    mut editors: Vec<Editor>,
+    frame_interval: Duration,
+    mut windows_enabled: Option<watch::Receiver<bool>>,
+) {
+    if windows_enabled.as_mut().is_some_and(|setting| !*setting.borrow_and_update()) {
+        editors.retain(|editor| editor.bundle.is_none());
+    }
     let shared_windows_available = editors.iter().any(Editor::shared_windows);
     if !send(
         &mut socket,
@@ -119,8 +142,13 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
         return;
     }
     let (sender, mut receiver) = mpsc::channel(1);
-    let mut warm = warm::WARM.lock().await;
-    let mut windows_host = windows_host::HOST.lock().await;
+    let local_warm = tokio::sync::Mutex::new(None);
+    let local_host = tokio::sync::Mutex::new(None);
+    let (mut warm, mut windows_host) = if editors.iter().any(|editor| editor.bundle.is_some()) {
+        (warm::WARM.lock().await, windows_host::HOST.lock().await)
+    } else {
+        (local_warm.lock().await, local_host.lock().await)
+    };
     let mut shared_edits = windows_host::subscribe();
     let mut shared_windows = HashMap::new();
     let mut interactions = HashMap::new();
@@ -145,6 +173,7 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
     }
     loop {
         tokio::select! {
+            _ = setting_changed(&mut windows_enabled) => break,
             message = socket.recv() => match message {
                 Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                 Some(Ok(Message::Text(text))) => {
@@ -157,7 +186,12 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                                         if !send(&mut socket, Message::Text(
                                             serde_json::json!({"starting": editor.id}).to_string().into()
                                         )).await { break; }
-                                        match windows_host::WindowsHost::open(&mut windows_host, editor).await {
+                                        let result = tokio::select! {
+                                            biased;
+                                            _ = setting_changed(&mut windows_enabled) => break,
+                                            result = windows_host::WindowsHost::open(&mut windows_host, editor) => result,
+                                        };
+                                        match result {
                                             Ok(window) => {
                                                 if let Some((commands, _, operator)) = connect_input(&window, &sender) {
                                                     interactions.insert(editor.id, commands);
@@ -200,7 +234,12 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                                                 }
                                             }
                                         }
-                                        match warm::WarmEditor::select(&mut warm, editor).await {
+                                        let result = tokio::select! {
+                                            biased;
+                                            _ = setting_changed(&mut windows_enabled) => break,
+                                            result = warm::WarmEditor::select(&mut warm, editor) => result,
+                                        };
+                                        match result {
                                             Ok(window) => {
                                                 if let Err(error) = window.place_on_shared_display(0) {
                                                     eprintln!("VST3 editor preview {} placement: {error}", editor.id);

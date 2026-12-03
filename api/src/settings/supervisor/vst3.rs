@@ -1,7 +1,7 @@
 use super::{Options, deferred_vst3::DeferredWorker, process};
 use crate::{
     engine::limits::MAX_EFFECT_PARAMETERS,
-    settings::{Configuration, DEFAULT_VST3_DIRECTORY},
+    settings::{Configuration, DEFAULT_VST3_DIRECTORY, Settings, vst3::WINDOWS_VST3_NAME_SUFFIX},
 };
 use prost::Message as _;
 use sha2::{Digest, Sha256};
@@ -17,7 +17,7 @@ use tokio::{
     fs,
     io::AsyncReadExt as _,
     process::Command,
-    time::{Instant, timeout},
+    time::{Instant, sleep, timeout},
 };
 use uuid::Uuid;
 
@@ -47,17 +47,21 @@ const LOG_NAME: &str = "vst3.log";
 pub(super) struct Scan {
     source: PathBuf,
     single: bool,
+    pub windows_enabled: bool,
     pub revision: Option<Uuid>,
 }
 
 impl Scan {
     pub fn from_configuration(config: &Configuration, options: &Options, directory: &Path) -> Self {
+        let windows_enabled =
+            options.windows_directory.is_some() && config.windows_vst3_enabled.unwrap_or(true);
         if let Some(selection) = &config.vst3 {
             let source = PathBuf::from(&selection.directory);
             if valid_directory(&source) {
                 return Self {
                     source,
                     single: false,
+                    windows_enabled,
                     revision: Some(selection.revision),
                 };
             }
@@ -66,6 +70,7 @@ impl Scan {
             return Self {
                 source: source.clone(),
                 single: true,
+                windows_enabled,
                 revision: None,
             };
         }
@@ -75,6 +80,7 @@ impl Scan {
                 .clone()
                 .unwrap_or_else(|| directory.join(DEFAULT_VST3_DIRECTORY)),
             single: false,
+            windows_enabled,
             revision: None,
         }
     }
@@ -162,10 +168,11 @@ impl Workers {
             command_timeout: NATIVE_SCAN_TIMEOUT,
         };
         workers
-            .scan_group(native_spec, &scan.source, scan.single, &log, rate)
+            .scan_group(native_spec, &scan.source, scan.single, &log, rate, None)
             .await;
-        if let Some(windows) = &options.windows_directory {
+        if scan.windows_enabled && let Some(windows) = &options.windows_directory {
             if rustix::param::page_size() == WINDOWS_PAGE_SIZE {
+                let settings = Settings::new(directory.to_owned());
                 let windows_spec = Group {
                     script: options.scripts.join(WINDOWS_WRAPPER),
                     executable: None,
@@ -173,9 +180,20 @@ impl Workers {
                     budget: WINDOWS_SCAN_BUDGET,
                     command_timeout: WINDOWS_SCAN_TIMEOUT,
                 };
-                workers
-                    .scan_group(windows_spec, windows, false, &log, rate)
+                let mut windows_workers = Self {
+                    kinds: workers.kinds.clone(),
+                    ..Self::default()
+                };
+                windows_workers
+                    .scan_group(windows_spec, windows, false, &log, rate, Some(&settings))
                     .await;
+                if settings.windows_vst3_enabled().await {
+                    workers.catalog.push_str(&windows_workers.catalog);
+                    workers.pipes.push_str(&windows_workers.pipes);
+                    workers.deferred.append(&mut windows_workers.deferred);
+                } else {
+                    windows_workers.stop().await;
+                }
             } else {
                 eprintln!("Windows VST3 scan skipped: requires a 4 KiB kernel.");
             }
@@ -194,6 +212,7 @@ impl Workers {
         single: bool,
         log: &Path,
         rate: u32,
+        windows_settings: Option<&Settings>,
     ) {
         let deadline = Instant::now() + group.budget;
         let stop_at = self.kinds.len() + group.limit;
@@ -210,10 +229,17 @@ impl Workers {
                 break;
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
-            let entries =
-                scan_bundle(&group, &bundle, log, remaining.min(group.command_timeout)).await;
+            let entries = scan_bundle(
+                &group,
+                &bundle,
+                log,
+                remaining.min(group.command_timeout),
+                windows_settings,
+            )
+            .await;
             let plugins = match entries {
                 Ok(plugins) => plugins,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => break,
                 Err(error) => {
                     eprintln!("VST3 scan skipped {}: {error}", bundle.display());
                     continue;
@@ -237,7 +263,13 @@ impl Workers {
                     let bundle = bundle.clone();
                     let id = id.clone();
                     let log = log.to_owned();
+                    let windows_config = windows_settings.map(Settings::configuration_path);
                     match DeferredWorker::new(move || {
+                        if let Some(path) = windows_config.as_ref()
+                            && !Settings::allow_windows_vst3(std::fs::read(path))
+                        {
+                            return Err(io::Error::other("Windows VST3 disabled"));
+                        }
                         let mut command = group.command(&bundle);
                         command
                             .args([&id, "--stream", &rate.to_string()])
@@ -261,6 +293,16 @@ impl Workers {
                 }
             }
         }
+    }
+}
+
+async fn wait_until_windows_disabled(settings: Option<&Settings>) {
+    if let Some(settings) = settings {
+        while settings.windows_vst3_enabled().await {
+            sleep(super::POLL_INTERVAL).await;
+        }
+    } else {
+        std::future::pending::<()>().await;
     }
 }
 
@@ -332,7 +374,14 @@ async fn scan_bundle(
     path: &Path,
     log: &Path,
     duration: Duration,
+    windows_settings: Option<&Settings>,
 ) -> io::Result<Vec<wire::Plugin>> {
+    let disabled = || io::Error::new(io::ErrorKind::Interrupted, "Windows VST3 disabled");
+    if let Some(settings) = windows_settings
+        && !settings.windows_vst3_enabled().await
+    {
+        return Err(disabled());
+    }
     let mut child = group
         .command(path)
         .arg("--scan")
@@ -342,7 +391,7 @@ async fn scan_bundle(
         .spawn()?;
     let mut bytes = Vec::new();
     let stdout = child.stdout.take().expect("piped scan stdout");
-    let result = timeout(duration, async {
+    let scan = timeout(duration, async {
         stdout
             .take((CATALOG_LIMIT + 1) as u64)
             .read_to_end(&mut bytes)
@@ -354,8 +403,12 @@ async fn scan_bundle(
             return Err(io::Error::other("VST3 scanner failed. See vst3.log."));
         }
         decode_catalog(&bytes)
-    })
-    .await;
+    });
+    let result = tokio::select! {
+        biased;
+        _ = wait_until_windows_disabled(windows_settings) => Ok(Err(disabled())),
+        result = scan => result,
+    };
     match result {
         Ok(Ok(plugins)) => Ok(plugins),
         Ok(Err(error)) => {
@@ -417,7 +470,14 @@ fn catalog_entry(plugin: &wire::Plugin, windows: bool) -> Option<(String, u32, S
     let kind = FIRST_HASHED_KIND
         + u32::from_be_bytes(digest[..4].try_into().ok()?) % ((1 << 31) - FIRST_HASHED_KIND);
     let name = if windows {
-        format!("{} (Windows)", plugin.name)
+        let mut name: String = plugin
+            .name
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(MAX_LABEL_LENGTH - WINDOWS_VST3_NAME_SUFFIX.len())
+            .collect();
+        name.push_str(WINDOWS_VST3_NAME_SUFFIX);
+        name
     } else {
         plugin.name.clone()
     };
@@ -508,6 +568,7 @@ mod tests {
                 false,
                 &directory.join("scan.log"),
                 48_000,
+                None,
             )
             .await;
         let result = (
@@ -518,5 +579,33 @@ mod tests {
         workers.stop().await;
         fs::remove_dir_all(directory).await.unwrap();
         assert_eq!(result, (8, 16, 8));
+    }
+
+    #[tokio::test]
+    async fn disabled_windows_scan_does_not_start_the_worker() {
+        let directory = std::env::temp_dir().join(format!("klangkern-scan-{}", Uuid::new_v4()));
+        fs::create_dir(&directory).await.unwrap();
+        let settings = Settings::new(directory.clone());
+        fs::write(settings.configuration_path(), br#"{"windowsVst3Enabled":false}"#)
+            .await
+            .unwrap();
+        let log = directory.join("scan.log");
+        let result = scan_bundle(
+            &Group {
+                script: directory.join("worker.sh"),
+                executable: None,
+                limit: 1,
+                budget: WINDOWS_SCAN_BUDGET,
+                command_timeout: WINDOWS_SCAN_TIMEOUT,
+            },
+            &directory.join("unused.vst3"),
+            &log,
+            WINDOWS_SCAN_TIMEOUT,
+            Some(&settings),
+        )
+        .await;
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert!(!log.exists());
+        fs::remove_dir_all(directory).await.unwrap();
     }
 }

@@ -9,6 +9,27 @@ use tower::ServiceExt;
 mod sandbox;
 use sandbox::Sandbox;
 
+#[tokio::test]
+async fn windows_vst3_switch_persists_without_removing_saved_routes() {
+    let sandbox = Sandbox::new().await;
+    let path = sandbox.0.join("audio-config.json");
+    let patchbays = json!({"USB-0":{"effects":{"routes":[9]}}});
+    tokio::fs::write(&path, json!({"patchbays": patchbays, "windowsVst3Kinds": [9]}).to_string())
+        .await.unwrap();
+    let router = sandbox.router();
+    let (status, body) = send(
+        &router, Method::PUT, "/api/settings/vst3/windows", json!({"enabled": false}),
+    ).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["windowsVst3Enabled"], false);
+    let stored: Value = serde_json::from_slice(&tokio::fs::read(path).await.unwrap()).unwrap();
+    assert_eq!(stored["windowsVst3Enabled"], false);
+    assert_eq!(stored["windowsVst3Kinds"], json!([9]));
+    assert_eq!(stored["patchbays"], patchbays);
+    let (_, audio) = send(&sandbox.router(), Method::GET, "/api/settings/audio", Value::Null).await;
+    assert_eq!(audio["windowsVst3Enabled"], false);
+}
+
 async fn send(router: &Router, method: Method, path: &str, body: Value) -> (StatusCode, Value) {
     let request = Request::builder()
         .method(method)

@@ -29,10 +29,10 @@ export function effectOutputPorts(rack, index, plugin) {
     : [{ source, name }];
 }
 
-export function populatedSlots(rack, plugins) {
+export function populatedSlots(rack, plugins, hiddenEffectKinds = []) {
   const definitions = new Map(plugins.map(plugin => [plugin.kind, plugin]));
   return rack.slots.flatMap((slot, index) => {
-    if (!slot.kind) return [];
+    if (!slot.kind || hiddenEffectKinds.includes(slot.kind)) return [];
     const plugin = definitions.get(slot.kind);
     return [{
       slot, index, plugin,
@@ -46,8 +46,7 @@ export function replaceSlot(rack, index, value) {
   return { ...rack, slots: rack.slots.map((slot, i) => i === index ? value : slot) };
 }
 
-export function moveEffect(rack, from, to) {
-  const positions = rack.slots.flatMap((slot, index) => slot.kind ? [index] : []);
+export function moveEffect(rack, from, to, positions = rack.slots.flatMap((slot, index) => slot.kind ? [index] : [])) {
   const order = [...positions];
   const start = order.indexOf(from);
   const end = order.indexOf(to);
@@ -67,13 +66,14 @@ export function moveEffect(rack, from, to) {
     }
     return remapped;
   };
-  const slots = [...rack.slots];
-  positions.forEach((position, index) => {
-    const previous = order[index];
+  const slots = rack.slots.map((_, position) => {
+    const index = positions.indexOf(position);
+    const previous = index < 0 ? position : order[index];
     const slot = rack.slots[previous];
-    slots[position] = {
+    if (!slot.kind) return slot;
+    return {
       ...slot,
-      colorHue: slot.colorHue ?? defaultEffectHue(previous, slot.kind),
+      colorHue: index < 0 ? slot.colorHue : slot.colorHue ?? defaultEffectHue(previous, slot.kind),
       sources: remapSources(slot.sources),
       rightSources: slot.rightSources == null ? slot.rightSources : remapSources(slot.rightSources),
     };

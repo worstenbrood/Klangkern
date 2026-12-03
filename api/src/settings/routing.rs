@@ -95,6 +95,14 @@ impl Settings {
         let Some(mut prior) = status.effect_rack else {
             return conflict("This engine does not support the effects rack.");
         };
+        if config.windows_vst3_enabled == Some(false)
+            && rack.slots.iter().enumerate().any(|(index, slot)| {
+                config.windows_vst3_kinds.contains(&slot.kind)
+                    && prior.slots.get(index).is_none_or(|previous| previous.kind != slot.kind)
+            })
+        {
+            return conflict("Windows VST3 support is disabled.");
+        }
         let reply = engine.rack(rack.clone()).await;
         if let Some(revision) = ack(&reply).and_then(|ack| ack.revision) {
             store_rack(&mut config, &active, &rack);

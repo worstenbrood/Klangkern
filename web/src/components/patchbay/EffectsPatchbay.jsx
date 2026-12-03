@@ -13,14 +13,14 @@ const portLabel = group => {
   const name = group[0].name;
   return group.length === 2 ? name.replace(/ [LR]$/, ' L/R') : name;
 };
-export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, change, stereoMixer }) {
+export function EffectsPatchbay({ rack, plugins, inputs, outputs, save, busy, change, stereoMixer, hiddenEffectKinds }) {
   const [selected, setSelected] = useState(null);
   const [selectedCable, setSelectedCable] = useState(null);
   const panel = useRef(null);
   useEffect(() => { setSelected(null); setSelectedCable(null); }, [rack.revision, stereoMixer]);
   const disconnected = disconnectedRoute(rack);
   const lastSource = rightSource(rack, rack.slots.length - 1);
-  const populated = populatedSlots(rack, plugins).map(effect => ({
+  const populated = populatedSlots(rack, plugins, hiddenEffectKinds).map(effect => ({
     ...effect,
     color: effectColor(effect.index, effect.slot),
   }));

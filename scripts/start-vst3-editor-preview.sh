@@ -66,6 +66,15 @@ trap 'exit 143' TERM
 api_authority="$work/api.Xauthority"
 if $single_editor; then
     api_authority=${XAUTHORITY:?Missing preview Xauthority}
+    # Watch the API control pipe during startup as well as while the host is ready.
+    exec {control_fd}<&0
+    (
+        while IFS= read -r _ <&"$control_fd"; do :; done
+        kill -TERM "$$"
+    ) &
+    control_watch=$!
+    processes+=("$control_watch")
+    exec {control_fd}<&-
 else
     files+=("$api_authority")
     touch "$api_authority"
@@ -226,7 +235,7 @@ if $windows_host; then
     identity="$worker:${fields[19]}"
     frozen_workers+=("$identity")
     printf '%s\n' "$pipe"
-    while IFS= read -r _; do :; done
+    wait "$control_watch"
     exit
 fi
 
@@ -242,8 +251,7 @@ start_editor "$first_display" "$first_bundle" "$first_class"
 if $single_editor; then
     [[ -n $windows ]]
     printf '%s' "$windows"
-    # The API owns this pipe. EOF tears down Xvfb and the Wine sandbox.
-    while IFS= read -r _; do :; done
+    wait "$control_watch"
     exit
 fi
 while (( $# )); do

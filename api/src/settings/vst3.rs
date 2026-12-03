@@ -13,6 +13,58 @@ use std::{path::PathBuf, sync::atomic::Ordering};
 use tokio::fs;
 use uuid::Uuid;
 
+pub(super) const WINDOWS_VST3_DIRECTORY_ENV: &str = "KLANGKERN_WINDOWS_VST_DIRECTORY";
+pub(super) const WINDOWS_VST3_NAME_SUFFIX: &str = " (Windows)";
+
+pub(super) fn windows_vst3_configured() -> bool {
+    std::env::var_os(WINDOWS_VST3_DIRECTORY_ENV).is_some_and(|path| !path.is_empty())
+}
+
+#[derive(serde::Deserialize)]
+struct WindowsVst3Setting {
+    enabled: bool,
+}
+
+pub async fn save_windows_vst3(
+    State(app): State<App>,
+    body: Result<Json<JsonValue>, JsonRejection>,
+) -> Response {
+    let change: WindowsVst3Setting = match decode_body(body) {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    if change.enabled && !windows_vst3_configured() {
+        return problem(StatusCode::CONFLICT, "The Windows VST3 runtime is not configured.");
+    }
+    let settings = &app.settings;
+    let _guard = settings.writes.lock().await;
+    let Ok(mut config) = settings.configuration().await else {
+        return super::config_failure();
+    };
+    if config.windows_vst3_enabled != Some(change.enabled) {
+        if !change.enabled && let Some(status) = app.engine.status().await {
+            config.windows_vst3_kinds.extend(
+                status
+                    .effect_plugins
+                    .iter()
+                    .filter(|plugin| {
+                        plugin.format == "vst3" && plugin.name.ends_with(WINDOWS_VST3_NAME_SUFFIX)
+                    })
+                    .map(|plugin| plugin.kind),
+            );
+            config.windows_vst3_kinds.sort_unstable();
+            config.windows_vst3_kinds.dedup();
+        }
+        config.windows_vst3_enabled = Some(change.enabled);
+        if settings.write_configuration(&config).await.is_err() {
+            return super::config_failure();
+        }
+        settings.update_windows_vst3_visibility(&config).await;
+        settings.audio_version.fetch_add(1, Ordering::Relaxed);
+    }
+    Json(json!({"windowsVst3Enabled": change.enabled})).into_response()
+}
+
 pub async fn save_vst3(
     State(app): State<App>,
     body: Result<Json<JsonValue>, JsonRejection>,

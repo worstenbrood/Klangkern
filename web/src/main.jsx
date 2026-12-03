@@ -309,6 +309,7 @@ function App() {
               <Suspense fallback={<p className="view-loading" role="status">Loading {patchOpen ? 'patchbay' : item.label.toLowerCase()}…</p>}>
                 <View data={data} inputs={inputs} outputs={outputs} change={change} rackBusy={rackBusy}
                   saveRack={saveRack} effectType={effectType} setEffectType={setEffectType}
+                  hiddenEffectKinds={configuration?.hiddenWindowsVst3Kinds}
                   revision={item.label === 'Settings' ? configuration?.audio : configuration?.presets}
                   workerStatus={workerStatus}
                   runtime={configuration?.runtime} patchToolbar={patchToolbar} savedPreset={savedPreset}

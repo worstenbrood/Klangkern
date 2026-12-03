@@ -3,7 +3,11 @@ mod deferred_vst3;
 mod process;
 mod vst3;
 
-use super::{CONFIG_FILE, Configuration, Device, Runtime, Settings};
+use super::{
+    CONFIG_FILE, Configuration, Device, Runtime, Settings, presets,
+    vst3::WINDOWS_VST3_DIRECTORY_ENV,
+};
+use crate::engine::Engine;
 use audio::Session;
 use rustix::fs::{FlockOperation, flock};
 use std::{
@@ -26,7 +30,6 @@ const VST3_WORKER_ENV: &str = "KLANGKERN_VST3_WORKER";
 const VST3_DIRECTORY_ENV: &str = "KLANGKERN_VST3_DIRECTORY";
 const VST3_BUNDLE_ENV: &str = "KLANGKERN_VST3_BUNDLE";
 const VST3_SCRIPTS_ENV: &str = "KLANGKERN_VST3_SCRIPTS";
-const WINDOWS_VST3_DIRECTORY_ENV: &str = "KLANGKERN_WINDOWS_VST_DIRECTORY";
 const DEFAULT_SCRIPTS: &str = "scripts";
 const LOCK_FILE: &str = "audio-launcher.lock";
 const LEGACY_AUDIO_DEVICE_FILE: &str = "audio-device.json";
@@ -65,7 +68,9 @@ impl Options {
         let worker = path(VST3_WORKER_ENV);
         let directory = path(VST3_DIRECTORY_ENV);
         let bundle = path(VST3_BUNDLE_ENV);
-        let windows_directory = path(WINDOWS_VST3_DIRECTORY_ENV);
+        let windows_directory = super::vst3::windows_vst3_configured()
+            .then(|| path(WINDOWS_VST3_DIRECTORY_ENV))
+            .flatten();
         if directory.is_some() && bundle.is_some() {
             return Err(io::Error::other(
                 "Choose a VST3 directory or a single VST3 bundle",
@@ -196,6 +201,7 @@ async fn supervise(
     let mut attempted = None;
     let mut current_config = None;
     let mut observed = None;
+    let engine = Engine(options.socket.clone());
     let configuration_path = settings.directory.join(CONFIG_FILE);
     let legacy_device_path = settings.directory.join(LEGACY_AUDIO_DEVICE_FILE);
     let mut interval = tokio::time::interval(POLL_INTERVAL);
@@ -256,10 +262,27 @@ async fn supervise(
                 .as_ref()
                 .map(|current| (current.device.clone(), current.scan.clone()))
                 .or_else(|| last_good.clone().map(|device| (device, scan.clone())));
+            let mixer = if active.as_ref().is_some_and(|current| {
+                current.device.same_audio(Some(device))
+                    && current.scan.windows_enabled != scan.windows_enabled
+            }) {
+                engine.status().await.as_ref().map(presets::MixerPreset::capture)
+            } else {
+                None
+            };
             stop_audio(&mut active).await;
             publish(&settings, None, last_good.clone(), None).await?;
             match Session::start(&options, device, &scan, config, &settings.directory).await {
                 Ok(session) => {
+                    if let Some(mixer) = mixer.as_ref()
+                        && let Some(status) = engine.status().await
+                        && let Err(error) = async {
+                            presets::validate(&status, Some(mixer), None)?;
+                            presets::apply(&engine, &status, Some(mixer), None).await
+                        }.await
+                    {
+                        eprintln!("Could not restore mixer controls after switching Windows VST3: {error:?}");
+                    }
                     last_good = Some(device.clone());
                     active = Some(Active {
                         device: device.clone(),
@@ -270,7 +293,8 @@ async fn supervise(
                 }
                 Err(failure) => {
                     eprintln!("Could not start audio: {failure}");
-                    if let Some((device_before, scan_before)) = previous {
+                    if let Some((device_before, mut scan_before)) = previous {
+                        scan_before.windows_enabled = scan.windows_enabled;
                         if !device_before.same_audio(Some(device)) || scan_before != scan {
                             if let Ok(session) = Session::start(
                                 &options,

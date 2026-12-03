@@ -4,6 +4,8 @@ pub mod presets;
 mod responses;
 mod routing;
 mod store;
+#[cfg(target_os = "linux")]
+mod supervisor;
 mod vst3;
 
 use audio::discover_devices;
@@ -14,6 +16,8 @@ use models::{
 use responses::{config_failure, conflict, unavailable};
 use routing::store_rack;
 pub use store::Settings;
+#[cfg(target_os = "linux")]
+pub(crate) use supervisor::AudioSupervisor;
 pub use vst3::save_vst3;
 
 const SAMPLE_RATES: [u32; 6] = [44100, 48000, 88200, 96000, 176400, 192000];

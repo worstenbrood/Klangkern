@@ -1,0 +1,319 @@
+mod audio;
+mod process;
+mod vst3;
+
+use super::{CONFIG_FILE, Configuration, Device, Runtime, Settings};
+use audio::Session;
+use rustix::fs::{FlockOperation, flock};
+use std::{
+    env,
+    ffi::OsStr,
+    fs::{File, OpenOptions},
+    io,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{fs, process::Command, sync::oneshot, task::JoinHandle, time::MissedTickBehavior};
+use vst3::Scan;
+
+const ENGINE_ENV: &str = "KLANGKERN_AUDIO_ENGINE";
+const SERVER_ENV: &str = "KLANGKERN_JACK_SERVER";
+const DEFAULT_SERVER: &str = "klangkern-live";
+const VST3_WORKER_ENV: &str = "KLANGKERN_VST3_WORKER";
+const VST3_DIRECTORY_ENV: &str = "KLANGKERN_VST3_DIRECTORY";
+const VST3_BUNDLE_ENV: &str = "KLANGKERN_VST3_BUNDLE";
+const VST3_SCRIPTS_ENV: &str = "KLANGKERN_VST3_SCRIPTS";
+const WINDOWS_VST3_DIRECTORY_ENV: &str = "KLANGKERN_WINDOWS_VST_DIRECTORY";
+const DEFAULT_SCRIPTS: &str = "scripts";
+const LOCK_FILE: &str = "audio-launcher.lock";
+const LEGACY_AUDIO_DEVICE_FILE: &str = "audio-device.json";
+const LEGACY_LAST_GOOD_FILE: &str = "audio-last-good.json";
+const POLL_INTERVAL: Duration = Duration::from_millis(250);
+
+struct Options {
+    engine: PathBuf,
+    socket: PathBuf,
+    server: String,
+    worker: Option<PathBuf>,
+    directory: Option<PathBuf>,
+    bundle: Option<PathBuf>,
+    scripts: PathBuf,
+    windows_directory: Option<PathBuf>,
+}
+
+impl Options {
+    fn from_env(socket: PathBuf) -> io::Result<Option<Self>> {
+        let Some(engine) = env::var_os(ENGINE_ENV) else {
+            return Ok(None);
+        };
+        let cwd = env::current_dir()?;
+        let path = |name| env::var_os(name).map(|value| cwd.join(value));
+        let worker = path(VST3_WORKER_ENV);
+        let directory = path(VST3_DIRECTORY_ENV);
+        let bundle = path(VST3_BUNDLE_ENV);
+        let windows_directory = path(WINDOWS_VST3_DIRECTORY_ENV);
+        if directory.is_some() && bundle.is_some() {
+            return Err(io::Error::other(
+                "Choose a VST3 directory or a single VST3 bundle",
+            ));
+        }
+        if worker.is_none()
+            && (directory.is_some() || bundle.is_some() || windows_directory.is_some())
+        {
+            return Err(io::Error::other(
+                "VST3 discovery requires KLANGKERN_VST3_WORKER",
+            ));
+        }
+        Ok(Some(Self {
+            engine: cwd.join(engine),
+            socket,
+            server: env::var(SERVER_ENV).unwrap_or_else(|_| DEFAULT_SERVER.into()),
+            worker,
+            directory,
+            bundle,
+            scripts: path(VST3_SCRIPTS_ENV).unwrap_or_else(|| cwd.join(DEFAULT_SCRIPTS)),
+            windows_directory,
+        }))
+    }
+
+    fn jack_command(&self, program: impl AsRef<OsStr>) -> Command {
+        let mut command = Command::new(program);
+        command
+            .env("JACK_DEFAULT_SERVER", &self.server)
+            .env("JACK_NO_START_SERVER", "1")
+            .kill_on_drop(true);
+        command
+    }
+}
+
+pub(crate) struct AudioSupervisor {
+    shutdown: oneshot::Sender<()>,
+    task: JoinHandle<()>,
+}
+
+impl AudioSupervisor {
+    pub(crate) async fn start(
+        settings: Arc<Settings>,
+        socket: PathBuf,
+    ) -> io::Result<Option<Self>> {
+        let Some(options) = Options::from_env(socket)? else {
+            return Ok(None);
+        };
+        let mut directories = std::fs::DirBuilder::new();
+        use std::os::unix::fs::DirBuilderExt;
+        directories
+            .recursive(true)
+            .mode(0o700)
+            .create(&settings.directory)?;
+        let lock = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(settings.directory.join(LOCK_FILE))?;
+        flock(&lock, FlockOperation::NonBlockingLockExclusive)
+            .map_err(|error| io::Error::new(io::ErrorKind::AlreadyExists, error))?;
+        if audio::jack_ready(&options).await || audio::engine_ready(&options.socket) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "The JACK server or engine socket is already in use",
+            ));
+        }
+        let (shutdown, stop) = oneshot::channel();
+        let task = tokio::spawn(async move {
+            if let Err(error) = supervise(settings, options, lock, stop).await {
+                eprintln!("Audio supervisor stopped: {error}");
+            }
+        });
+        Ok(Some(Self { shutdown, task }))
+    }
+
+    pub(crate) async fn shutdown(self) {
+        let _ = self.shutdown.send(());
+        let _ = self.task.await;
+    }
+}
+
+struct Active {
+    device: Device,
+    scan: Scan,
+    session: Session,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    device: u64,
+    inode: u64,
+    length: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+async fn stamp(path: &Path) -> Option<Stamp> {
+    let data = fs::metadata(path).await.ok()?;
+    Some(Stamp {
+        device: data.dev(),
+        inode: data.ino(),
+        length: data.len(),
+        modified: (data.mtime(), data.mtime_nsec()),
+        changed: (data.ctime(), data.ctime_nsec()),
+    })
+}
+
+async fn supervise(
+    settings: Arc<Settings>,
+    options: Options,
+    _lock: File,
+    mut stop: oneshot::Receiver<()>,
+) -> io::Result<()> {
+    let mut last_good = settings
+        .runtime()
+        .await
+        .and_then(|runtime| runtime.last_good)
+        .filter(audio::valid_device);
+    if last_good.is_none() {
+        last_good = settings
+            .read(LEGACY_LAST_GOOD_FILE)
+            .await
+            .ok()
+            .filter(audio::valid_device);
+    }
+    publish(&settings, None, last_good.clone(), None).await?;
+    let mut active: Option<Active> = None;
+    let mut attempted = None;
+    let mut current_config = None;
+    let mut observed = None;
+    let configuration_path = settings.directory.join(CONFIG_FILE);
+    let legacy_device_path = settings.directory.join(LEGACY_AUDIO_DEVICE_FILE);
+    let mut interval = tokio::time::interval(POLL_INTERVAL);
+    interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let outcome = async {
+        loop {
+            tokio::select! {
+                biased;
+                _ = &mut stop => return Ok(()),
+                _ = interval.tick() => {}
+            }
+            if active
+                .as_mut()
+                .is_some_and(|active| active.session.stopped())
+            {
+                stop_audio(&mut active).await;
+                publish(
+                    &settings,
+                    None,
+                    last_good.clone(),
+                    Some("The audio process stopped. Select a device to start it again.".into()),
+                )
+                .await?;
+            }
+            let current = tokio::join!(stamp(&configuration_path), stamp(&legacy_device_path));
+            if observed != Some(current) {
+                match settings.configuration().await {
+                    Ok(config) => {
+                        observed = Some(current);
+                        current_config = Some(config);
+                    }
+                    Err(_) => continue,
+                }
+            }
+            let Some(config) = &current_config else {
+                continue;
+            };
+            let Some(device) = config
+                .device
+                .as_ref()
+                .filter(|device| audio::valid_device(device))
+            else {
+                continue;
+            };
+            let scan = Scan::from_configuration(config, &options, &settings.directory);
+            let selection = (device.clone(), scan.clone());
+            if attempted.as_ref() == Some(&selection) {
+                continue;
+            }
+            attempted = Some(selection);
+            if active.as_ref().is_some_and(|current| {
+                current.device.same_audio(Some(device)) && current.scan == scan
+            }) {
+                publish(&settings, active.as_ref(), last_good.clone(), None).await?;
+                continue;
+            }
+            let previous = active
+                .as_ref()
+                .map(|current| (current.device.clone(), current.scan.clone()))
+                .or_else(|| last_good.clone().map(|device| (device, scan.clone())));
+            stop_audio(&mut active).await;
+            publish(&settings, None, last_good.clone(), None).await?;
+            match Session::start(&options, device, &scan, config, &settings.directory).await {
+                Ok(session) => {
+                    last_good = Some(device.clone());
+                    active = Some(Active {
+                        device: device.clone(),
+                        scan,
+                        session,
+                    });
+                    publish(&settings, active.as_ref(), last_good.clone(), None).await?;
+                }
+                Err(failure) => {
+                    eprintln!("Could not start audio: {failure}");
+                    if let Some((device_before, scan_before)) = previous {
+                        if !device_before.same_audio(Some(device)) || scan_before != scan {
+                            if let Ok(session) = Session::start(
+                                &options,
+                                &device_before,
+                                &scan_before,
+                                config,
+                                &settings.directory,
+                            )
+                            .await
+                            {
+                                active = Some(Active {
+                                    device: device_before,
+                                    scan: scan_before,
+                                    session,
+                                });
+                            }
+                        }
+                    }
+                    publish(
+                        &settings,
+                        active.as_ref(),
+                        last_good.clone(),
+                        Some(failure.to_string()),
+                    )
+                    .await?;
+                }
+            }
+        }
+    }
+    .await;
+    stop_audio(&mut active).await;
+    let cleared = publish(&settings, None, last_good, None).await;
+    outcome.and(cleared)
+}
+
+async fn stop_audio(active: &mut Option<Active>) {
+    if let Some(mut current) = active.take() {
+        current.session.stop().await;
+    }
+}
+
+async fn publish(
+    settings: &Settings,
+    current: Option<&Active>,
+    last_good: Option<Device>,
+    error: Option<String>,
+) -> io::Result<()> {
+    settings
+        .write_runtime(&Runtime {
+            active: current.map(|active| active.device.id.clone()),
+            error,
+            last_good,
+            vst3_directory: current.map(|active| active.scan.folder()),
+            vst3_revision: current.and_then(|active| active.scan.revision),
+            vst3_error: current.and_then(|active| active.session.vst3_error()),
+        })
+        .await
+}

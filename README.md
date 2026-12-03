@@ -115,7 +115,7 @@ Check that each `klangkern:out_N` is connected to its matching `system:playback_
 
 ### Choose the ALSA device in Settings
 
-For app-managed device selection, start the API as above and run `python3 scripts/audio-launcher.py --engine engine/build/klangkern` instead of launching JACK and the engine manually. Stop any existing JACK session using the same hardware before starting the launcher. The API and launcher use the same Unix socket path. If you override it, pass `--socket` and set `KLANGKERN_SOCKET` to the same value.
+For app-managed device selection on Linux, set `KLANGKERN_AUDIO_ENGINE=engine/build/klangkern` when starting the Rust API. The API supervises JACK and the engine and uses `KLANGKERN_SOCKET` for their Unix socket. Stop any existing JACK session using the same hardware first. Omit `KLANGKERN_AUDIO_ENGINE` to connect the API to an independently managed engine.
 
 Choose a sound card, sample rate, PCM bit depth and buffer size under **Settings**, then select **Save**. The Pi stores these settings and each card's hardware routes together in `~/.klangkern/audio-config.json`. The launcher applies changes by reopening JACK and the engine while the API and browser stay open. Audio is briefly interrupted, and the mixer updates over WebSocket with the actual audio format and channel counts. Default settings are 48 kHz, Auto PCM and 256 frames with three periods. Explicit 16-bit and 32-bit choices are checked against the negotiated ALSA PCM format. A failed change reports an error and attempts to return to the last working settings. A card without a saved patch starts disconnected, and all outputs start muted after a switch.
 
@@ -191,15 +191,16 @@ The command reports `DELAY_OK` on stderr for 240 and 480 samples of delay at 48 
 
 The executable has a development `--jack` mode for a private JACK server. It registers one disconnected stereo client named `klangkern_vst3` and sends a `Reply.plugin` frame followed by `Reply.ready_client`. Send a framed `Command.set_parameter` with a catalog parameter ID and a normalized value (0–1), then read `Reply.ok` or `Reply.error`. `Command.quit` or EOF ends the worker. Each scan or JACK control frame uses a four-byte unsigned big-endian size followed by up to 256 KiB of Protobuf data. The production `--stream` mode uses fixed binary audio blocks. Use an isolated JACK environment for plugin tests. The offline wrapper deliberately has no access to the live JACK server.
 
-Put operator-installed `.vst3` bundles in a dedicated directory on the Pi. Once the launcher is configured with a VST3 worker, choose the directory under **Settings → VST3** and select **Save & rescan**. The app saves the path in `audio-config.json` and reloads audio with outputs muted. Saving the same folder rescans it after you add or remove a plugin. If no folder has been saved, the launcher uses `--vst3-dir` or defaults to `~/.klangkern/vst3`.
+Put operator-installed `.vst3` bundles in a dedicated directory on the Pi. Once the API is configured with a VST3 worker, choose the directory under **Settings → VST3** and select **Save & rescan**. The app saves the path in `audio-config.json` and reloads audio with outputs muted. Saving the same folder rescans it after you add or remove a plugin. If no folder has been saved, the supervisor uses `KLANGKERN_VST3_DIRECTORY` or defaults to `~/.klangkern/vst3`.
 
 ```sh
-python3 scripts/audio-launcher.py --engine engine/build/klangkern \
-  --vst3-worker /tmp/kk-vst3-probe/klangkern-vst3-probe \
-  --vst3-dir "$HOME/.klangkern/vst3"
+KLANGKERN_AUDIO_ENGINE=engine/build/klangkern \
+KLANGKERN_VST3_WORKER=/tmp/kk-vst3-probe/klangkern-vst3-probe \
+KLANGKERN_VST3_DIRECTORY="$HOME/.klangkern/vst3" \
+  api/target/release/klangkern-api
 ```
 
-The probe uses `bwrap` from `PATH` by default. When Bubblewrap is installed outside `PATH`, set `KLANGKERN_BWRAP` to its absolute executable path in the launcher environment.
+The probe uses `bwrap` from `PATH` by default. Set `KLANGKERN_BWRAP` to its absolute executable path when installed elsewhere. The Rust supervisor decodes worker catalog messages directly. The Python test tools can generate their bindings with `-DKLANGKERN_VST3_TEST_BINDINGS=ON`.
 
 In **Effects**, select **VST3** as the effect type and choose a plugin from **Add effect**. The scanner reads class and parameter IDs, labels, defaults, steps and audio bus names inside Bubblewrap. The rack stores normalized parameter values and uses a stable class-derived ID for patch persistence. It accepts native ARM64 VST3 effects with one symmetric mono or stereo input/output bus and up to 32 editable parameters. The patchbay labels these bus jacks with the plugin's names when available. The catalog has up to eight plugin classes and two isolated instances per class. These instances share the rack's eight slots with internal effects. Incompatible plugins can be inspected in `~/.klangkern/vst3.log`.
 

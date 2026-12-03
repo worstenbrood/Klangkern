@@ -21,11 +21,7 @@ pkg_check_modules(JACK REQUIRED IMPORTED_TARGET jack)
 find_package(Protobuf 3.15 REQUIRED)
 set(WORKER_SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/../../protocol/vst3_worker.proto")
 protobuf_generate_cpp(WORKER_SOURCES WORKER_HEADERS "${WORKER_SCHEMA}")
-add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vst3_worker_pb2.py"
-    COMMAND protobuf::protoc --proto_path "${CMAKE_CURRENT_SOURCE_DIR}/../../protocol"
-        --python_out "${CMAKE_CURRENT_BINARY_DIR}" "${WORKER_SCHEMA}"
-    DEPENDS "${WORKER_SCHEMA}" protobuf::protoc VERBATIM)
-add_custom_target(vst3_worker_python DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/vst3_worker_pb2.py")
+option(KLANGKERN_VST3_TEST_BINDINGS "Generate Python bindings for the VST3 test tools" OFF)
 add_executable(klangkern-vst3-probe
     probe/main.cpp
     worker/jack_worker.cpp
@@ -33,7 +29,14 @@ add_executable(klangkern-vst3-probe
     ${WORKER_SOURCES} ${WORKER_HEADERS}
     "${KLANGKERN_VST3_SDK}/public.sdk/source/vst/hosting/module_linux.cpp"
     "${KLANGKERN_VST3_SDK}/public.sdk/source/vst/hosting/plugprovider.cpp")
-add_dependencies(klangkern-vst3-probe vst3_worker_python)
+if(KLANGKERN_VST3_TEST_BINDINGS)
+    add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vst3_worker_pb2.py"
+        COMMAND protobuf::protoc --proto_path "${CMAKE_CURRENT_SOURCE_DIR}/../../protocol"
+            --python_out "${CMAKE_CURRENT_BINARY_DIR}" "${WORKER_SCHEMA}"
+        DEPENDS "${WORKER_SCHEMA}" protobuf::protoc VERBATIM)
+    add_custom_target(vst3_worker_python DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/vst3_worker_pb2.py")
+    add_dependencies(klangkern-vst3-probe vst3_worker_python)
+endif()
 target_include_directories(klangkern-vst3-probe PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(klangkern-vst3-probe PRIVATE sdk_hosting PkgConfig::JACK protobuf::libprotobuf ${CMAKE_DL_LIBS})
 

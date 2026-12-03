@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (( $# != 4 )); then
-    printf 'Usage: %s EXTRACTED_WINE_USR PROBE_EXE MODULE STATE_DIR\n' "$0" >&2
+if (( $# < 4 )); then
+    printf 'Usage: %s EXTRACTED_WINE_USR PROBE_EXE MODULE STATE_DIR [WORKER_ARGS...]\n' "$0" >&2
     exit 2
 fi
 
@@ -10,11 +10,12 @@ runtime=$(realpath -e -- "$1")
 probe=$(realpath -e -- "$2")
 module=$(realpath -e -- "$3")
 state=$(realpath -e -- "$4")
+shift 4
 sandbox=${KLANGKERN_BWRAP:-bwrap}
 time_limit=90s
 
 if [[ ! -x $runtime/bin/wine || ! -x $runtime/bin/wineserver || ! -f $probe ||
-      ! -f $module || ! -d $state || $state == / || $state == "$HOME" ]]; then
+      ! -e $module || ! -d $state || $state == / || $state == "$HOME" ]]; then
     printf 'Expected an extracted Wine runtime, probe, plugin and dedicated state directory.\n' >&2
     exit 2
 fi
@@ -34,8 +35,26 @@ if [[ -n ${KLANGKERN_BOX64:-} ]]; then
     loader=(/box64 /wine/bin/wine)
 fi
 
+display_options=()
+display_runner=(/usr/bin/xvfb-run -a)
+deadline=(timeout --kill-after=5s "$time_limit")
+if [[ ${2:-} == --editor ]]; then
+    if [[ ! ${KLANGKERN_EDITOR_DISPLAY:-} =~ ^:([0-9]+)$ || ! -f ${XAUTHORITY:-} ]]; then
+        printf 'The Windows editor requires an isolated Xvfb display.\n' >&2
+        exit 2
+    fi
+    socket="/tmp/.X11-unix/X${BASH_REMATCH[1]}"
+    [[ -S $socket ]]
+    display_options=(--ro-bind "$socket" "$socket" --ro-bind "$XAUTHORITY" /xauthority
+        --setenv XAUTHORITY /xauthority --setenv DISPLAY "$KLANGKERN_EDITOR_DISPLAY")
+    display_runner=()
+    deadline=()
+elif [[ ${2:-} == --stream ]]; then
+    deadline=()
+fi
+
 # Give Wine its own display, prefix, and process namespace.
-exec timeout --kill-after=5s "$time_limit" "$sandbox" \
+exec "${deadline[@]}" "$sandbox" \
     --unshare-all --die-with-parent --new-session --clearenv \
     --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /bin /bin \
     --ro-bind-try /lib64 /lib64 --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
@@ -46,5 +65,5 @@ exec timeout --kill-after=5s "$time_limit" "$sandbox" \
     --setenv HOME /state --setenv WINEPREFIX /state/prefix --setenv LANG C.UTF-8 \
     --setenv PATH /wine/bin:/usr/bin:/bin --setenv WINESERVER /wine/bin/wineserver \
     --setenv WINELOADER /wine/bin/wine --setenv WINEDLLOVERRIDES 'mscoree,mshtml=' \
-    --setenv WINEDEBUG -all --chdir /state "${box_options[@]}" \
-    /usr/bin/xvfb-run -a "${loader[@]}" 'Z:\input\probe.exe' "Z:\input\\${module##*/}"
+    --setenv WINEDEBUG -all --chdir /state "${box_options[@]}" "${display_options[@]}" \
+    "${display_runner[@]}" "${loader[@]}" 'Z:\input\probe.exe' "Z:\input\\${module##*/}" "$@"

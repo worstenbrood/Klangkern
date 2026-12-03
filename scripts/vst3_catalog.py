@@ -1,4 +1,4 @@
-"""Discover operator-installed Linux VST3 bundles and provision isolated workers."""
+"""Discover operator-installed VST3 bundles and provision isolated workers."""
 
 from dataclasses import dataclass
 import hashlib
@@ -16,6 +16,7 @@ import time
 
 
 WRAPPER = Path(__file__).with_name("probe-vst3.sh")
+WINDOWS_WRAPPER = WRAPPER.parent / "experiments" / "run-windows-vst-worker.sh"
 DEFAULT_VST3_DIRECTORY = "vst3"
 MAXIMUM_PLUGINS = 8
 INSTANCES_PER_PLUGIN = 2
@@ -25,6 +26,10 @@ MAXIMUM_CATALOG_BYTES = 128 * 1024
 FRAME_HEADER = Struct(">I")
 SCAN_BUDGET_SECONDS = 12
 SCAN_TIMEOUT_SECONDS = 3
+MAXIMUM_WINDOWS_PLUGINS = 2
+WINDOWS_SCAN_BUDGET_SECONDS = 35
+WINDOWS_SCAN_TIMEOUT_SECONDS = 25
+WINDOWS_PAGE_SIZE = 4096
 CONTINUOUS_STEP = 0.001
 FIRST_HASHED_KIND = 4
 
@@ -175,29 +180,45 @@ def start_workers(scan, environment, log, sample_rate, workers):
     lines = []
     worker_lines = []
     fds = []
-    wrap = ["bash", str(WRAPPER), scan.worker]
-    deadline = time.monotonic() + SCAN_BUDGET_SECONDS
-    for index, bundle in enumerate(bundles(root, scan.bundle, deadline)):
-        remaining = deadline - time.monotonic()
-        if index >= MAXIMUM_BUNDLES or len(kinds) >= MAXIMUM_PLUGINS or remaining <= 0:
-            break
-        for class_id, kind, fields in descriptors(wrap, bundle, environment, log, min(SCAN_TIMEOUT_SECONDS, remaining), schema):
-            if len(kinds) >= MAXIMUM_PLUGINS:
+
+    def scan_group(wrap, directory, single, budget, timeout, limit, windows=False):
+        deadline = time.monotonic() + budget
+        stop_at = len(kinds) + limit
+        for index, bundle in enumerate(bundles(directory, single, deadline)):
+            remaining = deadline - time.monotonic()
+            if index >= MAXIMUM_BUNDLES or len(kinds) >= stop_at or remaining <= 0:
                 break
-            if kind in kinds:
-                continue
-            kinds.add(kind)
-            lines.append(" ".join((str(kind), *fields)))
-            for _ in range(INSTANCES_PER_PLUGIN):
-                try:
-                    worker = subprocess.Popen([*wrap, str(bundle), class_id, "--stream", str(sample_rate)],
-                                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, env=environment)
-                except OSError as error:
-                    print(f"VST3 worker skipped {bundle.name}: {error}", file=log, flush=True)
+            for class_id, kind, fields in descriptors(wrap, bundle, environment, log, min(timeout, remaining), schema):
+                if len(kinds) >= stop_at:
                     break
-                workers.append(worker)
-                pipes = (worker.stdin.fileno(), worker.stdout.fileno())
-                fds.extend(pipes)
-                worker_lines.append(" ".join((str(kind), *map(str, pipes))))
-    error = None if fds else "No compatible ARM64 VST3 plugins could be loaded. See vst3.log."
+                if kind in kinds:
+                    continue
+                kinds.add(kind)
+                if windows:
+                    fields[1] = quoted(f"{json.loads(fields[1])} (Windows)")
+                lines.append(" ".join((str(kind), *fields)))
+                for _ in range(INSTANCES_PER_PLUGIN):
+                    try:
+                        worker = subprocess.Popen([*wrap, str(bundle), class_id, "--stream", str(sample_rate)],
+                                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, env=environment)
+                    except OSError as error:
+                        print(f"VST3 worker skipped {bundle.name}: {error}", file=log, flush=True)
+                        break
+                    workers.append(worker)
+                    pipes = (worker.stdin.fileno(), worker.stdout.fileno())
+                    fds.extend(pipes)
+                    worker_lines.append(" ".join((str(kind), *map(str, pipes))))
+
+    scan_group(["bash", str(WRAPPER), scan.worker], root, scan.bundle,
+               SCAN_BUDGET_SECONDS, SCAN_TIMEOUT_SECONDS, MAXIMUM_PLUGINS)
+    if windows_folder := environment.get("KLANGKERN_WINDOWS_VST_DIRECTORY"):
+        directory = Path(windows_folder).resolve()
+        if os.sysconf("SC_PAGE_SIZE") != WINDOWS_PAGE_SIZE:
+            print("Windows VST3 scan skipped: requires a 4 KiB kernel.", file=log, flush=True)
+        elif not directory.is_dir() or directory == directory.parent:
+            print("Windows VST3 scan skipped: invalid plugin directory.", file=log, flush=True)
+        else:
+            scan_group(["bash", str(WINDOWS_WRAPPER)], directory, None, WINDOWS_SCAN_BUDGET_SECONDS,
+                       WINDOWS_SCAN_TIMEOUT_SECONDS, MAXIMUM_WINDOWS_PLUGINS, windows=True)
+    error = None if fds else "No compatible VST3 plugins could be loaded. See vst3.log."
     return fds, {"KLANGKERN_VST3_CATALOG": "\n".join(lines), "KLANGKERN_VST3_WORKERS": "\n".join(worker_lines)}, error

@@ -1,6 +1,6 @@
-mod endpoints;
 #[cfg(target_os = "linux")]
 mod editor_preview;
+mod endpoints;
 mod engine;
 mod http;
 mod settings;
@@ -47,7 +47,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Klangkern API listening on http://{}",
         listener.local_addr()?
     );
-    axum::serve(
+    #[cfg(target_os = "linux")]
+    let supervisor = settings::AudioSupervisor::start(settings.clone(), engine.0.clone()).await?;
+    let server = axum::serve(
         listener,
         router(
             App {
@@ -57,7 +59,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
             web,
         ),
-    )
-    .await?;
+    );
+    #[cfg(target_os = "linux")]
+    if let Some(supervisor) = supervisor {
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        let result = tokio::select! {
+            result = server => result,
+            result = tokio::signal::ctrl_c() => result,
+            _ = terminate.recv() => Ok(()),
+        };
+        supervisor.shutdown().await;
+        return result.map_err(Into::into);
+    }
+    server.await?;
     Ok(())
 }

@@ -54,11 +54,87 @@ Trixie container with Wine 10.0 and networking disabled. The VST3 processed
 The VST2 DLL loaded and exposed its entry point. The probe did not call the
 VST2 entry point or process VST2 audio.
 
-Rack streaming, parameter synchronization and browser editor capture are
-outside this probe. A rack experiment would first need an ARM64 runtime that
-can run the probe, then a persistent Windows worker that exchanges frames
-with the ARM64 engine using `protocol/vst3_worker.proto`. The Windows worker
-would need binary stdin and stdout, with logging on stderr. A Windows editor
-would need an HWND host visible through Wine on a private Xvfb display before
-the current browser capture can use it. Realtime timing needs measurement on
-the target Pi before any integration.
+The standalone probe only checks the module and one audio block. The isolated
+rack test below covers persistent streaming and preview input. Realtime
+timing and normal rack discovery remain to be tested before deployment.
+
+## Physical Pi test with 4 KiB pages
+
+The same Pi 5 booted from a separate USB stick with Raspberry Pi's
+`kernel8.img` (`6.18.65-v8+`). The test verified `getconf PAGESIZE` returned
+4096. The HiFiBerry DAC8x/ADC8x was visible to ALSA. JACK opened eight capture
+and eight playback ports at 48 kHz, with 1024 frames per period and three
+periods. No JACK patch connections were made.
+
+Hangover 11.16 still exited with `c000001d` for both a minimal Windows x64
+console program and the VST3 probe. Box64 `v0.4.5-1` with portable x86-64 Wine
+11.16 WoW64 passed both probe modes with JACK running. 3 Band EQ processed
+128 stereo frames at 48 kHz and returned `0.25` and `-0.25` as its first
+outputs. The VST2 DLL loaded and exposed `VSTPluginMain`. The JACK log contained
+no XRUNs during this smoke test. This measured coexistence with JACK while
+processing a synthetic block outside the rack.
+
+## Windows editor and isolated rack
+
+The MinGW build in `engine/vst3/windows` reuses the Linux worker's scan
+and streaming code. A Win32 window hosts the editor through Wine on a
+private Xvfb display. A blocking reader wakes the editor when rack parameter
+updates arrive, and VST controller calls stay on the Win32 UI thread. The
+reader posts a window message so the UI can stay blocked in `GetMessageW`
+between events. On the Pi, a six-second idle MVerb preview used about 106%
+of one CPU core in the editor and wineserver with the previous wait loop.
+The message loop reduced the same measurement to about 0.8%. XDamage sent
+no patches during either idle sample.
+The test drives the normal Rust preview WebSocket,
+applies its parameter event through the rack REST endpoint and measures
+the native Klangkern engine output on a separate dummy JACK server.
+
+On the Pi's 4 KiB kernel, the Windows 3 Band EQ returned a 392 × 372 preview
+frame. Dragging Master produced VST parameter 6 with normalized value
+`0.5789473653`, from a default of `0.5`. The rack API stored that value
+and the 750 Hz test signal at the JACK sink changed RMS from `0.14142135`
+to `0.21909840`. This was a functional test on a dummy device. It did not
+change the live HiFiBerry routing or qualify realtime performance.
+
+Build the Windows target with MinGW, the pinned VST3 SDK, static MinGW
+Protobuf 3.21.12, and C++ bindings generated from
+`protocol/vst3_worker.proto` using Protobuf 3.21.12. Set
+`KLANGKERN_VST3_SDK`, `KLANGKERN_WINDOWS_PROTOBUF` and
+`KLANGKERN_GENERATED_PROTOBUF` at CMake configure time.
+On the Pi, configure Box64 and Wine as above, and set
+`KLANGKERN_WINDOWS_VST_WINE` and `KLANGKERN_WINDOWS_VST_WORKER`.
+With the generated Python bindings and the repo's `scripts` directory on
+`PYTHONPATH`, run the experiment with separate Wine state directories for the
+editor and audio worker:
+
+```sh
+python3 scripts/experiments/test-windows-vst-preview.py \
+  "$RUST_API" /path/to/3BandEQ.vst3 "$STREAM_STATE" "$EDITOR_STATE" results \
+  --engine "$NATIVE_ENGINE" --drag 312 138 312 80
+```
+
+## Enable the experimental rack integration
+
+The Windows audio and editor workers are C++ executables running in separate
+Wine processes. The Rust API handles the editor WebSocket, reads the worker's
+Protobuf catalog and opens the stream pipes for the realtime C++ engine.
+Python is used by the experimental test tools.
+
+On the Pi's 4 KiB kernel, set these variables in the audio and preview
+API supervisor and preview launcher's environment:
+
+| Variable | Value |
+|---|---|
+| `KLANGKERN_WINDOWS_VST_DIRECTORY` | Dedicated operator-installed Windows x64 VST3 bundle directory |
+| `KLANGKERN_WINDOWS_VST_WORKER` | Path to the built Windows worker executable |
+| `KLANGKERN_WINDOWS_VST_WINE` | Extracted x86-64 Wine directory containing `bin/wine` |
+| `KLANGKERN_WINDOWS_VST_STATE_ROOT` | Private directory with prepared Wine states under `scan/*`, `stream/*`, and `editor/*` |
+| `KLANGKERN_BOX64`, `KLANGKERN_BOX64_LIBS` | ARM64 Box64 executable and guest library directory |
+
+Each state directory contains its own initialized `prefix`. Prepare one scan
+state, two stream states per plugin that will be loaded, and one editor state
+per editor entry. Each state is locked while in use. Windows bundles use a
+separate scan budget, leaving the native Linux catalog and its worker limits
+in place. Windows entries appear as `(Windows)` in the VST3 picker. Pass their
+bundle and the Windows class ID from the catalog to the existing editor
+launcher on separate Xvfb displays.

@@ -6,7 +6,12 @@
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include "public.sdk/source/vst/hosting/plugprovider.h"
 #include "public.sdk/source/vst/utility/stringconvert.h"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
 #include "../worker/jack_worker.hpp"
+#endif
 #include "../worker/stream_worker.hpp"
 #include "../worker/parameter_layout.hpp"
 #include "../protocol/worker_protocol.hpp"
@@ -16,6 +21,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -165,6 +171,10 @@ void verify_delay(IComponent& component, IEditController& controller, const std:
 
 int main(int argc, char** argv)
 {
+#ifdef _WIN32
+    if (_setmode(_fileno(stdin), _O_BINARY) < 0 || _setmode(_fileno(stdout), _O_BINARY) < 0)
+        return 1;
+#endif
     if (argc < 3 || argc > 5) {
         std::cerr << "Usage: klangkern-vst3-probe BUNDLE --scan | BUNDLE CLASS [--verify-delay PARAMETER|--jack|--stream RATE|--editor]\n";
         return 2;
@@ -174,7 +184,7 @@ int main(int argc, char** argv)
         const bool streaming = mode == "--stream";
         const bool editor = mode == "--editor";
 #ifndef KLANGKERN_VST3_EDITOR
-        require(!editor, "The probe was built without X11 editor support");
+        require(!editor, "The probe was built without editor support");
 #endif
         const bool verify = mode == "--verify-delay";
         const bool scanning = std::string(argv[2]) == "--scan" && argc == 3;
@@ -215,8 +225,13 @@ int main(int argc, char** argv)
                 if (verify)
                     verify_delay(*component, *controller, argv[4]);
                 write_catalog(info, *component, *controller);
-                if (mode == "--jack")
+                if (mode == "--jack") {
+#ifdef _WIN32
+                    throw std::runtime_error("The Windows worker uses the stream protocol");
+#else
                     return run_vst3_jack(*component, *controller);
+#endif
+                }
                 if (!scanning) return 0;
             } catch (const std::exception& error) {
                 if (!scanning) throw;

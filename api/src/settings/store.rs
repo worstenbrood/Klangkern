@@ -51,7 +51,7 @@ impl Settings {
             "presets": self.presets_version.load(Ordering::Relaxed), "runtime": runtime})
     }
 
-    async fn read<T: DeserializeOwned>(&self, name: &str) -> io::Result<T> {
+    pub(super) async fn read<T: DeserializeOwned>(&self, name: &str) -> io::Result<T> {
         Ok(serde_json::from_slice(
             &fs::read(self.directory.join(name)).await?,
         )?)
@@ -112,7 +112,15 @@ impl Settings {
     }
 
     pub(super) async fn write_configuration(&self, config: &Configuration) -> io::Result<()> {
-        let bytes = serde_json::to_vec(config)?;
+        self.write_json(CONFIG_FILE, config).await
+    }
+
+    pub(super) async fn write_runtime(&self, runtime: &Runtime) -> io::Result<()> {
+        self.write_json(super::RUNTIME_FILE, runtime).await
+    }
+
+    async fn write_json(&self, name: &str, data: &impl serde::Serialize) -> io::Result<()> {
+        let bytes = serde_json::to_vec(data)?;
         fs::create_dir_all(&self.directory).await?;
         let temp = self.directory.join(format!(
             "{CONFIG_TEMP_PREFIX}.{}.{CONFIG_TEMP_EXTENSION}",
@@ -127,7 +135,7 @@ impl Settings {
             file.write_all(&bytes).await?;
             file.flush().await?;
             drop(file);
-            fs::rename(&temp, self.directory.join(CONFIG_FILE)).await
+            fs::rename(&temp, self.directory.join(name)).await
         }
         .await;
         if result.is_err() {

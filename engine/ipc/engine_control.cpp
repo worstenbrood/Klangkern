@@ -91,6 +91,7 @@ wire::Reply Engine::update_rack(const wire::Rack& message)
         }
     if (!begin_patch_fade(fading)) return control_result(wire::ERROR_MUTE_PENDING);
     rack = next;
+    update_worker_assignments();
     const unsigned version = rack_exchange.publish(rack);
     for (unsigned output = 0; output < channel_count; ++output)
         if (PatchFade<channel_count>::includes(changed, output)) topology_versions[output].store(version);

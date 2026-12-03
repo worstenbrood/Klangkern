@@ -1,6 +1,10 @@
 use super::Update;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use std::{error::Error, thread, time::Duration};
+use std::{
+    error::Error,
+    thread,
+    time::{Duration, Instant},
+};
 use tokio::sync::mpsc::Sender;
 use x11rb::{
     connection::Connection,
@@ -10,7 +14,7 @@ use x11rb::{
         xfixes::ConnectionExt as _,
         xproto::{
             ChangeWindowAttributesAux, ConnectionExt as _, EventMask, GetGeometryReply,
-            ImageFormat, ImageOrder, Rectangle,
+            ImageFormat, ImageOrder, MapState, Rectangle,
         },
     },
     rust_connection::RustConnection,
@@ -20,6 +24,8 @@ const MAX_WIDTH: u16 = 1920;
 const MAX_HEIGHT: u16 = 1200;
 const MAX_RECTS: usize = 16;
 const RGBA: usize = 4;
+const MAP_TIMEOUT: Duration = Duration::from_secs(2);
+const MAP_POLL: Duration = Duration::from_millis(10);
 const DISCONNECT_CHECK: Timespec = Timespec {
     tv_sec: 0,
     tv_nsec: 250_000_000,
@@ -53,7 +59,20 @@ pub(super) fn run(
     {
         return Err("Preview requires little-endian 24-bit Xvfb with 32-bit pixels".into());
     }
-    let attrs = connection.get_window_attributes(window)?.reply()?;
+    let deadline = Instant::now() + MAP_TIMEOUT;
+    let attrs = loop {
+        let attrs = connection.get_window_attributes(window)?.reply()?;
+        if attrs.map_state == MapState::VIEWABLE {
+            break attrs;
+        }
+        if !active() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err("The editor window stayed hidden".into());
+        }
+        thread::sleep(MAP_POLL);
+    };
     if !screen
         .allowed_depths
         .iter()

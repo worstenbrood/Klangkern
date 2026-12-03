@@ -1,4 +1,4 @@
-use super::{Options, process};
+use super::{Options, deferred_vst3::DeferredWorker, process};
 use crate::{
     engine::limits::MAX_EFFECT_PARAMETERS,
     settings::{Configuration, DEFAULT_VST3_DIRECTORY},
@@ -16,7 +16,7 @@ use std::{
 use tokio::{
     fs,
     io::AsyncReadExt as _,
-    process::{Child, Command},
+    process::Command,
     time::{Instant, timeout},
 };
 use uuid::Uuid;
@@ -26,16 +26,16 @@ mod wire {
     include!(concat!(env!("OUT_DIR"), "/klangkern.vst3worker.rs"));
 }
 
-const NATIVE_LIMIT: usize = 8;
-const WINDOWS_LIMIT: usize = 2;
+const PLUGINS_PER_PLATFORM: u32 = 8;
 const INSTANCES: usize = 2;
 const BUNDLE_LIMIT: usize = 32;
 const CATALOG_LIMIT: usize = 128 * 1024;
-const NATIVE_SCAN_BUDGET: Duration = Duration::from_secs(12);
+pub(super) const NATIVE_SCAN_BUDGET: Duration = Duration::from_secs(12);
 const NATIVE_SCAN_TIMEOUT: Duration = Duration::from_secs(3);
-const WINDOWS_SCAN_BUDGET: Duration = Duration::from_secs(35);
 const WINDOWS_SCAN_TIMEOUT: Duration = Duration::from_secs(25);
-const WINDOWS_PAGE_SIZE: usize = 4096;
+pub(super) const WINDOWS_SCAN_BUDGET: Duration =
+    WINDOWS_SCAN_TIMEOUT.saturating_mul(PLUGINS_PER_PLATFORM);
+pub(super) const WINDOWS_PAGE_SIZE: usize = 4096;
 const FIRST_HASHED_KIND: u32 = 4;
 const CONTINUOUS_STEP: f64 = 0.001;
 const MAX_LABEL_LENGTH: usize = 128;
@@ -100,7 +100,7 @@ fn valid_directory(path: &Path) -> bool {
 
 #[derive(Default)]
 pub(super) struct Workers {
-    processes: Vec<Child>,
+    deferred: Vec<DeferredWorker>,
     kinds: HashSet<u32>,
     catalog: String,
     pipes: String,
@@ -115,15 +115,10 @@ impl Workers {
             .env("KLANGKERN_VST3_CATALOG", &self.catalog)
             .env("KLANGKERN_VST3_WORKERS", &self.pipes);
         let fds: Vec<_> = self
-            .processes
+            .deferred
             .iter()
-            .filter_map(|worker| {
-                Some([
-                    worker.stdin.as_ref()?.as_raw_fd(),
-                    worker.stdout.as_ref()?.as_raw_fd(),
-                ])
-            })
-            .flatten()
+            .filter_map(|worker| worker.engine_pipes.as_ref())
+            .flat_map(|pipes| pipes.iter().map(AsRawFd::as_raw_fd))
             .collect();
         // The parent holds these pipes through spawn. Only the engine child clears CLOEXEC.
         unsafe {
@@ -140,19 +135,16 @@ impl Workers {
     }
 
     pub fn close_pipes(&mut self) {
-        for worker in &mut self.processes {
-            worker.stdin.take();
-            worker.stdout.take();
+        for worker in &mut self.deferred {
+            worker.engine_pipes.take();
         }
     }
 
     pub async fn stop(&mut self) {
         self.close_pipes();
-        let mut children = tokio::task::JoinSet::new();
-        for mut worker in self.processes.drain(..) {
-            children.spawn(async move { process::stop(&mut worker).await });
+        for worker in self.deferred.drain(..) {
+            let _ = worker.task.await;
         }
-        children.join_all().await;
     }
 
     pub async fn start(scan: &Scan, options: &Options, directory: &Path, rate: u32) -> Self {
@@ -164,8 +156,8 @@ impl Workers {
         let log = directory.join(LOG_NAME);
         let native_spec = Group {
             script: options.scripts.join(NATIVE_WRAPPER),
-            executable: Some(native),
-            limit: NATIVE_LIMIT,
+            executable: Some(native.clone()),
+            limit: PLUGINS_PER_PLATFORM as usize,
             budget: NATIVE_SCAN_BUDGET,
             command_timeout: NATIVE_SCAN_TIMEOUT,
         };
@@ -177,7 +169,7 @@ impl Workers {
                 let windows_spec = Group {
                     script: options.scripts.join(WINDOWS_WRAPPER),
                     executable: None,
-                    limit: WINDOWS_LIMIT,
+                    limit: PLUGINS_PER_PLATFORM as usize,
                     budget: WINDOWS_SCAN_BUDGET,
                     command_timeout: WINDOWS_SCAN_TIMEOUT,
                 };
@@ -188,7 +180,7 @@ impl Workers {
                 eprintln!("Windows VST3 scan skipped: requires a 4 KiB kernel.");
             }
         }
-        if workers.processes.is_empty() {
+        if workers.deferred.is_empty() {
             workers.error =
                 Some("No compatible VST3 plugins could be loaded. See vst3.log.".into());
         }
@@ -197,7 +189,7 @@ impl Workers {
 
     async fn scan_group(
         &mut self,
-        group: Group<'_>,
+        group: Group,
         source: &Path,
         single: bool,
         log: &Path,
@@ -241,26 +233,30 @@ impl Workers {
                 self.catalog.push_str(&entry);
                 self.catalog.push('\n');
                 for _ in 0..INSTANCES {
-                    let process = process::log(log).and_then(|stderr| {
-                        group
-                            .command(&bundle)
+                    let group = group.clone();
+                    let bundle = bundle.clone();
+                    let id = id.clone();
+                    let log = log.to_owned();
+                    match DeferredWorker::new(move || {
+                        let mut command = group.command(&bundle);
+                        command
                             .args([&id, "--stream", &rate.to_string()])
                             .stdin(Stdio::piped())
                             .stdout(Stdio::piped())
-                            .stderr(stderr)
-                            .spawn()
-                    });
-                    match process {
+                            .stderr(process::log(&log)?);
+                        Ok(command)
+                    }) {
                         Ok(worker) => {
-                            let input = worker.stdin.as_ref().expect("piped stdin").as_raw_fd();
-                            let output = worker.stdout.as_ref().expect("piped stdout").as_raw_fd();
-                            self.pipes.push_str(&format!("{kind} {input} {output}\n"));
-                            self.processes.push(worker);
+                            let [input, output] =
+                                worker.engine_pipes.as_ref().expect("new worker pipes");
+                            self.pipes.push_str(&format!(
+                                "{kind} {} {}\n",
+                                input.as_raw_fd(),
+                                output.as_raw_fd()
+                            ));
+                            self.deferred.push(worker);
                         }
-                        Err(error) => {
-                            eprintln!("VST3 worker skipped {}: {error}", bundle.display());
-                            break;
-                        }
+                        Err(error) => eprintln!("VST3 transport skipped: {error}"),
                     }
                 }
             }
@@ -268,19 +264,20 @@ impl Workers {
     }
 }
 
-struct Group<'a> {
+#[derive(Clone)]
+struct Group {
     script: PathBuf,
-    executable: Option<&'a Path>,
+    executable: Option<PathBuf>,
     limit: usize,
     budget: Duration,
     command_timeout: Duration,
 }
 
-impl Group<'_> {
+impl Group {
     fn command(&self, bundle: &Path) -> Command {
         let mut command = Command::new("bash");
         command.arg(&self.script);
-        if let Some(executable) = self.executable {
+        if let Some(executable) = &self.executable {
             command.arg(executable);
         }
         command.arg(bundle).kill_on_drop(true);
@@ -331,7 +328,7 @@ fn is_bundle(path: &Path) -> bool {
 }
 
 async fn scan_bundle(
-    group: &Group<'_>,
+    group: &Group,
     path: &Path,
     log: &Path,
     duration: Duration,
@@ -459,4 +456,67 @@ fn catalog_entry(plugin: &wire::Plugin, windows: bool) -> Option<(String, u32, S
         ]);
     }
     Some((id, kind, fields.join(" ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn windows_catalog_has_eight_classes_and_two_workers_each() {
+        let directory = std::env::temp_dir().join(format!("klangkern-scan-{}", Uuid::new_v4()));
+        fs::create_dir(&directory).await.unwrap();
+        let script = directory.join("worker.sh");
+        fs::write(
+            &script,
+            "if [[ $2 == --scan ]]; then exec cat \"$1/reply\"; fi\nexec cat >/dev/null\n",
+        )
+        .await
+        .unwrap();
+        for index in 1..=9 {
+            let bundle = directory.join(format!("{index}.vst3"));
+            fs::create_dir(&bundle).await.unwrap();
+            let bus = wire::Bus {
+                name: "Stereo".into(),
+                channels: 2,
+            };
+            let reply = wire::Reply {
+                payload: Some(wire::reply::Payload::Plugin(wire::Plugin {
+                    class_id: format!("{index:032X}"),
+                    name: format!("Effect {index}"),
+                    inputs: vec![bus.clone()],
+                    outputs: vec![bus],
+                    parameters: vec![],
+                })),
+            }
+            .encode_to_vec();
+            let mut frame = (reply.len() as u32).to_be_bytes().to_vec();
+            frame.extend(reply);
+            fs::write(bundle.join("reply"), frame).await.unwrap();
+        }
+        let mut workers = Workers::default();
+        workers
+            .scan_group(
+                Group {
+                    script,
+                    executable: None,
+                    limit: PLUGINS_PER_PLATFORM as usize,
+                    budget: WINDOWS_SCAN_BUDGET,
+                    command_timeout: WINDOWS_SCAN_TIMEOUT,
+                },
+                &directory,
+                false,
+                &directory.join("scan.log"),
+                48_000,
+            )
+            .await;
+        let result = (
+            workers.kinds.len(),
+            workers.deferred.len(),
+            workers.catalog.matches("(Windows)").count(),
+        );
+        workers.stop().await;
+        fs::remove_dir_all(directory).await.unwrap();
+        assert_eq!(result, (8, 16, 8));
+    }
 }

@@ -42,6 +42,7 @@ private:
     const char* save_hardware_port(jack_client_t* client, bool capture, unsigned channel, const std::string& target);
 
     bool assign_workers(effect_rack::Rack& next, const effect_rack::Rack& current, bool require_ready) noexcept;
+    void update_worker_assignments() noexcept;
     bool output_is_settled_muted(unsigned channel);
     bool begin_patch_fade(unsigned outputs);
     bool uses_input(unsigned output, unsigned input);

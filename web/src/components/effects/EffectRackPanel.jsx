@@ -17,6 +17,7 @@ const toWet = mix => (mix + 1) / 2;
 const fromWet = wet => wet * 2 - 1;
 const editorIcon = 'M3 5h18v14H3zM3 9h18';
 const parametersIcon = 'M5 4v16m7-16v16m7-16v16M3 9h4m3 6h4m3-8h4';
+const isWindowsEffect = plugin => plugin?.format === 'vst3' && plugin.name.endsWith(' (Windows)');
 
 export const EffectRackPanel = React.memo(function EffectRackPanel({
   rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType,
@@ -59,6 +60,18 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
     const available = vst3AvailableKinds.filter(value => value === kind).length;
     const used = populated.filter(({ slot, index }) => slot.kind === kind && !vst3UnavailableSlots.includes(index + 1)).length;
     return available > used;
+  }
+
+  function toggleNativeView(index, slot, plugin, native) {
+    setNativeViews(previous => {
+      const next = { ...previous, [index]: native ? undefined : slot.kind };
+      if (!native && isWindowsEffect(plugin)) {
+        for (const other of populated) {
+          if (other.index !== index && isWindowsEffect(other.plugin)) delete next[other.index];
+        }
+      }
+      return next;
+    });
   }
 
   function remove(index) {
@@ -128,8 +141,10 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
                   {phase === 'connected' && editor?.status === 'ready'
                     ? <RackEditorCanvas editor={editor} send={send} settings={vstView}
                       values={plugin.parameters.map((parameter, i) => [Number(parameter.id), slot.parameters[i]])} />
-                    : <p role="status">{phase === 'connecting' || editor?.status === 'loading'
-                      ? 'Opening native preview…' : 'Native preview unavailable for this instance.'}</p>}
+                    : <p role="status">{editor?.status === 'starting'
+                      ? 'Starting Windows editor. This can take a moment…'
+                      : phase === 'connecting' || editor?.status === 'loading'
+                        ? 'Opening native preview…' : 'Native preview unavailable for this instance.'}</p>}
                 </div>
               ) : <div className="rack-parameters">
                 {plugin?.parameters.map((parameter, parameterIndex) => (
@@ -146,7 +161,7 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
               {vst3 && <RackIconButton className="mixer-button rack-icon rack-editor-toggle"
                 label={`${native ? 'Show parameters for' : 'Show native editor for'} ${plugin.name} ${index + 1}`}
                 path={native ? parametersIcon : editorIcon} aria-pressed={native}
-                onClick={() => setNativeViews(previous => ({ ...previous, [index]: native ? undefined : slot.kind }))} />}
+                onClick={() => toggleNativeView(index, slot, plugin, native)} />}
               {slot.wet != null && <PluginParameter accessibleLabel={`Dry/Wet effect ${index + 1}`}
                 parameter={dryWet} value={fromWet(slot.wet)} disabled={busy}
                 update={mix => setSlot(index, { ...slot, wet: toWet(mix) })} />}

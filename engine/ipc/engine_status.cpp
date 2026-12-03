@@ -132,7 +132,8 @@ wire::Reply Engine::status_reply(jack_client_t* client)
     for (unsigned i = 0; i < effect_rack::count; ++i) {
         const auto& effect = rack.slots[i];
         if (internal_plugins::is_external(effect.kind) &&
-            (!effect.worker || !vst_workers[effect.worker - 1].bridge->available()))
+            (!effect.worker || !vst_workers[effect.worker - 1].bridge->available()
+                || vst_workers[effect.worker - 1].bridge->processing_failed()))
             status.add_vst3_unavailable_slots(i + 1);
     }
     return reply;

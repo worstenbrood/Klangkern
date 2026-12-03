@@ -61,11 +61,24 @@ void RackBridge::run()
     using Clock = std::chrono::steady_clock;
     std::uint32_t handshake{};
     if (!transfer(from_worker, &handshake, sizeof(handshake), false, Clock::now() + startup_timeout)
-        || handshake != ready)
+        || (handshake != ready && handshake != deferred_ready))
         return;
+    const bool deferred = handshake == deferred_ready;
+    bool assigned_to_rack = false;
     online.store(true, std::memory_order_release);
     AudioBlock discarded;
     while (running.load()) {
+        if (deferred) {
+            const bool wanted = assigned.load(std::memory_order_relaxed);
+            if (wanted != assigned_to_rack) {
+                Request control{};
+                control.frames = wanted ? activate_worker : deactivate_worker;
+                if (!transfer(to_worker, &control, sizeof(control), true, Clock::now() + block_timeout))
+                    break;
+                assigned_to_rack = wanted;
+                failed.store(false, std::memory_order_relaxed);
+            }
+        }
         const auto* input = requests.readable();
         if (!input) {
             pollfd worker{from_worker, POLLIN, 0};
@@ -80,8 +93,20 @@ void RackBridge::run()
         const auto deadline = Clock::now() + block_timeout;
         if (!transfer(to_worker, &request, sizeof(request), true, deadline)
             || !transfer(to_worker, const_cast<float*>(input->samples.data()), bytes, true, deadline)
-            || !transfer(to_worker, const_cast<float*>(input->right_samples.data()), bytes, true, deadline)
-            || !transfer(from_worker, destination->samples.data(), bytes, false, deadline)
+            || !transfer(to_worker, const_cast<float*>(input->right_samples.data()), bytes, true, deadline))
+            break;
+        if (deferred) {
+            std::uint32_t result{};
+            if (!transfer(from_worker, &result, sizeof(result), false, deadline)
+                || (result != pending_block && result != processed_block && result != failed_block))
+                break;
+            failed.store(result == failed_block, std::memory_order_relaxed);
+            if (result != processed_block) {
+                requests.release();
+                continue;
+            }
+        }
+        if (!transfer(from_worker, destination->samples.data(), bytes, false, deadline)
             || !transfer(from_worker, destination->right_samples.data(), bytes, false, deadline))
             break;
         destination->sequence = input->sequence;

@@ -16,7 +16,9 @@ script_dir=$(dirname "$(realpath -e -- "$0")")
 module_directory="$bundle/Contents/x86_64-win"
 shopt -s nullglob
 modules=("$module_directory/"*.vst3)
-if [[ $bundle != *.vst3 || ${#modules[@]} != 1 || ! -f ${modules[0]} ||
+if [[ $1 == --editor-host && $# == 1 ]]; then
+    [[ -d $bundle && $bundle != / && $bundle == "$(realpath -e -- "${KLANGKERN_WINDOWS_VST_DIRECTORY:?Missing Windows plug-in directory}")" ]]
+elif [[ $bundle != *.vst3 || ${#modules[@]} != 1 || ! -f ${modules[0]} ||
       $(realpath -e -- "${modules[0]}") != "${modules[0]}" ]] ||
     ! LC_ALL=C file -b -- "${modules[0]}" | grep -Eq '^PE32\+ .*\(DLL\), x86-64'; then
     printf 'Expected one Windows x64 VST3 module in the bundle.\n' >&2
@@ -26,7 +28,7 @@ if [[ $1 == --scan && $# == 1 ]]; then
     role=scan
 elif [[ $# == 3 && $1 =~ ^[0-9A-Fa-f]{32}$ && $2 == --stream && $3 =~ ^[0-9]+$ ]]; then
     role=stream
-elif [[ $# == 2 && $1 =~ ^[0-9A-Fa-f]{32}$ && $2 == --editor ]]; then
+elif [[ $# == 2 && $1 =~ ^[0-9A-Fa-f]{32}$ && $2 == --editor ]] || [[ $1 == --editor-host && $# == 1 ]]; then
     role=editor
 else
     printf 'Invalid Windows VST3 worker mode.\n' >&2
@@ -45,7 +47,8 @@ for slot in "$pool/$role/"*; do
     [[ -d $slot/prefix && ! -L $slot ]] || continue
     exec {lock}>"$slot/.worker.lock"
     if flock -n "$lock"; then
-        "${runner[@]}" "$slot" "$@" <&0 &
+        # The wrapper owns the reservation. Wine subprocesses must not retain it.
+        "${runner[@]}" "$slot" "$@" <&0 {lock}>&- &
         child=$!
         trap 'kill -TERM "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; exit 143' TERM INT
         wait "$child"

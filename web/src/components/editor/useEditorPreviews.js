@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyEditorPatch, editorWebSocketProtocol, effectEditorSocketPath } from './editorPreviewProtocol.js';
 
 const disconnected = { phase: 'connecting', editors: [] };
+const reconnectDelays = [300, 900, 2000, 4000];
 
 export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) {
   const [state, setState] = useState(disconnected);
@@ -18,53 +19,71 @@ export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) 
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    const editors = new Map();
-    const publish = phase => setState({ phase, editors: [...editors.values()] });
+    let attempts = 0;
+    let retry;
     const url = new URL(effectEditorSocketPath, window.location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('fps', frameRate);
-    const socket = new WebSocket(url, editorWebSocketProtocol);
-    connection.current = socket;
-    subscribed.current = new Set();
-    socket.binaryType = 'arraybuffer';
+    const connect = () => {
+      const editors = new Map();
+      const publish = phase => setState({ phase, editors: [...editors.values()] });
+      const socket = new WebSocket(url, editorWebSocketProtocol);
+      connection.current = socket;
+      subscribed.current = new Set();
+      socket.binaryType = 'arraybuffer';
 
-    socket.onmessage = event => {
-      if (!active) return;
-      if (typeof event.data === 'string') {
-        let message;
-        try { message = JSON.parse(event.data); }
-        catch { socket.close(); return; }
-        if (Array.isArray(message.editors)) {
-          for (const { id, title, classId } of message.editors) {
-            const canvas = document.createElement('canvas');
-            const context = canvas.getContext('2d', { alpha: false });
-            if (!context) { socket.close(); return; }
-            canvas.setAttribute('aria-label', title);
-            editors.set(id, { id, classId, canvas, context, status: 'loading', parameterValues: new Map() });
+      socket.onmessage = event => {
+        if (!active) return;
+        if (typeof event.data === 'string') {
+          let message;
+          try { message = JSON.parse(event.data); }
+          catch { socket.close(); return; }
+          if (Array.isArray(message.editors)) {
+            for (const { id, title, classId } of message.editors) {
+              const canvas = document.createElement('canvas');
+              const context = canvas.getContext('2d', { alpha: false });
+              if (!context) { socket.close(); return; }
+              canvas.setAttribute('aria-label', title);
+              editors.set(id, { id, classId, canvas, context, status: 'loading', parameterValues: new Map() });
+            }
+            publish('connected');
+          } else if (editors.has(message.starting)) {
+            editors.get(message.starting).status = 'starting';
+            publish('connected');
+          } else if (editors.has(message.closed)) {
+            editors.get(message.closed).status = 'closed';
+            publish('connected');
+          } else if (editors.has(message.editor) && Number.isInteger(message.parameter)
+            && Number.isFinite(message.value) && message.value >= 0 && message.value <= 1) {
+            editors.get(message.editor).parameterValues.set(message.parameter, Math.fround(message.value));
+            parameterHandler.current(message.editor, String(message.parameter), message.value);
           }
-          publish('connected');
-        } else if (editors.has(message.closed)) {
-          editors.get(message.closed).status = 'closed';
-          publish('connected');
-        } else if (editors.has(message.editor) && Number.isInteger(message.parameter)
-          && Number.isFinite(message.value) && message.value >= 0 && message.value <= 1) {
-          editors.get(message.editor).parameterValues.set(message.parameter, Math.fround(message.value));
-          parameterHandler.current(message.editor, String(message.parameter), message.value);
+          return;
         }
-        return;
-      }
-      const editor = applyEditorPatch(editors, event.data);
-      if (!editor) { socket.close(); return; }
-      if (editor.status === 'loading') {
-        editor.status = 'ready';
-        publish('connected');
-      }
+        const editor = applyEditorPatch(editors, event.data);
+        if (!editor) { socket.close(); return; }
+        attempts = 0;
+        if (editor.status === 'loading' || editor.status === 'starting') {
+          editor.status = 'ready';
+          publish('connected');
+        }
+      };
+      socket.onclose = () => {
+        if (!active) return;
+        if (attempts === reconnectDelays.length) {
+          publish('failed');
+          return;
+        }
+        setState(disconnected);
+        retry = setTimeout(connect, reconnectDelays[attempts++]);
+      };
     };
-    socket.onclose = () => { if (active) publish('failed'); };
+    connect();
     return () => {
       active = false;
+      clearTimeout(retry);
+      connection.current?.close();
       connection.current = null;
-      socket.close();
       setState(disconnected);
     };
   }, [enabled, frameRate]);
@@ -78,10 +97,18 @@ export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) 
     for (const id of subscribed.current) {
       if (!active.has(id)) send(id, { type: 'subscribe', active: false });
     }
+    let loadingChanged = false;
     for (const id of active) {
-      if (!subscribed.current.has(id)) send(id, { type: 'subscribe', active: true });
+      if (!subscribed.current.has(id)) {
+        const editor = state.editors.find(candidate => candidate.id === id);
+        loadingChanged ||= editor.status !== 'loading';
+        editor.status = 'loading';
+        editor.parameterValues.clear();
+        send(id, { type: 'subscribe', active: true });
+      }
     }
     subscribed.current = active;
+    if (loadingChanged) setState({ ...state });
   }, [enabled, openEditors, send, state]);
 
   return { ...state, send };

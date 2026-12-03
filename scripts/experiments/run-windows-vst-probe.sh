@@ -38,7 +38,13 @@ fi
 display_options=()
 display_runner=(/usr/bin/xvfb-run -a)
 deadline=(timeout --kill-after=5s "$time_limit")
-if [[ ${2:-} == --editor ]]; then
+module_options=(--ro-bind "$module" "/input/${module##*/}")
+worker_args=("Z:\input\\${module##*/}" "$@")
+if [[ ${1:-} == --editor-host ]]; then
+    module_options=(--ro-bind "$module" /plugins)
+    worker_args=("$@")
+fi
+if [[ ${2:-} == --editor || ${1:-} == --editor-host ]]; then
     if [[ ! ${KLANGKERN_EDITOR_DISPLAY:-} =~ ^:([0-9]+)$ || ! -f ${XAUTHORITY:-} ]]; then
         printf 'The Windows editor requires an isolated Xvfb display.\n' >&2
         exit 2
@@ -61,9 +67,9 @@ exec "${deadline[@]}" "$sandbox" \
     --ro-bind-try /etc/fonts /etc/fonts --ro-bind-try /etc/alternatives /etc/alternatives \
     --proc /proc --dev /dev --tmpfs /tmp \
     --ro-bind "$runtime" /wine --ro-bind "$probe" /input/probe.exe \
-    --ro-bind "$module" "/input/${module##*/}" --bind "$state" /state \
+    "${module_options[@]}" --bind "$state" /state \
     --setenv HOME /state --setenv WINEPREFIX /state/prefix --setenv LANG C.UTF-8 \
     --setenv PATH /wine/bin:/usr/bin:/bin --setenv WINESERVER /wine/bin/wineserver \
     --setenv WINELOADER /wine/bin/wine --setenv WINEDLLOVERRIDES 'mscoree,mshtml=' \
     --setenv WINEDEBUG -all --chdir /state "${box_options[@]}" "${display_options[@]}" \
-    "${display_runner[@]}" "${loader[@]}" 'Z:\input\probe.exe' "Z:\input\\${module##*/}" "$@"
+    "${display_runner[@]}" "${loader[@]}" 'Z:\input\probe.exe' "${worker_args[@]}"

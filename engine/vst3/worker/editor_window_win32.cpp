@@ -38,12 +38,15 @@ WinHandle event()
 
 class ParameterPipe {
 public:
-    bool start(HWND target)
+    bool start()
     {
         const auto input = GetStdHandle(STD_INPUT_HANDLE);
         if (!input || input == INVALID_HANDLE_VALUE)
             return false;
-        window = target;
+        // Ensure the GUI thread has a message queue before the pipe thread posts to it.
+        MSG message{};
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+        gui_thread = GetCurrentThreadId();
         pipe = input;
         reader.reset(CreateThread(nullptr, 0, &ParameterPipe::read, this, 0, nullptr));
         return static_cast<bool>(reader);
@@ -54,9 +57,9 @@ public:
         if (!reader) return;
         SetEvent(stop.get());
         // A read may begin just after shutdown first tries to cancel it.
-        do {
+        while (WaitForSingleObject(reader.get(), shutdown_wait_ms) == WAIT_TIMEOUT) {
             CancelSynchronousIo(reader.get());
-        } while (WaitForSingleObject(reader.get(), shutdown_wait_ms) == WAIT_TIMEOUT);
+        }
     }
 
     std::string_view payload() const noexcept { return {buffer, length}; }
@@ -73,8 +76,8 @@ private:
         const HANDLE controls[]{stop.get(), consumed.get()};
         while (WaitForSingleObject(stop.get(), 0) == WAIT_TIMEOUT) {
             if (!ReadFile(pipe, buffer, sizeof(buffer), &length, nullptr) || !length)
-                break;
-            if (!PostMessageW(window, parameter_input, 0, 0))
+                return 0;
+            if (!PostThreadMessageW(gui_thread, parameter_input, 0, 0))
                 break;
             if (WaitForMultipleObjects(2, controls, FALSE, INFINITE) != WAIT_OBJECT_0 + 1)
                 break;
@@ -82,12 +85,14 @@ private:
         return 0;
     }
 
-    HWND window{};
+    DWORD gui_thread{};
     HANDLE pipe{};
     WinHandle consumed = event(), stop = event(), reader;
     char buffer[input_buffer_size];
     DWORD length{};
 };
+
+ParameterPipe* host_parameters{};
 
 bool valid(const ViewRect& rect)
 {
@@ -140,10 +145,16 @@ public:
         return view->onSize(size);
     }
 
-    void sync_parameters(std::string_view chunk)
+    bool sync_parameters(std::string_view chunk)
     {
         input.append(chunk);
         for (auto end = input.find('\n'); end != std::string::npos; end = input.find('\n')) {
+            if (input.compare(0, end, "CLOSE") == 0)
+                return false;
+            if (input.compare(0, end, "SHOW") == 0)
+                ShowWindow(window, SW_SHOWNOACTIVATE);
+            if (input.compare(0, end, "HIDE") == 0)
+                ShowWindow(window, SW_HIDE);
             unsigned id;
             double value;
             if (std::sscanf(input.substr(0, end).c_str(), "%u %lf", &id, &value) == 2
@@ -155,6 +166,7 @@ public:
             input.erase(0, end + 1);
         }
         if (input.size() > input_buffer_size) input.clear();
+        return true;
     }
 
 private:
@@ -181,19 +193,20 @@ int run_vst3_editor(IEditController& controller)
     if (!view || view->isPlatformTypeSupported(kPlatformTypeHWND) != kResultOk
         || view->getSize(&bounds) != kResultOk || !valid(bounds))
         throw std::runtime_error("This VST3 has no compatible Windows editor");
-    ParameterPipe parameters;
+    auto private_parameters = host_parameters ? nullptr : std::make_unique<ParameterPipe>();
+    auto& parameters = host_parameters ? *host_parameters : *private_parameters;
     const auto instance = GetModuleHandleW(nullptr);
     WNDCLASSW definition{};
     definition.lpfnWndProc = window_proc;
     definition.hInstance = instance;
     definition.lpszClassName = window_class;
-    if (!RegisterClassW(&definition))
+    if (!RegisterClassW(&definition) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
         throw std::runtime_error("Could not register the Windows VST3 window");
     const auto window = CreateWindowExW(0, window_class, window_title, WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, bounds.getWidth(), bounds.getHeight(), nullptr, nullptr, instance, nullptr);
     if (!window)
         throw std::runtime_error("Could not create the Windows VST3 window");
-    if (!parameters.start(window)) {
+    if (private_parameters && !parameters.start()) {
         DestroyWindow(window);
         throw std::runtime_error("Could not start the Windows editor parameter reader");
     }
@@ -207,9 +220,10 @@ int run_vst3_editor(IEditController& controller)
         std::cout << "WINDOWS_EDITOR_READY" << std::endl;
         MSG message{};
         while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-            if (message.hwnd == window && message.message == parameter_input) {
-                frame.sync_parameters(parameters.payload());
-                parameters.release();
+            if (!message.hwnd && message.message == parameter_input) {
+                const bool keep_open = frame.sync_parameters(parameters.payload());
+                if (keep_open || host_parameters) parameters.release();
+                if (!keep_open) break;
             } else {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
@@ -222,5 +236,51 @@ int run_vst3_editor(IEditController& controller)
     DestroyWindow(window);
     if (!attached)
         throw std::runtime_error("VST3 editor refused its HWND parent");
+    return 0;
+}
+
+int run_windows_editor_host(int (*open_editor)(const std::string&, const std::string&))
+{
+    ParameterPipe parameters;
+    if (!parameters.start()) return 1;
+    host_parameters = &parameters;
+    std::cout << "WINDOWS_HOST_READY" << std::endl;
+    std::string input;
+    MSG message{};
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (message.hwnd || message.message != parameter_input) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+            continue;
+        }
+        input.append(parameters.payload());
+        parameters.release();
+        const auto end = input.find('\n');
+        if (end == std::string::npos) {
+            if (input.size() > input_buffer_size) break;
+            continue;
+        }
+        const auto request = input.substr(0, end);
+        input.clear();
+        if (request == "QUIT") break;
+        if (request == "CLOSE") {
+            std::cout << "WINDOWS_EDITOR_CLOSED" << std::endl;
+            continue;
+        }
+        constexpr std::string_view prefix = "OPEN\t";
+        const auto separator = request.find('\t', prefix.size());
+        if (request.rfind(prefix, 0) != 0 || separator == std::string::npos) continue;
+        const auto name = request.substr(prefix.size(), separator - prefix.size());
+        const auto id = request.substr(separator + 1);
+        if (name.size() <= 5 || name.find_first_of("\\/:\t\r") != std::string::npos
+            || name.compare(name.size() - 5, 5, ".vst3") != 0
+            || id.size() != 32 || id.find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos) {
+            std::cout << "WINDOWS_EDITOR_FAILED" << std::endl;
+            continue;
+        }
+        const int status = open_editor("Z:\\plugins\\" + name, id);
+        std::cout << (status == 0 ? "WINDOWS_EDITOR_CLOSED" : "WINDOWS_EDITOR_FAILED") << std::endl;
+    }
+    host_parameters = nullptr;
     return 0;
 }

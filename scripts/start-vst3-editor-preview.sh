@@ -3,17 +3,36 @@ set -euo pipefail
 
 required_args=5
 editor_args=3
-max_editors=8
+max_editors=16
 screen_geometry=1920x1200x24
+tile_width=1920
+tile_height=1200
+tile_columns=4
 startup_retries=100
 startup_poll_seconds=.05
 editor_start_timeout_seconds=10
 windows_editor_start_timeout_seconds=30
 editor_warmup_seconds=2
 windows_editor_title='Klangkern Windows VST3 editor'
+single_editor=false
+windows_host=false
+shared_display_enabled=false
+if [[ ${1:-} == --shared-display ]]; then
+    shared_display_enabled=true
+    shift
+fi
+if [[ ${1:-} == --windows-editor ]]; then
+    single_editor=true
+    shift
+fi
+if [[ ${1:-} == --windows-host ]]; then
+    windows_host=true
+    single_editor=true
+    shift
+fi
 
 if (( $# < required_args || ($# - required_args) % editor_args != 0 || ($# - required_args) / editor_args >= max_editors )); then
-    printf 'Usage: %s :DISPLAY PROBE BUNDLE CLASS_ID API_BINARY [:DISPLAY BUNDLE CLASS_ID ...]\n' "$0" >&2
+    printf 'Usage: %s [--shared-display] :DISPLAY PROBE BUNDLE CLASS_ID API_BINARY [:DISPLAY BUNDLE CLASS_ID ...]\n' "$0" >&2
     exit 2
 fi
 script_dir=$(dirname "$(realpath -e -- "$0")")
@@ -45,9 +64,38 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 api_authority="$work/api.Xauthority"
-files+=("$api_authority")
-touch "$api_authority"
+if $single_editor; then
+    api_authority=${XAUTHORITY:?Missing preview Xauthority}
+else
+    files+=("$api_authority")
+    touch "$api_authority"
+fi
 windows=
+entry_index=0
+
+start_display() {
+    local display=$1 authority=$2 geometry=$3 number=${1#:}
+    local cookie attempt xvfb
+    if [[ -S /tmp/.X11-unix/X$number || -e /tmp/.X${number}-lock ]]; then
+        printf 'Choose an unused Xvfb display number.\n' >&2
+        return 2
+    fi
+    cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    xauth -q -f "$authority" source - <<<"add $display MIT-MAGIC-COOKIE-1 $cookie"
+    if [[ $api_authority != "$authority" ]]; then
+        xauth -q -f "$api_authority" source - <<<"add $display MIT-MAGIC-COOKIE-1 $cookie"
+    fi
+    Xvfb "$display" -screen 0 "$geometry" -nolisten tcp -auth "$authority" &
+    xvfb=$!
+    processes+=("$xvfb")
+    for (( attempt=0; attempt<startup_retries; attempt++ )); do
+        if DISPLAY=$display XAUTHORITY=$authority xdpyinfo >/dev/null 2>&1; then return; fi
+        kill -0 "$xvfb" || return 1
+        sleep "$startup_poll_seconds"
+    done
+    printf 'Xvfb did not start.\n' >&2
+    return 1
+}
 
 # Bubblewrap stays running as supervisor. Freeze only the sandboxed editor.
 find_editor_process() {
@@ -79,6 +127,10 @@ find_windows_window() {
     return 1
 }
 
+is_windows_bundle() {
+    [[ -d $1/Contents/x86_64-win && ! -d $1/Contents/aarch64-linux ]]
+}
+
 start_editor() {
     local display=$1 bundle=$2 class=$3
     if [[ ! $display =~ ^:[0-9]+$ || ! $class =~ ^[0-9A-Fa-f]{32}$ ]]; then
@@ -86,18 +138,16 @@ start_editor() {
         return 2
     fi
     bundle=$(realpath -e -- "$bundle")
-    local number=${display#:} title=${bundle%/}
+    entry_index=$((entry_index + 1))
+    local number=$entry_index title=${bundle%/}
     title=${title##*/}
     title=${title%.vst3}
-    if [[ -S /tmp/.X11-unix/X$number || -e /tmp/.X${number}-lock ]]; then
-        printf 'Choose an unused Xvfb display number.\n' >&2
-        return 2
-    fi
     local authority="$work/Xauthority.$number" pipe="$work/editor.$number"
-    local cookie window attempt xvfb editor marker
+    local window editor marker
+    display=${KLANGKERN_EDITOR_SHARED_DISPLAY:-$display}
     local executable=probe startup_timeout=$editor_start_timeout_seconds
     local launch=(bash "$script_dir/probe-vst3.sh" "$probe")
-    if [[ -d $bundle/Contents/x86_64-win && ! -d $bundle/Contents/aarch64-linux ]]; then
+    if is_windows_bundle "$bundle"; then
         if [[ $(getconf PAGESIZE) != 4096 ]]; then
             printf 'Skipping Windows preview %s on a non-4 KiB kernel.\n' "$title" >&2
             return 0
@@ -105,25 +155,24 @@ start_editor() {
         local windows_root
         windows_root=$(realpath -e -- "${KLANGKERN_WINDOWS_VST_DIRECTORY:?Set the Windows VST3 directory}")
         [[ $windows_root != / && $bundle == "$windows_root/"* ]] || return 2
+        if ! $single_editor; then
+            printf -v windows '%s%s\t0\t%s\t%s\t\t\t%s\n' \
+                "$windows" "$display" "$class" "$title" "$bundle"
+            return
+        fi
         launch=(bash "$script_dir/experiments/run-windows-vst-worker.sh")
         executable=probe.exe
         startup_timeout=$windows_editor_start_timeout_seconds
     fi
-    files+=("$authority" "$pipe.in" "$pipe.out")
-    touch "$authority"
+    files+=("$pipe.in" "$pipe.out")
     mkfifo -m 600 "$pipe.in" "$pipe.out"
-    cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-    xauth -q -f "$authority" source - <<<"add $display MIT-MAGIC-COOKIE-1 $cookie"
-    xauth -q -f "$api_authority" source - <<<"add $display MIT-MAGIC-COOKIE-1 $cookie"
-    Xvfb "$display" -screen 0 "$screen_geometry" -nolisten tcp -auth "$authority" &
-    xvfb=$!
-    processes+=("$xvfb")
-    for (( attempt=0; attempt<startup_retries; attempt++ )); do
-        if DISPLAY=$display XAUTHORITY=$authority xdpyinfo >/dev/null 2>&1; then break; fi
-        kill -0 "$xvfb" || return 1
-        sleep "$startup_poll_seconds"
-    done
-    (( attempt < startup_retries )) || { printf 'Xvfb did not start.\n' >&2; return 1; }
+    if [[ -n ${KLANGKERN_EDITOR_SHARED_DISPLAY:-} ]]; then
+        authority=$api_authority
+    else
+        files+=("$authority")
+        touch "$authority"
+        start_display "$display" "$authority" "$screen_geometry"
+    fi
     KLANGKERN_EDITOR_DISPLAY=$display XAUTHORITY=$authority \
         "${launch[@]}" "$bundle" "$class" --editor <>"$pipe.in" >"$pipe.out" &
     editor=$!
@@ -143,7 +192,7 @@ start_editor() {
         return 1
     fi
     # Give the editor time to finish its initial redraw before suspending it.
-    sleep "$editor_warmup_seconds"
+    if ! $single_editor; then sleep "$editor_warmup_seconds"; fi
     local worker stat
     local -a fields
     worker=$(find_editor_process "$editor" "$executable") || { printf 'VST3 editor process not found.\n' >&2; return 1; }
@@ -155,12 +204,65 @@ start_editor() {
         "$windows" "$display" "$window" "$class" "$title" "$pipe" "$worker" "${fields[19]}"
 }
 
+if $windows_host; then
+    display=${KLANGKERN_EDITOR_SHARED_DISPLAY:?Missing shared editor display}
+    bundle_root=${KLANGKERN_WINDOWS_VST_DIRECTORY:?Missing Windows plug-in directory}
+    pipe="$work/windows-host"
+    files+=("$pipe.in" "$pipe.out")
+    mkfifo -m 600 "$pipe.in" "$pipe.out"
+    KLANGKERN_EDITOR_DISPLAY=$display XAUTHORITY=$api_authority \
+        bash "$script_dir/experiments/run-windows-vst-worker.sh" "$bundle_root" --editor-host \
+        <>"$pipe.in" 1<>"$pipe.out" &
+    editor=$!
+    processes+=("$editor")
+    if ! IFS= read -r -t "$windows_editor_start_timeout_seconds" marker <>"$pipe.out" ||
+        [[ $marker != WINDOWS_HOST_READY ]]; then
+        printf 'The reusable Windows editor host did not start.\n' >&2
+        exit 1
+    fi
+    worker=$(find_editor_process "$editor" probe.exe)
+    stat=$(<"/proc/$worker/stat")
+    read -r -a fields <<<"${stat##*) }"
+    identity="$worker:${fields[19]}"
+    frozen_workers+=("$identity")
+    printf '%s\n' "$pipe"
+    while IFS= read -r _; do :; done
+    exit
+fi
+
+if $shared_display_enabled; then
+    [[ $first_display =~ ^:[0-9]+$ ]]
+    entries=("$first_display" "$first_bundle" "$first_class" "$@")
+    native_tiles=0
+    windows_tile=0
+    for (( index=1; index<${#entries[@]}; index+=editor_args )); do
+        if is_windows_bundle "${entries[index]}"; then
+            windows_tile=1
+        else
+            native_tiles=$((native_tiles + 1))
+        fi
+    done
+    slots=$((native_tiles + windows_tile))
+    columns=$((slots < tile_columns ? slots : tile_columns))
+    rows=$(((slots + tile_columns - 1) / tile_columns))
+    export KLANGKERN_EDITOR_SHARED_DISPLAY=$first_display
+    start_display "$first_display" "$api_authority" "$((columns * tile_width))x$((rows * tile_height))x24"
+fi
 start_editor "$first_display" "$first_bundle" "$first_class"
+if $single_editor; then
+    [[ -n $windows ]]
+    printf '%s' "$windows"
+    # The API owns this pipe. EOF tears down Xvfb and the Wine sandbox.
+    while IFS= read -r _; do :; done
+    exit
+fi
 while (( $# )); do
     start_editor "$1" "$2" "$3"
     shift "$editor_args"
 done
-XAUTHORITY=$api_authority KLANGKERN_EDITOR_WINDOWS=$windows "$api" &
+XAUTHORITY=$api_authority KLANGKERN_EDITOR_WINDOWS=$windows \
+    KLANGKERN_WINDOWS_EDITOR_LAUNCHER="$script_dir/${0##*/}" \
+    KLANGKERN_WINDOWS_EDITOR_PROBE="$probe" KLANGKERN_WINDOWS_EDITOR_API="$api" "$api" &
 api_pid=$!
 processes+=("$api_pid")
 wait "$api_pid"

@@ -188,6 +188,11 @@ impl Settings {
         vst3_revision: Option<Uuid>,
     ) -> Result<Status, PresetError> {
         let start = Instant::now();
+        #[cfg(target_os = "linux")]
+        let audio_switch_timeout =
+            AUDIO_SWITCH_TIMEOUT + crate::settings::supervisor::windows_scan_budget();
+        #[cfg(not(target_os = "linux"))]
+        let audio_switch_timeout = AUDIO_SWITCH_TIMEOUT;
         loop {
             let runtime = self.runtime().await;
             if let Some(runtime) = runtime.as_ref().filter(|runtime| {
@@ -208,7 +213,7 @@ impl Settings {
                 }
             }
             tokio::time::sleep(AUDIO_SWITCH_POLL_INTERVAL).await;
-            if start.elapsed() >= AUDIO_SWITCH_TIMEOUT {
+            if start.elapsed() >= audio_switch_timeout {
                 return Err(rejected(
                     runtime
                         .and_then(|runtime| runtime.error)

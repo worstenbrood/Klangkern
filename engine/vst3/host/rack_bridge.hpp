@@ -52,7 +52,9 @@ public:
     RackBridge(int to_worker, int from_worker);
     ~RackBridge();
     bool available() const noexcept { return online.load(std::memory_order_acquire); }
+    bool processing_failed() const noexcept { return failed.load(std::memory_order_relaxed); }
     void set_active(bool active) noexcept { active_route.store(active, std::memory_order_relaxed); }
+    void set_assigned(bool value) noexcept { assigned.store(value, std::memory_order_relaxed); }
     BlockQueue requests, responses;
 
 private:
@@ -61,7 +63,7 @@ private:
     void run();
 
     const int to_worker, from_worker;
-    std::atomic<bool> running{true}, online{false}, active_route{false};
+    std::atomic<bool> running{true}, online{false}, active_route{false}, assigned{false}, failed{false};
     std::thread transport;
 };
 }

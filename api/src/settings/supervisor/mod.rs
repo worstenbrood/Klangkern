@@ -1,4 +1,5 @@
 mod audio;
+mod deferred_vst3;
 mod process;
 mod vst3;
 
@@ -31,6 +32,17 @@ const LOCK_FILE: &str = "audio-launcher.lock";
 const LEGACY_AUDIO_DEVICE_FILE: &str = "audio-device.json";
 const LEGACY_LAST_GOOD_FILE: &str = "audio-last-good.json";
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
+
+pub(super) fn windows_scan_budget() -> Duration {
+    if std::env::var_os(ENGINE_ENV).is_some()
+        && std::env::var_os(WINDOWS_VST3_DIRECTORY_ENV).is_some()
+        && rustix::param::page_size() == vst3::WINDOWS_PAGE_SIZE
+    {
+        vst3::WINDOWS_SCAN_BUDGET + vst3::NATIVE_SCAN_BUDGET
+    } else {
+        Duration::ZERO
+    }
+}
 
 struct Options {
     engine: PathBuf,

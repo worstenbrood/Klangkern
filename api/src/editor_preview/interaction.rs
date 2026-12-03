@@ -1,4 +1,4 @@
-use super::Update;
+use super::{Update, catalog::SHARED_DISPLAY_ENV};
 use crate::engine::limits::MAX_EFFECT_PARAMETERS;
 use serde::Deserialize;
 use std::io;
@@ -14,7 +14,10 @@ use x11rb::{
         xtest::ConnectionExt as _,
     },
     rust_connection::RustConnection,
+    wrapper::ConnectionExt as _,
 };
+
+static SHARED_POINTER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Deserialize)]
 pub(super) struct Command {
@@ -99,9 +102,15 @@ pub(super) fn interact(
         .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
         .open(format!("{base}.in"))?;
     let mut pressed_button = 0;
+    let shared = std::env::var(SHARED_DISPLAY_ENV).as_deref() == Ok(display);
     while let Some(operation) = commands.blocking_recv() {
         match operation {
             Operation::Subscribe { active: false } if pressed_button != 0 => {
+                let _guard = shared.then(|| {
+                    SHARED_POINTER
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                });
                 fake(
                     &connection,
                     root,
@@ -110,7 +119,7 @@ pub(super) fn interact(
                     0,
                     0,
                 )?;
-                connection.flush()?;
+                finish_input(&connection, shared)?;
                 pressed_button = 0;
             }
             Operation::Subscribe { .. } => {}
@@ -123,6 +132,11 @@ pub(super) fn interact(
                 if button > 5 || x > i16::MAX as u16 || y > i16::MAX as u16 {
                     continue;
                 }
+                let _guard = shared.then(|| {
+                    SHARED_POINTER
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                });
                 let geometry = connection.get_geometry(window)?;
                 let point = connection.translate_coordinates(window, root, x as i16, y as i16)?;
                 let info = geometry.reply()?;
@@ -155,7 +169,7 @@ pub(super) fn interact(
                     )?;
                     pressed_button = if pressed { button } else { 0 };
                 }
-                connection.flush()?;
+                finish_input(&connection, shared)?;
             }
             Operation::Parameters { values } => {
                 if values.len() > MAX_EFFECT_PARAMETERS {
@@ -173,6 +187,11 @@ pub(super) fn interact(
         }
     }
     if pressed_button != 0 {
+        let _guard = shared.then(|| {
+            SHARED_POINTER
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+        });
         fake(
             &connection,
             root,
@@ -181,6 +200,18 @@ pub(super) fn interact(
             0,
             0,
         )?;
+        finish_input(&connection, shared)?;
+    }
+    Ok(())
+}
+
+fn finish_input(
+    connection: &RustConnection,
+    shared: bool,
+) -> Result<(), x11rb::errors::ReplyError> {
+    if shared {
+        connection.sync()?;
+    } else {
         connection.flush()?;
     }
     Ok(())

@@ -4,10 +4,15 @@ use rustix::{
 };
 use serde::Serialize;
 use std::{fs, os::fd::OwnedFd};
+use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _};
 
-pub(super) const MAX_EDITORS: usize = 8;
+pub(super) const MAX_EDITORS: usize = 16;
 const CLASS_ID_LENGTH: usize = 32;
 const MAX_TITLE_BYTES: usize = 128;
+const TILE_COLUMNS: i32 = 4;
+const TILE_WIDTH: i32 = 1920;
+const TILE_HEIGHT: i32 = 1200;
+pub(super) const SHARED_DISPLAY_ENV: &str = "KLANGKERN_EDITOR_SHARED_DISPLAY";
 
 #[derive(Serialize)]
 pub(super) struct Editor {
@@ -22,18 +27,69 @@ pub(super) struct Editor {
     #[serde(skip)]
     pub(super) pipe: Option<String>,
     #[serde(skip)]
+    pub(super) bundle: Option<String>,
+    #[serde(skip)]
     process: EditorProcess,
 }
 
 enum EditorProcess {
     External,
     Managed(Option<OwnedFd>),
+    Reusable,
 }
 
 impl Editor {
+    pub(super) fn place_on_shared_display(
+        &self,
+        tile: i32,
+    ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if self.window != 0
+            && std::env::var(SHARED_DISPLAY_ENV).as_deref() == Ok(self.display.as_str())
+        {
+            let (connection, screen) = x11rb::connect(Some(&self.display))?;
+            use x11rb::connection::Connection as _;
+            let root = connection.setup().roots[screen].root;
+            let mut toplevel = self.window;
+            // The Linux worker reports the plug-in child so capture omits the host frame.
+            loop {
+                let parent = connection.query_tree(toplevel)?.reply()?.parent;
+                if parent == root {
+                    break;
+                }
+                if parent == 0 {
+                    return Err("Cannot place an editor outside the window tree".into());
+                }
+                toplevel = parent;
+            }
+            connection
+                .configure_window(
+                    toplevel,
+                    &ConfigureWindowAux::new()
+                        .x(tile % TILE_COLUMNS * TILE_WIDTH)
+                        .y(tile / TILE_COLUMNS * TILE_HEIGHT),
+                )?
+                .check()?;
+        }
+        Ok(())
+    }
+
     pub(super) fn set_visible(&self, visible: bool) -> Result<()> {
         match &self.process {
             EditorProcess::External => Ok(()),
+            EditorProcess::Reusable => {
+                use rustix::fs::{Mode, OFlags, open};
+                let pipe = self.pipe.as_ref().ok_or(Errno::INVAL)?;
+                let fd = open(
+                    format!("{pipe}.in"),
+                    OFlags::WRONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                    Mode::empty(),
+                )?;
+                let command = if visible { b"SHOW\n" } else { b"HIDE\n" };
+                if rustix::io::write(&fd, command)? != command.len() {
+                    return Err(Errno::IO);
+                }
+                Ok(())
+            }
             EditorProcess::Managed(None) => Err(Errno::SRCH),
             EditorProcess::Managed(Some(process)) => {
                 pidfd_send_signal(process, if visible { Signal::CONT } else { Signal::STOP })
@@ -64,9 +120,15 @@ pub(super) fn parse_editors(config: &str) -> Option<Vec<Editor>> {
             .filter(|path| !path.is_empty())
             .map(str::to_owned);
         let process = match fields.next() {
+            Some("") => EditorProcess::External,
+            Some("reusable") => EditorProcess::Reusable,
             Some(identity) => EditorProcess::Managed(editor_process(identity)),
             None => EditorProcess::External,
         };
+        let bundle = fields
+            .next()
+            .filter(|path| path.starts_with('/'))
+            .map(str::to_owned);
         if fields.next().is_some()
             || index >= MAX_EDITORS
             || class_id.len() != CLASS_ID_LENGTH
@@ -84,10 +146,11 @@ pub(super) fn parse_editors(config: &str) -> Option<Vec<Editor>> {
             .strip_prefix("0x")
             .and_then(|hex| u32::from_str_radix(hex, 16).ok())
             .or_else(|| window.parse().ok())
-            .filter(|window| *window != 0)?;
-        if editors
-            .iter()
-            .any(|editor| editor.display == display && editor.window == window)
+            .filter(|window| (*window == 0) == bundle.is_some())?;
+        if window != 0
+            && editors
+                .iter()
+                .any(|editor| editor.display == display && editor.window == window)
         {
             return None;
         }
@@ -98,8 +161,25 @@ pub(super) fn parse_editors(config: &str) -> Option<Vec<Editor>> {
             display: display.into(),
             window,
             pipe,
+            bundle,
             process,
         });
     }
     (!editors.is_empty()).then_some(editors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_display_accepts_multiple_deferred_windows() {
+        let config = concat!(
+            ":96\t0\t445046206173636C6272564D00000000\tMVerb\t\t\t/windows/MVerb.vst3\n",
+            ":96\t0\t445046206173636C5145334400000000\tEQ\t\t\t/windows/EQ.vst3\n",
+        );
+        let editors = parse_editors(config).unwrap();
+        assert_eq!(editors.len(), 2);
+        assert_ne!(editors[0].id, editors[1].id);
+    }
 }

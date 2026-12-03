@@ -90,8 +90,18 @@ void Engine::load_workers()
         if (restored.read(settings)) {
             assign_workers(restored, rack, false);
             rack = restored;
+            update_worker_assignments();
             rack_exchange.publish(rack);
         }
+    }
+}
+
+void Engine::update_worker_assignments() noexcept
+{
+    for (unsigned index = 0; index < vst_workers.size(); ++index) {
+        const auto assigned = std::any_of(rack.slots.begin(), rack.slots.end(),
+            [index](const auto& slot) { return slot.worker == index + 1; });
+        vst_workers[index].bridge->set_assigned(assigned);
     }
 }
 

@@ -169,12 +169,8 @@ void verify_delay(IComponent& component, IEditController& controller, const std:
 }
 }
 
-int main(int argc, char** argv)
+static int run_plugin(int argc, const char* const* argv)
 {
-#ifdef _WIN32
-    if (_setmode(_fileno(stdin), _O_BINARY) < 0 || _setmode(_fileno(stdout), _O_BINARY) < 0)
-        return 1;
-#endif
     if (argc < 3 || argc > 5) {
         std::cerr << "Usage: klangkern-vst3-probe BUNDLE --scan | BUNDLE CLASS [--verify-delay PARAMETER|--jack|--stream RATE|--editor]\n";
         return 2;
@@ -244,4 +240,23 @@ int main(int argc, char** argv)
         std::cerr << error.what() << '\n';
         return 1;
     }
+}
+
+#ifdef _WIN32
+static int open_windows_editor(const std::string& path, const std::string& id)
+{
+    const char* args[]{"klangkern-vst3-probe", path.c_str(), id.c_str(), "--editor"};
+    return run_plugin(4, args);
+}
+#endif
+
+int main(int argc, char** argv)
+{
+#ifdef _WIN32
+    if (_setmode(_fileno(stdin), _O_BINARY) < 0 || _setmode(_fileno(stdout), _O_BINARY) < 0)
+        return 1;
+    if (argc == 2 && std::string(argv[1]) == "--editor-host")
+        return run_windows_editor_host(open_windows_editor);
+#endif
+    return run_plugin(argc, argv);
 }

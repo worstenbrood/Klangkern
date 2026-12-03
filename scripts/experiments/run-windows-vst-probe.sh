@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# != 4 )); then
+    printf 'Usage: %s EXTRACTED_WINE_USR PROBE_EXE MODULE STATE_DIR\n' "$0" >&2
+    exit 2
+fi
+
+runtime=$(realpath -e -- "$1")
+probe=$(realpath -e -- "$2")
+module=$(realpath -e -- "$3")
+state=$(realpath -e -- "$4")
+sandbox=${KLANGKERN_BWRAP:-bwrap}
+time_limit=90s
+
+if [[ ! -x $runtime/bin/wine || ! -x $runtime/bin/wineserver || ! -f $probe ||
+      ! -f $module || ! -d $state || $state == / || $state == "$HOME" ]]; then
+    printf 'Expected an extracted Wine runtime, probe, plugin and dedicated state directory.\n' >&2
+    exit 2
+fi
+
+box_options=()
+loader=(/wine/bin/wine)
+if [[ -n ${KLANGKERN_BOX64:-} ]]; then
+    box64=$(realpath -e -- "$KLANGKERN_BOX64")
+    box_options=(
+        --ro-bind "$box64" /box64
+        --setenv BOX64_NORCFILES 1 --setenv BOX64_DYNACACHE 0
+        --setenv BOX64_LD_LIBRARY_PATH /wine/lib64:/wine/lib:/guest-libraries
+    )
+    if [[ -n ${KLANGKERN_BOX64_LIBS:-} ]]; then
+        box_options+=(--ro-bind "$(realpath -e -- "$KLANGKERN_BOX64_LIBS")" /guest-libraries)
+    fi
+    loader=(/box64 /wine/bin/wine)
+fi
+
+# Give Wine its own display, prefix, and process namespace.
+exec timeout --kill-after=5s "$time_limit" "$sandbox" \
+    --unshare-all --die-with-parent --new-session --clearenv \
+    --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /bin /bin \
+    --ro-bind-try /lib64 /lib64 --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
+    --ro-bind-try /etc/fonts /etc/fonts --ro-bind-try /etc/alternatives /etc/alternatives \
+    --proc /proc --dev /dev --tmpfs /tmp \
+    --ro-bind "$runtime" /wine --ro-bind "$probe" /input/probe.exe \
+    --ro-bind "$module" "/input/${module##*/}" --bind "$state" /state \
+    --setenv HOME /state --setenv WINEPREFIX /state/prefix --setenv LANG C.UTF-8 \
+    --setenv PATH /wine/bin:/usr/bin:/bin --setenv WINESERVER /wine/bin/wineserver \
+    --setenv WINELOADER /wine/bin/wine --setenv WINEDLLOVERRIDES 'mscoree,mshtml=' \
+    --setenv WINEDEBUG -all --chdir /state "${box_options[@]}" \
+    /usr/bin/xvfb-run -a "${loader[@]}" 'Z:\input\probe.exe' "Z:\input\\${module##*/}"

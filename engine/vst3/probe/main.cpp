@@ -243,10 +243,29 @@ static int run_plugin(int argc, const char* const* argv)
 }
 
 #ifdef _WIN32
-static int open_windows_editor(const std::string& path, const std::string& id)
+static std::unique_ptr<WindowsEditorPlugin> load_windows_editor(const std::string& path, const std::string& id)
 {
-    const char* args[]{"klangkern-vst3-probe", path.c_str(), id.c_str(), "--editor"};
-    return run_plugin(4, args);
+    struct Plugin final : WindowsEditorPlugin {
+        VST3::Hosting::Module::Ptr module;
+        IPtr<PlugProvider> provider;
+        IEditController& controller() const override { return *provider->getControllerPtr(); }
+    };
+    static HostApplication host;
+    PluginContextFactory::instance().setPluginContext(&host);
+    std::string error;
+    auto plugin = std::make_unique<Plugin>();
+    plugin->module = VST3::Hosting::Module::create(path, error);
+    if (!plugin->module) throw std::runtime_error(error);
+    auto factory = plugin->module->getFactory();
+    factory.setHostContext(&host);
+    for (const auto& info : factory.classInfos()) {
+        if (info.category() != kVstAudioEffectClass || info.ID().toString() != id) continue;
+        plugin->provider = owned(new PlugProvider(factory, info));
+        require(plugin->provider->initialize() && plugin->provider->getControllerPtr(),
+            "Could not initialize Windows VST3 editor");
+        return plugin;
+    }
+    throw std::runtime_error("VST3 audio effect class not found");
 }
 #endif
 
@@ -256,7 +275,7 @@ int main(int argc, char** argv)
     if (_setmode(_fileno(stdin), _O_BINARY) < 0 || _setmode(_fileno(stdout), _O_BINARY) < 0)
         return 1;
     if (argc == 2 && std::string(argv[1]) == "--editor-host")
-        return run_windows_editor_host(open_windows_editor);
+        return run_windows_editor_host(load_windows_editor);
 #endif
     return run_plugin(argc, argv);
 }

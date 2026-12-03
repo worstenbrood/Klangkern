@@ -25,6 +25,7 @@ mod capture;
 mod catalog;
 mod interaction;
 mod warm;
+mod windows_host;
 
 const PROTOCOL: &str = "klangkern-editor-v2";
 const WINDOWS_ENV: &str = "KLANGKERN_EDITOR_WINDOWS";
@@ -105,9 +106,13 @@ async fn send(socket: &mut WebSocket, message: Message) -> bool {
 }
 
 async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Duration) {
+    let shared_windows_available = editors.iter().any(Editor::shared_windows);
     if !send(
         &mut socket,
-        Message::Text(serde_json::json!({"editors": &editors}).to_string().into()),
+        Message::Text(serde_json::json!({
+            "editors": &editors,
+            "sharedWindows": shared_windows_available
+        }).to_string().into()),
     )
     .await
     {
@@ -115,23 +120,25 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
     }
     let (sender, mut receiver) = mpsc::channel(1);
     let mut warm = warm::WARM.lock().await;
+    let mut windows_host = windows_host::HOST.lock().await;
+    let mut shared_edits = windows_host::subscribe();
+    let mut shared_windows = HashMap::new();
     let mut interactions = HashMap::new();
     let mut readers = HashMap::new();
     let mut operators = HashMap::new();
     let mut windows = HashMap::new();
     let mut captures = JoinSet::new();
-    // Wine owns the origin tile. Only one Windows editor is opened at a time.
-    let mut native_tile = i32::from(editors.iter().any(|editor| editor.bundle.is_some()));
     for editor in editors {
         if editor.bundle.is_none() {
-            if let Err(error) = editor.place_on_shared_display(native_tile) {
+            if let Err(error) = editor.place_on_shared_display(i32::from(editor.id) - 1) {
                 eprintln!("VST3 editor preview {} placement: {error}", editor.id);
             }
-            native_tile += 1;
         }
         if let Some((commands, reader, operator)) = connect_input(&editor, &sender) {
             interactions.insert(editor.id, commands);
-            readers.insert(editor.id, reader);
+            if let Some(reader) = reader {
+                readers.insert(editor.id, reader);
+            }
             operators.insert(editor.id, operator);
         }
         windows.insert(editor.id, (editor, Arc::new(AtomicU64::new(0))));
@@ -146,7 +153,25 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                             let generation = subscription.load(Ordering::Relaxed);
                             if let interaction::Operation::Subscribe { active } = command.operation {
                                 if active != (generation % 2 == 1) {
-                                    let display_editor = if editor.bundle.is_some() && active {
+                                    let display_editor = if editor.shared_windows() && active {
+                                        if !send(&mut socket, Message::Text(
+                                            serde_json::json!({"starting": editor.id}).to_string().into()
+                                        )).await { break; }
+                                        match windows_host::WindowsHost::open(&mut windows_host, editor).await {
+                                            Ok(window) => {
+                                                if let Some((commands, _, operator)) = connect_input(&window, &sender) {
+                                                    interactions.insert(editor.id, commands);
+                                                    operators.insert(editor.id, operator);
+                                                }
+                                                shared_windows.entry(editor.id).insert_entry(window).into_mut()
+                                            }
+                                            Err(error) => {
+                                                eprintln!("VST3 editor preview {}: {error}", editor.id);
+                                                if !send(&mut socket, closed(editor.id)).await { break; }
+                                                continue;
+                                            }
+                                        }
+                                    } else if editor.bundle.is_some() && active {
                                         let already_open = warm.as_mut().is_some_and(|previous| previous.matches(editor));
                                         if !already_open
                                             && !send(&mut socket, Message::Text(
@@ -186,7 +211,7 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                                                     && let Some((commands, reader, operator)) = connect_input(window, &sender)
                                                 {
                                                     interactions.insert(editor.id, commands);
-                                                    readers.insert(editor.id, reader);
+                                                    if let Some(reader) = reader { readers.insert(editor.id, reader); }
                                                     operators.insert(editor.id, operator);
                                                 }
                                                 window
@@ -198,7 +223,7 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                                             }
                                         }
                                     } else {
-                                        current_editor(editor, &warm)
+                                        shared_windows.get(&editor.id).unwrap_or_else(|| current_editor(editor, &warm))
                                     };
                                     let generation = generation + 1;
                                     subscription.store(generation, Ordering::Relaxed);
@@ -225,6 +250,10 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                                                 let _ = sender.blocking_send(Update::Closed(id, generation));
                                             }
                                         });
+                                    } else if editor.shared_windows() {
+                                        shared_windows.remove(&editor.id);
+                                        interactions.remove(&editor.id);
+                                        if let Some(operator) = operators.remove(&editor.id) { let _ = operator.await; }
                                     } else if let Some(destination) = interactions.get(&command.editor) {
                                         if timeout(SEND_TIMEOUT, destination.send(command.operation)).await.is_err() { break; }
                                     }
@@ -245,7 +274,13 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                         if windows[&id].1.load(Ordering::Relaxed) == generation => {
                             let (editor, subscription) = &windows[&id];
                             subscription.store(generation + 1, Ordering::Relaxed);
-                            let _ = current_editor(editor, &warm).set_visible(false);
+                            if let Some(window) = shared_windows.remove(&id) {
+                                let _ = window.set_visible(false);
+                                interactions.remove(&id);
+                                if let Some(operator) = operators.remove(&id) { let _ = operator.await; }
+                            } else {
+                                let _ = current_editor(editor, &warm).set_visible(false);
+                            }
                             if editor.bundle.is_some() && let Some(previous) = warm.as_mut() {
                                 previous.invalidate(id);
                             }
@@ -260,13 +295,27 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                 };
                 if !send(&mut socket, message).await { break; }
             }
+            edit = shared_edits.recv() => {
+                if let Ok((id, parameter, value)) = edit
+                    && shared_windows.contains_key(&id)
+                    && windows[&id].1.load(Ordering::Relaxed) % 2 == 1
+                    && !send(&mut socket, Message::Text(serde_json::json!(
+                        {"editor": id, "parameter": parameter, "value": value}
+                    ).to_string().into())).await
+                {
+                    break;
+                }
+            }
             _ = captures.join_next(), if !captures.is_empty() => {}
         }
     }
     drop(receiver);
     for (editor, subscription) in windows.values() {
         if subscription.swap(0, Ordering::Relaxed) % 2 == 1 {
-            let _ = current_editor(editor, &warm).set_visible(false);
+            let _ = shared_windows
+                .get(&editor.id)
+                .unwrap_or_else(|| current_editor(editor, &warm))
+                .set_visible(false);
         }
     }
     drop(interactions);
@@ -290,7 +339,7 @@ fn connect_input(
     sender: &mpsc::Sender<Update>,
 ) -> Option<(
     mpsc::Sender<interaction::Operation>,
-    tokio::task::JoinHandle<()>,
+    Option<tokio::task::JoinHandle<()>>,
     tokio::task::JoinHandle<()>,
 )> {
     let base = editor.pipe.clone()?;
@@ -300,13 +349,16 @@ fn connect_input(
     let id = editor.id;
     let window = editor.window;
     let input = base.clone();
-    let reader = tokio::spawn(async move {
-        if let Err(error) = interaction::edits(base, id, outputs).await {
-            eprintln!("VST3 editor preview {id} edit pipe: {error}");
-        }
+    let multiplexed = editor.multiplexed().then_some(id);
+    let reader = multiplexed.is_none().then(|| {
+        tokio::spawn(async move {
+            if let Err(error) = interaction::edits(base, id, outputs).await {
+                eprintln!("VST3 editor preview {id} edit pipe: {error}");
+            }
+        })
     });
     let operator = tokio::task::spawn_blocking(move || {
-        if let Err(error) = interaction::interact(&display, window, &input, requests) {
+        if let Err(error) = interaction::interact(&display, window, &input, multiplexed, requests) {
             eprintln!("VST3 editor preview {id} input: {error}");
         }
     });

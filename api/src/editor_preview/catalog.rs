@@ -39,6 +39,23 @@ enum EditorProcess {
 }
 
 impl Editor {
+    pub(super) fn shared_windows(&self) -> bool {
+        self.bundle.is_some()
+            && std::env::var(SHARED_DISPLAY_ENV).as_deref() == Ok(self.display.as_str())
+    }
+
+    pub(super) fn multiplexed(&self) -> bool {
+        matches!(self.process, EditorProcess::Reusable)
+    }
+
+    pub(super) fn tile_position(&self) -> (i32, i32) {
+        let tile = i32::from(self.id) - 1;
+        (
+            tile % TILE_COLUMNS * TILE_WIDTH,
+            tile / TILE_COLUMNS * TILE_HEIGHT,
+        )
+    }
+
     pub(super) fn place_on_shared_display(
         &self,
         tile: i32,
@@ -77,6 +94,9 @@ impl Editor {
         match &self.process {
             EditorProcess::External => Ok(()),
             EditorProcess::Reusable => {
+                if visible {
+                    return Ok(());
+                }
                 use rustix::fs::{Mode, OFlags, open};
                 let pipe = self.pipe.as_ref().ok_or(Errno::INVAL)?;
                 let fd = open(
@@ -84,8 +104,8 @@ impl Editor {
                     OFlags::WRONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
                     Mode::empty(),
                 )?;
-                let command = if visible { b"SHOW\n" } else { b"HIDE\n" };
-                if rustix::io::write(&fd, command)? != command.len() {
+                let command = format!("CLOSE {}\n", self.id);
+                if rustix::io::write(&fd, command.as_bytes())? != command.len() {
                     return Err(Errno::IO);
                 }
                 Ok(())

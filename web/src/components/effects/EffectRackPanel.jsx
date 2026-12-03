@@ -40,8 +40,19 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
       return nativeViews[index] === slot.kind ? [{ classId, occurrence }] : [];
     });
   }, [populated, nativeViews]);
-  const { phase, editors, send } = useEditorPreviews(openEditors.length > 0, applyNativeEdit, vstView.frameRate, openEditors);
+  const { phase, editors, send, sharedWindows } = useEditorPreviews(openEditors.length > 0, applyNativeEdit, vstView.frameRate, openEditors);
   const instances = new Map();
+  function toggleNativeView(index, slot, plugin, native) {
+    setNativeViews(previous => {
+      const next = { ...previous, [index]: native ? undefined : slot.kind };
+      if (!native && !sharedWindows && isWindowsEffect(plugin)) {
+        for (const other of populated) {
+          if (other.index !== index && isWindowsEffect(other.plugin)) delete next[other.index];
+        }
+      }
+      return next;
+    });
+  }
 
   const { groupProps, controls } = useEffectReorder(rack, populated, save, busy);
 
@@ -62,17 +73,6 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
     return available > used;
   }
 
-  function toggleNativeView(index, slot, plugin, native) {
-    setNativeViews(previous => {
-      const next = { ...previous, [index]: native ? undefined : slot.kind };
-      if (!native && isWindowsEffect(plugin)) {
-        for (const other of populated) {
-          if (other.index !== index && isWindowsEffect(other.plugin)) delete next[other.index];
-        }
-      }
-      return next;
-    });
-  }
 
   function remove(index) {
     const left = leftSource(rack, index);

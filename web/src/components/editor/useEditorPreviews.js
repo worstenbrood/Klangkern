@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyEditorPatch, editorWebSocketProtocol, effectEditorSocketPath } from './editorPreviewProtocol.js';
 
-const disconnected = { phase: 'connecting', editors: [] };
+const disconnected = { phase: 'connecting', editors: [], sharedWindows: false };
 const reconnectDelays = [300, 900, 2000, 4000];
 
 export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) {
@@ -26,7 +26,8 @@ export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) 
     url.searchParams.set('fps', frameRate);
     const connect = () => {
       const editors = new Map();
-      const publish = phase => setState({ phase, editors: [...editors.values()] });
+      let sharedWindows = false;
+      const publish = phase => setState({ phase, editors: [...editors.values()], sharedWindows });
       const socket = new WebSocket(url, editorWebSocketProtocol);
       connection.current = socket;
       subscribed.current = new Set();
@@ -39,6 +40,7 @@ export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) 
           try { message = JSON.parse(event.data); }
           catch { socket.close(); return; }
           if (Array.isArray(message.editors)) {
+            sharedWindows = message.sharedWindows === true;
             for (const { id, title, classId } of message.editors) {
               const canvas = document.createElement('canvas');
               const context = canvas.getContext('2d', { alpha: false });

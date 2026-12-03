@@ -232,17 +232,7 @@ fi
 
 if $shared_display_enabled; then
     [[ $first_display =~ ^:[0-9]+$ ]]
-    entries=("$first_display" "$first_bundle" "$first_class" "$@")
-    native_tiles=0
-    windows_tile=0
-    for (( index=1; index<${#entries[@]}; index+=editor_args )); do
-        if is_windows_bundle "${entries[index]}"; then
-            windows_tile=1
-        else
-            native_tiles=$((native_tiles + 1))
-        fi
-    done
-    slots=$((native_tiles + windows_tile))
+    slots=$((1 + $# / editor_args))
     columns=$((slots < tile_columns ? slots : tile_columns))
     rows=$(((slots + tile_columns - 1) / tile_columns))
     export KLANGKERN_EDITOR_SHARED_DISPLAY=$first_display

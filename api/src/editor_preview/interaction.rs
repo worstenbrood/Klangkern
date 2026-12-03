@@ -89,6 +89,7 @@ pub(super) fn interact(
     display: &str,
     window: u32,
     base: &str,
+    multiplexed: Option<u16>,
     mut commands: mpsc::Receiver<Operation>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use std::{fs::OpenOptions, io::Write, os::unix::fs::OpenOptionsExt};
@@ -179,7 +180,11 @@ pub(super) fn interact(
                 for (id, value) in values {
                     if (0.0..=1.0).contains(&value) {
                         use std::fmt::Write as _;
-                        let _ = writeln!(lines, "{id} {value}");
+                        if let Some(editor) = multiplexed {
+                            let _ = writeln!(lines, "PARAM {editor} {id} {value}");
+                        } else {
+                            let _ = writeln!(lines, "{id} {value}");
+                        }
                     }
                 }
                 let _ = output.write_all(lines.as_bytes());

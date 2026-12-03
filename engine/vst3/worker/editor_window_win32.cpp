@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <iostream>
 #include <memory>
+#include <map>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -23,6 +25,8 @@ constexpr int maximum_height = 1200;
 constexpr DWORD input_buffer_size = 1024;
 constexpr DWORD shutdown_wait_ms = 25;
 constexpr UINT parameter_input = WM_APP + 1;
+constexpr UINT close_editor = WM_APP + 2;
+constexpr unsigned maximum_editors = 16;
 
 struct CloseWinHandle {
     void operator()(HANDLE handle) const noexcept { CloseHandle(handle); }
@@ -92,8 +96,6 @@ private:
     DWORD length{};
 };
 
-ParameterPipe* host_parameters{};
-
 bool valid(const ViewRect& rect)
 {
     return rect.getWidth() > 0 && rect.getWidth() <= maximum_width
@@ -110,7 +112,8 @@ void resize(HWND window, const ViewRect& rect)
 
 class Frame final : public IPlugFrame, public IComponentHandler {
 public:
-    Frame(HWND window, IEditController& controller) : window(window), controller(controller) {}
+    Frame(HWND window, IEditController& controller, unsigned editor = 0)
+        : window(window), controller(controller), editor(editor) {}
 
     tresult PLUGIN_API queryInterface(const TUID id, void** object) override
     {
@@ -135,7 +138,9 @@ public:
     {
         if (syncing) return kResultOk;
         if (!std::isfinite(value) || value < 0 || value > 1) return kInvalidArgument;
-        return std::printf("%u %.9g\n", id, value) > 0 && std::fflush(stdout) == 0 ? kResultOk : kResultFalse;
+        const auto written = editor ? std::printf("EDIT %u %u %.9g\n", editor, id, value)
+                                    : std::printf("%u %.9g\n", id, value);
+        return written > 0 && std::fflush(stdout) == 0 ? kResultOk : kResultFalse;
     }
 
     tresult PLUGIN_API resizeView(IPlugView* view, ViewRect* size) override
@@ -157,21 +162,26 @@ public:
                 ShowWindow(window, SW_HIDE);
             unsigned id;
             double value;
-            if (std::sscanf(input.substr(0, end).c_str(), "%u %lf", &id, &value) == 2
-                && std::isfinite(value) && value >= 0 && value <= 1) {
-                syncing = true;
-                controller.setParamNormalized(id, value);
-                syncing = false;
-            }
+            if (std::sscanf(input.substr(0, end).c_str(), "%u %lf", &id, &value) == 2)
+                set_parameter(id, value);
             input.erase(0, end + 1);
         }
         if (input.size() > input_buffer_size) input.clear();
         return true;
     }
 
+    void set_parameter(ParamID id, ParamValue value)
+    {
+        if (!std::isfinite(value) || value < 0 || value > 1) return;
+        syncing = true;
+        controller.setParamNormalized(id, value);
+        syncing = false;
+    }
+
 private:
     HWND window;
     IEditController& controller;
+    unsigned editor;
     std::string input;
     bool syncing{};
 };
@@ -179,11 +189,71 @@ private:
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
     if (message == WM_CLOSE) {
-        PostQuitMessage(0);
+        const auto editor = GetWindowLongPtrW(window, GWLP_USERDATA);
+        if (editor) PostThreadMessageW(GetCurrentThreadId(), close_editor, editor, 0);
+        else PostQuitMessage(0);
         return 0;
     }
     return DefWindowProcW(window, message, wparam, lparam);
 }
+
+HINSTANCE register_window_class()
+{
+    const auto instance = GetModuleHandleW(nullptr);
+    WNDCLASSW definition{};
+    definition.lpfnWndProc = window_proc;
+    definition.hInstance = instance;
+    definition.lpszClassName = window_class;
+    if (!RegisterClassW(&definition) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        throw std::runtime_error("Could not register the Windows VST3 window");
+    return instance;
+}
+
+class HostedWindow {
+public:
+    explicit HostedWindow(std::unique_ptr<WindowsEditorPlugin> plugin) : plugin(std::move(plugin)) {}
+
+    void open(unsigned id, int x, int y)
+    {
+        auto& controller = plugin->controller();
+        view = owned(controller.createView(ViewType::kEditor));
+        ViewRect bounds;
+        if (!view || view->isPlatformTypeSupported(kPlatformTypeHWND) != kResultOk
+            || view->getSize(&bounds) != kResultOk || !valid(bounds))
+            throw std::runtime_error("This VST3 has no compatible Windows editor");
+        const auto title = std::wstring(window_title) + L" " + std::to_wstring(id);
+        window = CreateWindowExW(0, window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+            x, y, bounds.getWidth(), bounds.getHeight(), nullptr, nullptr, register_window_class(), nullptr);
+        if (!window) throw std::runtime_error("Could not create the Windows VST3 window");
+        SetWindowLongPtrW(window, GWLP_USERDATA, id);
+        resize(window, bounds);
+        frame = std::make_unique<Frame>(window, controller, id);
+        controller.setComponentHandler(frame.get());
+        view->setFrame(frame.get());
+        attached = view->attached(window, kPlatformTypeHWND) == kResultOk;
+        if (!attached) throw std::runtime_error("VST3 editor refused its HWND parent");
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+    }
+
+    ~HostedWindow()
+    {
+        if (attached) view->removed();
+        if (frame) {
+            view->setFrame(nullptr);
+            plugin->controller().setComponentHandler(nullptr);
+        }
+        if (window) DestroyWindow(window);
+    }
+
+    void set_parameter(ParamID parameter, ParamValue value) { frame->set_parameter(parameter, value); }
+
+private:
+    std::unique_ptr<WindowsEditorPlugin> plugin;
+    IPtr<IPlugView> view;
+    HWND window{};
+    std::unique_ptr<Frame> frame;
+    bool attached{};
+};
 }
 
 int run_vst3_editor(IEditController& controller)
@@ -193,20 +263,13 @@ int run_vst3_editor(IEditController& controller)
     if (!view || view->isPlatformTypeSupported(kPlatformTypeHWND) != kResultOk
         || view->getSize(&bounds) != kResultOk || !valid(bounds))
         throw std::runtime_error("This VST3 has no compatible Windows editor");
-    auto private_parameters = host_parameters ? nullptr : std::make_unique<ParameterPipe>();
-    auto& parameters = host_parameters ? *host_parameters : *private_parameters;
-    const auto instance = GetModuleHandleW(nullptr);
-    WNDCLASSW definition{};
-    definition.lpfnWndProc = window_proc;
-    definition.hInstance = instance;
-    definition.lpszClassName = window_class;
-    if (!RegisterClassW(&definition) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
-        throw std::runtime_error("Could not register the Windows VST3 window");
+    ParameterPipe parameters;
+    const auto instance = register_window_class();
     const auto window = CreateWindowExW(0, window_class, window_title, WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, bounds.getWidth(), bounds.getHeight(), nullptr, nullptr, instance, nullptr);
     if (!window)
         throw std::runtime_error("Could not create the Windows VST3 window");
-    if (private_parameters && !parameters.start()) {
+    if (!parameters.start()) {
         DestroyWindow(window);
         throw std::runtime_error("Could not start the Windows editor parameter reader");
     }
@@ -222,8 +285,8 @@ int run_vst3_editor(IEditController& controller)
         while (GetMessageW(&message, nullptr, 0, 0) > 0) {
             if (!message.hwnd && message.message == parameter_input) {
                 const bool keep_open = frame.sync_parameters(parameters.payload());
-                if (keep_open || host_parameters) parameters.release();
                 if (!keep_open) break;
+                parameters.release();
             } else {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
@@ -239,15 +302,19 @@ int run_vst3_editor(IEditController& controller)
     return 0;
 }
 
-int run_windows_editor_host(int (*open_editor)(const std::string&, const std::string&))
+int run_windows_editor_host(WindowsEditorLoad load)
 {
     ParameterPipe parameters;
     if (!parameters.start()) return 1;
-    host_parameters = &parameters;
     std::cout << "WINDOWS_HOST_READY" << std::endl;
+    std::map<unsigned, std::unique_ptr<HostedWindow>> windows;
     std::string input;
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (!message.hwnd && message.message == close_editor) {
+            windows.erase(static_cast<unsigned>(message.wParam));
+            continue;
+        }
         if (message.hwnd || message.message != parameter_input) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -255,32 +322,45 @@ int run_windows_editor_host(int (*open_editor)(const std::string&, const std::st
         }
         input.append(parameters.payload());
         parameters.release();
-        const auto end = input.find('\n');
-        if (end == std::string::npos) {
-            if (input.size() > input_buffer_size) break;
-            continue;
+        for (auto end = input.find('\n'); end != std::string::npos; end = input.find('\n')) {
+            std::istringstream request(input.substr(0, end));
+            input.erase(0, end + 1);
+            std::string operation;
+            unsigned id{};
+            if (!(request >> operation)) continue;
+            if (operation == "QUIT") return 0;
+            if (!(request >> id) || !id || id > maximum_editors) continue;
+            if (operation == "CLOSE") {
+                windows.erase(id);
+            } else if (operation == "PARAM") {
+                unsigned parameter;
+                double value;
+                const auto editor = windows.find(id);
+                if (editor != windows.end() && request >> parameter >> value)
+                    editor->second->set_parameter(parameter, value);
+            } else if (operation == "OPEN") {
+                try {
+                    int x{}, y{};
+                    std::string name, class_id;
+                    if (!(request >> x >> y >> class_id) || x < 0 || y < 0 || x > 10000 || y > 10000
+                        || !std::getline(request >> std::ws, name)
+                        || name.size() <= 5 || name.find_first_of("\\/:\t\r") != std::string::npos
+                        || name.compare(name.size() - 5, 5, ".vst3") != 0
+                        || class_id.size() != 32
+                        || class_id.find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos)
+                        throw std::runtime_error("Invalid Windows editor open request");
+                    windows.erase(id);
+                    auto editor = std::make_unique<HostedWindow>(load("Z:\\plugins\\" + name, class_id));
+                    editor->open(id, x, y);
+                    windows.emplace(id, std::move(editor));
+                    std::cout << "READY " << id << std::endl;
+                } catch (const std::exception& error) {
+                    std::cerr << "Windows editor " << id << ": " << error.what() << '\n';
+                    std::cout << "FAILED " << id << std::endl;
+                }
+            }
         }
-        const auto request = input.substr(0, end);
-        input.clear();
-        if (request == "QUIT") break;
-        if (request == "CLOSE") {
-            std::cout << "WINDOWS_EDITOR_CLOSED" << std::endl;
-            continue;
-        }
-        constexpr std::string_view prefix = "OPEN\t";
-        const auto separator = request.find('\t', prefix.size());
-        if (request.rfind(prefix, 0) != 0 || separator == std::string::npos) continue;
-        const auto name = request.substr(prefix.size(), separator - prefix.size());
-        const auto id = request.substr(separator + 1);
-        if (name.size() <= 5 || name.find_first_of("\\/:\t\r") != std::string::npos
-            || name.compare(name.size() - 5, 5, ".vst3") != 0
-            || id.size() != 32 || id.find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos) {
-            std::cout << "WINDOWS_EDITOR_FAILED" << std::endl;
-            continue;
-        }
-        const int status = open_editor("Z:\\plugins\\" + name, id);
-        std::cout << (status == 0 ? "WINDOWS_EDITOR_CLOSED" : "WINDOWS_EDITOR_FAILED") << std::endl;
+        if (input.size() > input_buffer_size) break;
     }
-    host_parameters = nullptr;
     return 0;
 }

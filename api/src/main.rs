@@ -5,6 +5,8 @@ mod engine;
 mod http;
 mod settings;
 mod streaming;
+#[cfg(target_os = "linux")]
+mod worker_status;
 
 #[cfg(test)]
 mod tests;

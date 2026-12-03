@@ -15,6 +15,7 @@ const connectionLabels = {
 };
 const PresetDialog = React.lazy(() => import('./components/presets/Presets.jsx').then(module => ({ default: module.PresetDialog })));
 const stereoMixerPreference = 'klangkern.stereoMixer';
+const workerStatusPath = '/status';
 
 function storedStereoMixer() {
   try { return localStorage.getItem(stereoMixerPreference) === 'true'; }
@@ -56,6 +57,9 @@ function App() {
   const [effectType, setEffectType] = useState('internal');
   const [stereoMixer, setStereoMixer] = useState(storedStereoMixer);
   const requests = React.useRef({});
+  const statusSocket = React.useRef(null);
+  const wantsWorkers = React.useRef(false);
+  const [workerStatus, setWorkerStatus] = useState(undefined);
 
   function changeStereoMixer(enabled) {
     setStereoMixer(enabled);
@@ -76,9 +80,17 @@ function App() {
     function connect() {
       let status = null;
       socket = new WebSocket(url);
+      statusSocket.current = socket;
+      socket.onopen = () => {
+        if (active && wantsWorkers.current) socket.send(JSON.stringify({ workerStatus: true }));
+      };
       socket.onmessage = event => {
         if (!active) return;
         const message = JSON.parse(event.data);
+        if (message && Object.hasOwn(message, 'workerStatus')) {
+          if (wantsWorkers.current) setWorkerStatus(message.workerStatus);
+          return;
+        }
         const previousServerRackRevision = status?.effectRack?.revision;
         if (message?.delta) {
           if (!status) return;
@@ -110,6 +122,7 @@ function App() {
         if (!active) return;
         setData(null);
         setConfiguration(null);
+        setWorkerStatus(undefined);
         setConnectionStatus('reconnecting');
         retry = setTimeout(connect, 1000);
       };
@@ -118,9 +131,26 @@ function App() {
     return () => {
       active = false;
       clearTimeout(retry);
+      statusSocket.current = null;
       socket.close();
     };
   }, []);
+
+  useEffect(() => {
+    function updateSubscription() {
+      const enabled = path === workerStatusPath && !document.hidden;
+      if (enabled === wantsWorkers.current) return;
+      wantsWorkers.current = enabled;
+      if (!enabled) setWorkerStatus(undefined);
+      const socket = statusSocket.current;
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ workerStatus: enabled }));
+      }
+    }
+    updateSubscription();
+    document.addEventListener('visibilitychange', updateSubscription);
+    return () => document.removeEventListener('visibilitychange', updateSubscription);
+  }, [path]);
 
   async function change(id, key, value) {
     const control = `${id}/${key}`;
@@ -280,6 +310,7 @@ function App() {
                 <View data={data} inputs={inputs} outputs={outputs} change={change} rackBusy={rackBusy}
                   saveRack={saveRack} effectType={effectType} setEffectType={setEffectType}
                   revision={item.label === 'Settings' ? configuration?.audio : configuration?.presets}
+                  workerStatus={workerStatus}
                   runtime={configuration?.runtime} patchToolbar={patchToolbar} savedPreset={savedPreset}
                   stereoMixer={stereoMixer} changeStereoMixer={changeStereoMixer} />
               </Suspense>

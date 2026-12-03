@@ -7,8 +7,10 @@ import http.client
 import json
 import os
 import re
+import select
 import socket
 import struct
+from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 
@@ -27,7 +29,8 @@ def request(base, method, path, status, body=None, raw=None):
         connection.close()
 
 
-def websocket(base, path, expected, origin=None):
+@contextmanager
+def websocket_connection(base, path, expected, origin=None):
     with socket.create_connection((base.hostname, base.port), timeout=5) as connection:
         headers = [
             f"GET {path} HTTP/1.1", f"Host: {base.netloc}", "Connection: Upgrade",
@@ -41,16 +44,48 @@ def websocket(base, path, expected, origin=None):
             status = int(stream.readline().split()[1])
             assert status == expected, (path, status)
             if status != 101:
-                return None
+                yield None, None
+                return
             while (line := stream.readline()) != b"\r\n":
                 assert line, "WebSocket headers were truncated"
-            opcode, size = stream.read(2)
-            assert opcode == 0x81 and size < 128, (opcode, size)
-            if size == 126:
-                size = struct.unpack(">H", stream.read(2))[0]
-            elif size == 127:
-                size = struct.unpack(">Q", stream.read(8))[0]
-            return json.loads(stream.read(size))
+            yield connection, stream
+
+
+def websocket_message(stream):
+    opcode, size = stream.read(2)
+    assert opcode == 0x81 and size < 128, (opcode, size)
+    if size == 126:
+        size = struct.unpack(">H", stream.read(2))[0]
+    elif size == 127:
+        size = struct.unpack(">Q", stream.read(8))[0]
+    return json.loads(stream.read(size))
+
+
+def websocket(base, path, expected, origin=None):
+    with websocket_connection(base, path, expected, origin) as (_, stream):
+        return websocket_message(stream) if stream else None
+
+
+def send_subscription(connection, enabled):
+    data = json.dumps({"workerStatus": enabled}).encode()
+    mask = os.urandom(4)
+    connection.sendall(bytes((0x81, 0x80 | len(data))) + mask
+                       + bytes(value ^ mask[index % 4] for index, value in enumerate(data)))
+
+
+def check_worker_subscription(base):
+    path = "/api/status/ws?configuration=1&delta=1"
+    with websocket_connection(base, path, 101) as (subscribed, stream), \
+            websocket_connection(base, path, 101) as (observer, observer_stream):
+        assert "workerStatus" not in websocket_message(stream)
+        assert "workerStatus" not in websocket_message(observer_stream)
+        send_subscription(subscribed, True)
+        payload = websocket_message(stream)
+        assert "workerStatus" in payload, payload
+        if payload["workerStatus"] is not None:
+            assert any(group["kind"] == "services" for group in payload["workerStatus"]), payload
+        send_subscription(subscribed, False)
+        assert not select.select([subscribed, observer], [], [], 3.5)[0]
 
 
 def main():
@@ -94,9 +129,10 @@ def main():
     payload = websocket(base, "/api/status/ws?configuration=1&delta=1", 101, f"http://{base.netloc}")
     assert set(payload["configuration"]) == {"audio", "presets", "runtime"}
     websocket(base, "/api/status/ws", 403, "http://example.invalid")
+    check_worker_subscription(base)
     if options.web:
         index = request(base, "GET", "/", 200)
-        for view in ("/mixer", "/mixer/patchbay", "/effects", "/effects/patchbay", "/presets", "/settings"):
+        for view in ("/mixer", "/mixer/patchbay", "/effects", "/effects/patchbay", "/presets", "/status", "/settings"):
             assert request(base, "GET", view, 200) == index
         asset = re.search(rb'src="(/assets/[^"]+)"', index)
         assert asset, "The React entry asset was missing from index.html"

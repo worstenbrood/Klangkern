@@ -17,5 +17,6 @@ pub(super) const WEB_VIEWS: &[&str] = &[
     "/effects",
     "/effects/patchbay",
     "/presets",
+    "/status",
     "/settings",
 ];

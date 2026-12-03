@@ -52,6 +52,7 @@ The web views have bookmarkable URLs. The app loads each view when you first ope
 | Effects | `/effects` |
 | Effects patchbay | `/effects/patchbay` |
 | Presets | `/presets` |
+| Worker status | `/status` |
 | Settings | `/settings` |
 
 Configure JACK realtime permissions through the package setup; log out and back in if group membership changes. Use `aplay -l` and `arecord -l` to find the exact ALSA card, replace CARD_ID below. Do not start a second JACK server if one already runs. Stop competing sound servers if they own the device.
@@ -112,6 +113,10 @@ jack_lsp -c
 ```
 
 Check that each `klangkern:out_N` is connected to its matching `system:playback_N`. Leave the outputs muted until you are ready to test at low volume.
+
+### Inspect running workers
+
+The **Status** tab groups services, VST3 audio workers and editors by type. It shows the process ID, activity and proportional resident memory (PSS) when Linux exposes it. A Wine worker's memory includes its sandbox processes. The browser enables worker samples on the existing status WebSocket while this page is visible and disables them when leaving it.
 
 ### Choose the ALSA device in Settings
 

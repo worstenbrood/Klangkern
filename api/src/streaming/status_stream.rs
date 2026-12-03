@@ -1,4 +1,6 @@
-use super::{cpu_load::CpuLoad, delta::delta, memory_usage::MemoryUsage};
+use super::{
+    cpu_load::CpuLoad, delta::delta, memory_usage::MemoryUsage, worker_stream::WorkerStream,
+};
 use crate::{
     engine::{Engine, project},
     settings::Settings,
@@ -17,7 +19,10 @@ use tokio::{
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Clone)]
-pub struct StatusStream(Arc<watch::Sender<Option<Arc<Snapshot>>>>);
+pub struct StatusStream {
+    status: Arc<watch::Sender<Option<Arc<Snapshot>>>>,
+    pub(super) workers: WorkerStream,
+}
 
 pub(super) struct Snapshot {
     pub(super) value: Value,
@@ -61,10 +66,11 @@ impl Snapshot {
 
 impl StatusStream {
     pub(super) fn subscribe(&self) -> watch::Receiver<Option<Arc<Snapshot>>> {
-        self.0.subscribe()
+        self.status.subscribe()
     }
 
     pub fn start(engine: Engine, settings: Arc<Settings>) -> Self {
+        let workers = WorkerStream::start(engine.clone());
         let (sender, _) = watch::channel(None);
         let sender = Arc::new(sender);
         let owner = Arc::downgrade(&sender);
@@ -108,7 +114,10 @@ impl StatusStream {
                 })));
             }
         });
-        Self(sender)
+        Self {
+            status: sender,
+            workers,
+        }
     }
 }
 

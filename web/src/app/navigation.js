@@ -4,6 +4,7 @@ export const tabs = [
   { label: 'Mixer', path: '/mixer', patch: '/mixer/patchbay', backLabel: 'Back to mixer' },
   { label: 'Effects', path: '/effects', patch: '/effects/patchbay', backLabel: 'Back to effects rack' },
   { label: 'Presets', path: '/presets' },
+  { label: 'Status', path: '/status' },
   { label: 'Settings', path: '/settings' },
 ];
 
@@ -13,6 +14,7 @@ const views = new Map([
   ['/effects', lazy(() => import('../views/EffectsView.jsx'))],
   ['/effects/patchbay', lazy(() => import('../views/EffectsPatchbayView.jsx'))],
   ['/presets', lazy(() => import('../components/presets/Presets.jsx').then(module => ({ default: module.Presets })))],
+  ['/status', lazy(() => import('../views/StatusView.jsx'))],
   ['/settings', lazy(() => import('../components/settings/AudioSettings.jsx').then(module => ({ default: module.AudioSettings })))],
 ]);
 

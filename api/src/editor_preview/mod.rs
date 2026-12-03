@@ -152,6 +152,12 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                                 if active != (generation % 2 == 1) {
                                     let generation = generation + 1;
                                     subscription.store(generation, Ordering::Relaxed);
+                                    if let Err(error) = editor.set_visible(active) {
+                                        eprintln!("VST3 editor preview {}: {error}", editor.id);
+                                        subscription.store(generation + (generation % 2), Ordering::Relaxed);
+                                        if active && !send(&mut socket, closed(editor.id)).await { break; }
+                                        continue;
+                                    }
                                     if active {
                                         if captures.len() >= MAX_EDITORS * 2 { break; }
                                         let sender = sender.clone();
@@ -166,9 +172,11 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                                                 let _ = sender.blocking_send(Update::Closed(id, generation));
                                             }
                                         });
+                                    } else if let Some(destination) = interactions.get(&command.editor) {
+                                        if timeout(SEND_TIMEOUT, destination.send(command.operation)).await.is_err() { break; }
                                     }
                                 }
-                            } else if let Some(destination) = interactions.get(&command.editor) {
+                            } else if generation % 2 == 1 && let Some(destination) = interactions.get(&command.editor) {
                                 if timeout(SEND_TIMEOUT, destination.send(command.operation)).await.is_err() { break; }
                             }
                         }
@@ -181,8 +189,14 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
                     Some(Update::Pixels(id, generation, patch))
                         if windows[&id].1.load(Ordering::Relaxed) == generation => Message::Binary(patch.into()),
                     Some(Update::Closed(id, generation))
-                        if windows[&id].1.load(Ordering::Relaxed) == generation => Message::Text(serde_json::json!({"closed": id}).to_string().into()),
-                    Some(Update::Parameter(editor, parameter, value)) => Message::Text(
+                        if windows[&id].1.load(Ordering::Relaxed) == generation => {
+                            let (editor, subscription) = &windows[&id];
+                            subscription.store(generation + 1, Ordering::Relaxed);
+                            let _ = editor.set_visible(false);
+                            closed(id)
+                        }
+                    Some(Update::Parameter(editor, parameter, value))
+                        if windows[&editor].1.load(Ordering::Relaxed) % 2 == 1 => Message::Text(
                         serde_json::json!({"editor": editor, "parameter": parameter, "value": value}).to_string().into()
                     ),
                     None => break,
@@ -194,8 +208,10 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
         }
     }
     drop(receiver);
-    for (_, subscription) in windows.values() {
-        subscription.store(0, Ordering::Relaxed);
+    for (editor, subscription) in windows.values() {
+        if subscription.swap(0, Ordering::Relaxed) % 2 == 1 {
+            let _ = editor.set_visible(false);
+        }
     }
     drop(interactions);
     for reader in readers {
@@ -205,4 +221,8 @@ async fn stream(mut socket: WebSocket, editors: Vec<Editor>, frame_interval: Dur
         let _ = operator.await;
     }
     captures.join_all().await;
+}
+
+fn closed(id: u16) -> Message {
+    Message::Text(serde_json::json!({"closed": id}).to_string().into())
 }

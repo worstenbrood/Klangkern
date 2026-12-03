@@ -1,4 +1,9 @@
+use rustix::{
+    io::{Errno, Result},
+    process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal},
+};
 use serde::Serialize;
+use std::{fs, os::fd::OwnedFd};
 
 pub(super) const MAX_EDITORS: usize = 8;
 const CLASS_ID_LENGTH: usize = 32;
@@ -16,18 +21,54 @@ pub(super) struct Editor {
     pub(super) window: u32,
     #[serde(skip)]
     pub(super) pipe: Option<String>,
+    #[serde(skip)]
+    process: EditorProcess,
+}
+
+enum EditorProcess {
+    External,
+    Managed(Option<OwnedFd>),
+}
+
+impl Editor {
+    pub(super) fn set_visible(&self, visible: bool) -> Result<()> {
+        match &self.process {
+            EditorProcess::External => Ok(()),
+            EditorProcess::Managed(None) => Err(Errno::SRCH),
+            EditorProcess::Managed(Some(process)) => {
+                pidfd_send_signal(process, if visible { Signal::CONT } else { Signal::STOP })
+            }
+        }
+    }
+}
+
+fn editor_process(identity: &str) -> Option<OwnedFd> {
+    let (pid, start) = identity.split_once(':')?;
+    let pid = Pid::from_raw(pid.parse().ok()?)?;
+    let process = pidfd_open(pid, PidfdFlags::empty()).ok()?;
+    let stat = fs::read_to_string(format!("/proc/{}/stat", pid.as_raw_pid())).ok()?;
+    let (_, fields) = stat.rsplit_once(") ")?;
+    (fields.split_whitespace().nth(19)? == start).then_some(process)
 }
 
 pub(super) fn parse_editors(config: &str) -> Option<Vec<Editor>> {
     let mut editors: Vec<Editor> = Vec::new();
     for (index, line) in config.lines().enumerate() {
-        let mut fields = line.splitn(5, '\t');
+        let mut fields = line.split('\t');
         let display = fields.next()?;
         let window = fields.next()?;
         let class_id = fields.next()?;
         let title = fields.next()?;
-        let pipe = fields.next().map(str::to_owned);
-        if index >= MAX_EDITORS
+        let pipe = fields
+            .next()
+            .filter(|path| !path.is_empty())
+            .map(str::to_owned);
+        let process = match fields.next() {
+            Some(identity) => EditorProcess::Managed(editor_process(identity)),
+            None => EditorProcess::External,
+        };
+        if fields.next().is_some()
+            || index >= MAX_EDITORS
             || class_id.len() != CLASS_ID_LENGTH
             || !class_id.bytes().all(|byte| byte.is_ascii_hexdigit())
             || title.is_empty()
@@ -57,6 +98,7 @@ pub(super) fn parse_editors(config: &str) -> Option<Vec<Editor>> {
             display: display.into(),
             window,
             pipe,
+            process,
         });
     }
     (!editors.is_empty()).then_some(editors)

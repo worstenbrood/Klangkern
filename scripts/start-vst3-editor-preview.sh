@@ -8,6 +8,7 @@ screen_geometry=1920x1200x24
 startup_retries=100
 startup_poll_seconds=.05
 editor_start_timeout_seconds=10
+editor_warmup_seconds=2
 
 if (( $# < required_args || ($# - required_args) % editor_args != 0 || ($# - required_args) / editor_args >= max_editors )); then
     printf 'Usage: %s :DISPLAY PROBE BUNDLE CLASS_ID API_BINARY [:DISPLAY BUNDLE CLASS_ID ...]\n' "$0" >&2
@@ -36,6 +37,21 @@ api_authority="$work/api.Xauthority"
 files+=("$api_authority")
 touch "$api_authority"
 windows=
+
+# Bubblewrap stays running as supervisor. Freeze only the sandboxed editor.
+find_editor_process() {
+    local pid=$1 name children child
+    IFS= read -r name <"/proc/$pid/comm" || return 1
+    if [[ $name == probe ]]; then
+        printf '%s\n' "$pid"
+        return
+    fi
+    children=$(<"/proc/$pid/task/$pid/children") || return 1
+    for child in $children; do
+        if find_editor_process "$child"; then return; fi
+    done
+    return 1
+}
 
 start_editor() {
     local display=$1 bundle=$2 class=$3
@@ -79,7 +95,16 @@ start_editor() {
         printf 'VST3 editor did not open.\n' >&2
         return 1
     fi
-    printf -v windows '%s%s\t%s\t%s\t%s\t%s\n' "$windows" "$display" "$window" "$class" "$title" "$pipe"
+    # Give the editor time to finish its initial redraw before suspending it.
+    sleep "$editor_warmup_seconds"
+    local worker stat
+    local -a fields
+    worker=$(find_editor_process "$editor") || { printf 'VST3 editor process not found.\n' >&2; return 1; }
+    stat=$(<"/proc/$worker/stat")
+    read -r -a fields <<<"${stat##*) }"
+    kill -STOP "$worker"
+    printf -v windows '%s%s\t%s\t%s\t%s\t%s\t%s:%s\n' \
+        "$windows" "$display" "$window" "$class" "$title" "$pipe" "$worker" "${fields[19]}"
 }
 
 start_editor "$first_display" "$first_bundle" "$first_class"

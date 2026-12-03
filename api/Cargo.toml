@@ -15,7 +15,7 @@ tower-http = { version = "0.6", features = ["fs"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", features = ["event"] }
+rustix = { version = "1", features = ["event", "process"] }
 x11rb = { version = "0.14", features = ["damage", "xfixes", "xtest"] }
 
 [build-dependencies]

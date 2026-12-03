@@ -101,6 +101,18 @@ pub(super) fn interact(
     let mut pressed_button = 0;
     while let Some(operation) = commands.blocking_recv() {
         match operation {
+            Operation::Subscribe { active: false } if pressed_button != 0 => {
+                fake(
+                    &connection,
+                    root,
+                    xproto::BUTTON_RELEASE_EVENT,
+                    pressed_button,
+                    0,
+                    0,
+                )?;
+                connection.flush()?;
+                pressed_button = 0;
+            }
             Operation::Subscribe { .. } => {}
             Operation::Pointer {
                 x,

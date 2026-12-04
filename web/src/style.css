@@ -190,7 +190,7 @@ footer { margin-top: 14px; }
 .active-audio-card { color: #b9bdc5; }
 .audio-settings input:not([type="checkbox"]) { min-width: 0; max-width: 100%; padding: 6px; background: var(--field-surface); color: inherit; border: 1px solid var(--hardware-bezel); border-radius: 3px; font: inherit; box-shadow: var(--hardware-pressed-shadow); }
 .audio-settings form + form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--panel-border); }
-.vst3-library-trigger { margin-block-start: 10px; }
+.vst3-settings-actions { flex-wrap: wrap; }
 .vst3-library-dialog { --dialog-width: 580px; }
 .vst3-library-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .vst3-library-heading button, .vst3-library-list button, .vst3-library-confirm button { padding-inline: 8px; }
@@ -200,7 +200,16 @@ footer { margin-top: 14px; }
 .vst3-library-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
 .vst3-library-confirm p { flex: 1 1 100%; }
 .vst3-library-list { display: grid; margin: 0; padding: 0; list-style: none; }
-.vst3-library-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 6px 0; }
+.vst3-library-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  padding: 6px 0;
+}
+.vst3-library-list { grid-template-columns: minmax(0, 1fr) max-content max-content; column-gap: 12px; }
+.vst3-library-list li button { justify-self: end; }
 .vst3-library-list li + li { border-top: 1px solid var(--panel-border); }
 .vst3-library-list li span:first-child { overflow-wrap: anywhere; }
 .vst3-library-list li span:nth-child(2) { color: #b9bdc5; white-space: nowrap; }

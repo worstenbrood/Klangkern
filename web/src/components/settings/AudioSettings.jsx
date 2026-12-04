@@ -7,7 +7,7 @@ const settingsUrl = '/api/settings/audio';
 const vst3SettingsUrl = '/api/settings/vst3';
 const windowsVst3SettingsUrl = '/api/settings/vst3/windows';
 
-function Vst3Settings({ settings, saving, setSaving, update }) {
+function Vst3Settings({ settings, saving, setSaving, update, openLibrary }) {
   const [draft, setDraft] = useState(null);
   const [message, setMessage] = useState(null);
   const directory = draft ?? settings?.vst3Directory ?? '';
@@ -76,7 +76,9 @@ function Vst3Settings({ settings, saving, setSaving, update }) {
       </p>
       {scanError && scanError !== message?.text && <p role="alert">{scanError}</p>}
       {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
-      <div className="settings-actions">
+      <div className="settings-actions vst3-settings-actions">
+        <button type="button" className="mixer-button" aria-haspopup="dialog" disabled={saving}
+          onClick={openLibrary}>Manage VST3 plug-ins</button>
         <button type="submit" className="mixer-button" disabled={!settings || saving || !directory.trim()}>Save &amp; rescan</button>
       </div>
     </form>
@@ -173,11 +175,8 @@ export function AudioSettings({ data, revision, runtime }) {
       <EffectRackSettings settings={settings} saving={saving} setSaving={setSaving}
         update={changes => setSettings(current => ({ ...current, ...changes }))} />
       <Vst3Settings settings={settings} saving={saving} setSaving={setSaving}
+        openLibrary={() => setLibraryOpen(true)}
         update={changes => setSettings(current => ({ ...current, ...changes }))} />
-      <div className="settings-actions vst3-library-trigger">
-        <button type="button" className="mixer-button" aria-haspopup="dialog" disabled={saving}
-          onClick={() => setLibraryOpen(true)}>Manage VST3 plug-ins</button>
-      </div>
       {libraryOpen && <Vst3Library plugins={data?.effectPlugins} online={Boolean(data)} saving={saving}
         setSaving={setSaving} close={() => setLibraryOpen(false)} />}
       <VstViewSettings />

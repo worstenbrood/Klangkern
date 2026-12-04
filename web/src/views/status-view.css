@@ -1,5 +1,5 @@
 .worker-status { display: grid; gap: 8px; }
-.worker-group { min-width: 0; border: 1px solid #474049; border-radius: 4px; background: #22252a; }
+.worker-group { min-width: 0; border: 1px solid var(--panel-border); border-radius: 4px; background: var(--panel-surface); }
 .worker-group-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 12px; }
 .worker-group-heading h2 { margin: 0; color: #e9a365; font-size: .95rem; }
 .worker-group-heading span, .worker-empty { color: #b9bdc5; }

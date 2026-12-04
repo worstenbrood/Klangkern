@@ -31,14 +31,15 @@ mod wire {
     include!(concat!(env!("OUT_DIR"), "/klangkern.vst3worker.rs"));
 }
 
-const PLUGINS_PER_PLATFORM: u32 = 8;
+const NATIVE_PLUGIN_LIMIT: usize = 8;
+const WINDOWS_PLUGIN_LIMIT: u32 = 16;
 const BUNDLE_LIMIT: usize = 32;
 const CATALOG_LIMIT: usize = 128 * 1024;
 pub(super) const NATIVE_SCAN_BUDGET: Duration = Duration::from_secs(12);
 const NATIVE_SCAN_TIMEOUT: Duration = Duration::from_secs(3);
 const WINDOWS_SCAN_TIMEOUT: Duration = Duration::from_secs(25);
 pub(super) const WINDOWS_SCAN_BUDGET: Duration =
-    WINDOWS_SCAN_TIMEOUT.saturating_mul(PLUGINS_PER_PLATFORM);
+    WINDOWS_SCAN_TIMEOUT.saturating_mul(WINDOWS_PLUGIN_LIMIT);
 pub(super) const WINDOWS_PAGE_SIZE: usize = 4096;
 const FIRST_HASHED_KIND: u32 = 4;
 const CONTINUOUS_STEP: f64 = 0.001;
@@ -144,7 +145,7 @@ impl Workers {
         let native_spec = Group {
             script: options.scripts.join(NATIVE_WRAPPER),
             executable: Some(native.clone()),
-            limit: PLUGINS_PER_PLATFORM as usize,
+            limit: NATIVE_PLUGIN_LIMIT,
             budget: NATIVE_SCAN_BUDGET,
             command_timeout: NATIVE_SCAN_TIMEOUT,
         };
@@ -157,7 +158,7 @@ impl Workers {
                 let windows_spec = Group {
                     script: options.scripts.join(WINDOWS_WRAPPER),
                     executable: None,
-                    limit: PLUGINS_PER_PLATFORM as usize,
+                    limit: WINDOWS_PLUGIN_LIMIT as usize,
                     budget: WINDOWS_SCAN_BUDGET,
                     command_timeout: WINDOWS_SCAN_TIMEOUT,
                 };
@@ -499,7 +500,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn windows_catalog_registers_eight_classes_without_starting_workers() {
+    async fn windows_catalog_registers_up_to_sixteen_classes_without_starting_workers() {
         let directory = std::env::temp_dir().join(format!("klangkern-scan-{}", Uuid::new_v4()));
         fs::create_dir(&directory).await.unwrap();
         let script = directory.join("worker.sh");
@@ -509,7 +510,7 @@ mod tests {
         )
         .await
         .unwrap();
-        for index in 1..=9 {
+        for index in 1..=WINDOWS_PLUGIN_LIMIT + 1 {
             let bundle = directory.join(format!("{index}.vst3"));
             fs::create_dir(&bundle).await.unwrap();
             let bus = wire::Bus {
@@ -536,7 +537,7 @@ mod tests {
                 Group {
                     script,
                     executable: None,
-                    limit: PLUGINS_PER_PLATFORM as usize,
+                    limit: WINDOWS_PLUGIN_LIMIT as usize,
                     budget: WINDOWS_SCAN_BUDGET,
                     command_timeout: WINDOWS_SCAN_TIMEOUT,
                 },
@@ -554,7 +555,7 @@ mod tests {
         );
         workers.stop().await;
         fs::remove_dir_all(directory).await.unwrap();
-        assert_eq!(result, (8, 8, 8));
+        assert_eq!(result, (16, 16, 16));
     }
 
     #[tokio::test]

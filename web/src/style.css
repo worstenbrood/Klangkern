@@ -10,7 +10,11 @@
   --hardware-highlight: inset 0 1px #ffffff26;
   --hardware-pressed-shadow: inset 0 2px 3px #0009;
   --hardware-active-face: linear-gradient(#59402f, #825d43);
+  --hardware-active-border: #b68155;
   --hardware-indicator: #ffbf8d;
+  --panel-surface: #22252a;
+  --panel-border: #474049;
+  --field-surface: #16181b;
 }
 
 * { box-sizing: border-box; }
@@ -21,18 +25,19 @@ select {
   max-width: 100%;
   min-height: 34px;
   padding: 5px 28px 5px 10px;
-  border: 1px solid #555960;
+  border: 1px solid var(--hardware-bezel);
   border-radius: 4px;
   background:
     linear-gradient(45deg, transparent 50%, #e9a365 50%) right 14px center / 5px 5px no-repeat,
     linear-gradient(135deg, #e9a365 50%, transparent 50%) right 9px center / 5px 5px no-repeat,
-    #22252a;
+    linear-gradient(#26292e, var(--panel-surface));
+  box-shadow: var(--hardware-pressed-shadow);
   color: #e5e5e6;
   font: inherit;
   cursor: pointer;
   text-overflow: ellipsis;
 }
-select:enabled:hover { background-color: #292c31; border-color: #825d43; }
+select:enabled:hover { border-color: var(--hardware-active-border); }
 select:focus-visible { outline: 2px solid #e9a365; outline-offset: 2px; }
 select:disabled { opacity: .6; cursor: default; }
 @media (forced-colors: active) {
@@ -98,7 +103,7 @@ header p, footer { color: #a2a6ae; font-size: .8rem; }
   align-content: start;
   gap: 12px;
   padding: 11px 6px 9px;
-  background: #22252a;
+  background: var(--panel-surface);
   border: 1px solid #363a41;
   border-radius: 4px;
   text-align: center;
@@ -123,27 +128,24 @@ header p, footer { color: #a2a6ae; font-size: .8rem; }
 .channel-buttons { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .mixer-button {
   min-height: 30px;
-  background: #373a40;
+  background: var(--hardware-face);
   color: #eee;
-  border: 1px solid #555960;
+  border: 1px solid var(--hardware-bezel);
+  box-shadow: var(--hardware-highlight), 0 1px 2px #0008;
   border-radius: 3px;
   font: 600 .7rem system-ui, sans-serif;
   cursor: pointer;
 }
-.mixer-button[aria-pressed="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
-.mixer-button.solo-button[aria-pressed="true"] { background: #51471f; border-color: #948044; color: #ffe18d; }
-.channel-buttons .mixer-button {
-  background: var(--hardware-face);
-  border-color: var(--hardware-bezel);
-  box-shadow: var(--hardware-highlight), 0 1px 2px #0008;
-}
-.channel-buttons .mixer-button[aria-pressed="true"] {
+.mixer-button:is([aria-pressed="true"], [aria-selected="true"], [data-active="true"]),
+.mixer-button.preset-primary:enabled {
   background: var(--hardware-active-face);
+  border-color: var(--hardware-active-border);
   box-shadow: var(--hardware-pressed-shadow);
   color: var(--hardware-indicator);
 }
-.channel-buttons .solo-button[aria-pressed="true"] {
+.mixer-button.solo-button[aria-pressed="true"] {
   background: linear-gradient(#51471f, #756132);
+  border-color: #948044;
   color: #ffe18d;
 }
 .mixer-button:disabled { opacity: .5; cursor: default; }
@@ -153,9 +155,9 @@ header p, footer { color: #a2a6ae; font-size: .8rem; }
   width: min(var(--dialog-width, 360px), calc(100% - 24px));
   max-height: calc(100% - 24px);
   padding: 18px;
-  border: 1px solid #555960;
-  border-radius: 6px;
-  background: #22252a;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  background: var(--panel-surface);
   color: #e5e5e6;
 }
 .mixer-dialog::backdrop { background: #0b0c0eb3; }
@@ -172,29 +174,27 @@ footer { margin-top: 14px; }
 .mixer-tabs { position: relative; display: flex; flex: 1; gap: var(--tab-gap); min-width: 0; }
 .mixer-tabs::after { content: ''; position: absolute; inset: 100% 0 auto; border-bottom: 1px solid #363a41; }
 .mixer-button:is(.tab-preset-save, .stereo-mixer-toggle) { display: grid; place-items: center; flex: none; width: 32px; padding: 0; }
-.tab-preset-save.preset-primary:enabled { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 .mixer-tab { padding-inline: 14px; border-radius: 3px 3px 0 0; }
-.mixer-tab[aria-selected="true"], .patch-toggle[data-active="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 .audio-settings {
   width: 100%;
   padding: 20px;
-  border: 1px solid #555960;
-  border-radius: 6px;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
   color: #e5e5e6;
-  background: #22252a;
+  background: var(--panel-surface);
 }
 .audio-settings form { display: grid; gap: 10px; }
 .audio-settings h2, .audio-settings p { margin: 0; }
 .audio-settings h2 { color: #e9a365; font-size: 1rem; }
 .active-audio-card { color: #b9bdc5; }
-.audio-settings input { min-width: 0; max-width: 100%; padding: 6px; background: #16181b; color: inherit; border: 1px solid #555960; border-radius: 3px; font: inherit; }
-.audio-settings :is(.vst3-settings, .vst-view-settings) { margin-top: 16px; padding-top: 16px; border-top: 1px solid #363a41; }
+.audio-settings input:not([type="checkbox"]) { min-width: 0; max-width: 100%; padding: 6px; background: var(--field-surface); color: inherit; border: 1px solid var(--hardware-bezel); border-radius: 3px; font: inherit; box-shadow: var(--hardware-pressed-shadow); }
+.audio-settings form + form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--panel-border); }
 .vst-view-checkbox { display: flex; align-items: center; gap: .55rem; }
 .audio-settings .vst-view-checkbox input { min-height: 0; accent-color: #e9a365; }
 .settings-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .settings-actions button { padding-inline: 10px; }
 .effects-rack { display: grid; gap: var(--channel-gap); margin-top: 8px; }
-.effect-unit { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #474049; border-radius: 4px; background: #22252a; }
+.effect-unit { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--panel-border); border-radius: 4px; background: var(--panel-surface); }
 .effect-unit h2 { margin: 0 0 4px; color: #e9a365; font-size: .9rem; }
 .effect-unit header span { color: #b9bdc5; font-size: .75rem; }
 

@@ -150,7 +150,7 @@ and to stop that stream when the instance leaves the rack. An assigned
 effect passes time-aligned dry audio while Wine starts.
 Shared-display preview uses one editor state. Each state is locked while in
 use. Windows and native Linux
-each have a catalog limit of eight classes. Windows scanning has a separate
+have catalog limits of eight and sixteen classes, respectively. Windows scanning has a separate
 time budget and the eight rack slots are shared by all effect formats.
 Windows entries appear as `(Windows)` in the VST3 picker. Pass their bundle
 and class ID to the preview launcher to make their editor available.

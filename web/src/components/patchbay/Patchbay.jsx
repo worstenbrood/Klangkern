@@ -215,10 +215,10 @@ export function Patchbay({ inputs, outputs, capturePorts, playbackPorts, change,
                     <HardwarePorts channels={group} direction="output" ports={playbackPorts} change={change}
                       disabled={channel => !channel.mute} />
                     <div className="patch-output-actions">
-                      <button type="button" className="patch-mute"
+                      <button type="button" className="mixer-button"
                         aria-label={`Mute output ${label}`} aria-pressed={mute}
                         onClick={() => group.forEach(channel => change(channel.id, 'mute', !mute))}>M</button>
-                      <RackIconButton className="patch-disconnect" label={`Disconnect output ${label}`}
+                      <RackIconButton className="mixer-button patch-disconnect" label={`Disconnect output ${label}`}
                         path={unplugIconPath}
                         disabled={!connected || (effectsActive && rackBusy)}
                         onClick={() => disconnect(group)} />

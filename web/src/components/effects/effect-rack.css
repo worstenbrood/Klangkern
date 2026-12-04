@@ -46,6 +46,7 @@
   min-block-size: 0;
   background: transparent;
   border-color: transparent;
+  box-shadow: none;
   color: #b9bdc5;
 }
 .effect-unit :is(.rack-editor-toggle, .rack-remove-effect):enabled:hover,

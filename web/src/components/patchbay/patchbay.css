@@ -78,15 +78,9 @@
   place-items: center;
   min-width: 24px;
   min-height: 24px;
-  border: 1px solid #555960;
-  border-radius: 3px;
-  background: #22252a;
-  color: #e5e5e6;
   padding: 3px 4px;
   font: 600 .68rem system-ui, sans-serif;
-  cursor: pointer;
 }
-.patch-mute[aria-pressed="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 .patch-port-select {
   width: min(106px, calc(100cqw / var(--patch-bank-columns) - 4px));
   max-width: none;

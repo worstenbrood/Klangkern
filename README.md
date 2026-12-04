@@ -2,6 +2,102 @@
 
 Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, Rust REST API (Axum and Tokio), React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
 
+## Web interface
+
+The screenshots show a running 8×8 rack on a Raspberry Pi 5. The preset examples use demonstration names.
+
+### Mixer
+
+Mono mode gives each channel its own gain, EQ, fader and meter controls. Stereo mode pairs adjacent channels and keeps separate left and right meters.
+
+![Mono mixer with eight independent inputs and outputs](docs/screenshots/mixer-mono.png)
+
+<details>
+<summary>Stereo mixer and mixer patchbay</summary>
+
+The stereo mixer links controls per pair. The mixer patchbay shows virtual cables and hardware port assignments in both modes. Stereo pairs retain separate hardware port selectors for left and right.
+
+![Stereo mixer with paired channels and separate meters](docs/screenshots/mixer-stereo.png)
+
+![Mixer patchbay in mono mode](docs/screenshots/mixer-patchbay-mono.png)
+
+![Mixer patchbay in stereo mode](docs/screenshots/mixer-patchbay-stereo.png)
+
+</details>
+
+### Effects
+
+The rack puts plug-in parameters next to the enable switch, Dry/Wet control and removal button. The effects patchbay shows the signal chain, with individual jacks in mono mode and grouped stereo jacks in stereo mode.
+
+<details>
+<summary>Effects rack and both patchbay modes</summary>
+
+![Effects rack with built-in, Linux VST3 and Windows VST3 effects](docs/screenshots/effects-rack.png)
+
+![Effects patchbay with separate jacks](docs/screenshots/effects-patchbay-mono.png)
+
+![Effects patchbay with stereo pairs](docs/screenshots/effects-patchbay-stereo.png)
+
+</details>
+
+<details>
+<summary>Native Linux and Windows VST3 editors</summary>
+
+The view button on a VST3 slot switches between Klangkern's parameter controls and the plug-in's own editor. The rack's Dry/Wet control stays available in either view.
+
+![Native Linux VST3 editor for Dragonfly Hall Reverb](docs/screenshots/native-linux.png)
+
+![Native Windows VST3 editor for Valhalla Supermassive](docs/screenshots/native-windows.png)
+
+</details>
+
+### Presets
+
+Choose which sections to save or restore. Removing a preset opens a confirmation dialog.
+
+<details>
+<summary>Preset list, save, load and remove</summary>
+
+![Available presets](docs/screenshots/presets.png)
+
+![Save preset dialog with section choices](docs/screenshots/preset-save.png)
+
+![Load preset dialog with section choices](docs/screenshots/preset-load.png)
+
+![Remove preset confirmation](docs/screenshots/preset-remove.png)
+
+</details>
+
+### Status and settings
+
+Status groups services, audio workers, editors and scanners by type. It reports process state and proportional RAM usage. Settings covers the audio device, rack capacity, VST3 support and native preview controls. The plug-in manager lists installed bundles and provides upload, scan and removal controls.
+
+<details>
+<summary>Worker status, settings and VST3 plug-in manager</summary>
+
+![Worker status grouped by type](docs/screenshots/status.png)
+
+![Audio, rack, VST3 and preview settings](docs/screenshots/settings.png)
+
+![Installed VST3 bundles and upload controls](docs/screenshots/vst3-library.png)
+
+![VST3 bundle removal confirmation](docs/screenshots/vst3-remove.png)
+
+</details>
+
+### Mobile
+
+The touch layout keeps the mixer and rack controls accessible on a narrow screen. Press and hold an effect row to start dragging it.
+
+<details>
+<summary>Mobile stereo mixer and effects rack</summary>
+
+![Stereo mixer on a narrow touchscreen](docs/screenshots/mobile-mixer.png)
+
+![Effects rack with touch-friendly parameter controls](docs/screenshots/mobile-effects.png)
+
+</details>
+
 ## Target
 
 The mixer has independent input gain (0–2×) and output faders in dB. Each fader starts at the 0 dB unity mark, adjusts from −60 dB to +3 dB in 0.1 dB steps, and has a bottom position of −∞ dB (silence). The API and presets store fader values as linear gain from 0 to about 1.413. Mute is on and solo is off at startup. If any channels are soloed, only those channels pass audio, subject to each channel's mute. Gain, volume, mute and solo changes ramp across one audio block.

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if (( $# < 2 )); then
-    printf 'Usage: %s ARTIFACT_DIRECTORY NEW_OVERLAY [--native-vst3] [--preview] [--windows-vst3]\n' "$0" >&2
+    printf 'Usage: %s ARTIFACT_DIRECTORY NEW_OVERLAY [--native-vst3] [--preview] [--windows-vst3] [--lan-web]\n' "$0" >&2
     exit 2
 fi
 
@@ -11,12 +11,13 @@ repo=$(dirname -- "$os")
 artifacts=$(realpath -e -- "$1")
 output=$2
 shift 2
-native=false preview=false windows=false
+native=false preview=false windows=false lan_web=false
 while (( $# )); do
     case $1 in
         --native-vst3) native=true ;;
         --preview) preview=true; native=true ;;
         --windows-vst3) windows=true; native=true ;;
+        --lan-web) lan_web=true ;;
         *) printf 'Unknown profile: %s\n' "$1" >&2; exit 2 ;;
     esac
     shift
@@ -53,6 +54,10 @@ cp -a "$artifacts/web" "$app/web"
 install -m 0644 "$os/systemd/klangkern.service" "$units/"
 install -m 0644 "$os/systemd/klangkern.conf" "$root/usr/lib/sysusers.d/"
 install -m 0644 "$os/systemd/klangkern-tmpfiles.conf" "$tmpfiles/klangkern.conf"
+
+if $lan_web; then
+    install -m 0644 "$os/systemd/klangkern-lan.socket" "$os/systemd/klangkern-lan.service" "$units/"
+fi
 
 if $native; then
     install -m 0755 "$artifacts/klangkern-vst3-probe" "$app/bin/"

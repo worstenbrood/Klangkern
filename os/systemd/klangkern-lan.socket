@@ -1,0 +1,10 @@
+[Unit]
+Description=Klangkern web interface on private IPv4 networks
+
+[Socket]
+ListenStream=0.0.0.0:80
+IPAddressDeny=any
+IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+
+[Install]
+WantedBy=sockets.target

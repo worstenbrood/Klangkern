@@ -1,0 +1,11 @@
+[Unit]
+Description=Forward Klangkern LAN connections to the local web API
+Requires=klangkern.service
+After=klangkern.service
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=1min 127.0.0.1:5080
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes

@@ -7,6 +7,7 @@ Dit is de bouwconfiguratie voor een arm64-appliance op basis van Raspberry Pi OS
 | Profiel | Inhoud |
 | --- | --- |
 | Basis | C++-engine, JACK/ALSA, Rust-API en gebouwde React-bestanden. |
+| `--lan-web` | HTTP op poort 80 voor private IPv4-adressen, via de ingebouwde systemd-socketproxy. |
 | `--native-vst3` | Native ARM64 VST3-scanner en DSP-worker, met Bubblewrap. |
 | `--preview` | De native worker met X11-editorondersteuning, Xvfb en de optionele previewservice. |
 | `--windows-vst3` | Native scanner, x64 Windows-worker, Wine WoW64, Box64 en private Wine-prefixen. Xvfb blijft nodig voor scans en de fallback van sommige plug-ins. Voeg `--preview` toe voor native editorbeelden in de webinterface. |
@@ -74,7 +75,9 @@ Integreer de overlay als root-owned bestanden in de aparte image-rootfs. Voer da
 
 Bewaar de pakket- en bronversies per image. Neem de licentieteksten en toepasselijke bronverwijzingen mee bij distributie van de runtime. De repository bevat alleen configuratie en bouwscripts.
 
-De Rust-API beheert JACK, de engine en de workerbroker. Een workerproces ontstaat pas wanneer een effect het nodig heeft. Er is dus geen systemd-service per VST3 en geen permanent draaiende Wine-host in het basisprofiel. `klangkern-preview.service` is de optionele tweede unit. Vul `/etc/klangkern/editors.tsv` vanuit het voorbeeld met echte bundelpaden en class-ID’s. De preview luistert op loopbackpoort 5081 en deelt de state en engine-socket van de audio-API. Gebruik voor browsertoegang tot beide API’s de optionele [loopbackproxy](config/preview.Caddyfile) en een SSH-tunnel naar poort 8080. De basis heeft alleen de tunnel naar poort 5080 nodig.
+De Rust-API beheert JACK, de engine en de workerbroker. Een workerproces ontstaat pas wanneer een effect het nodig heeft. Er is dus geen systemd-service per VST3 en geen permanent draaiende Wine-host in het basisprofiel. `klangkern-preview.service` is de optionele tweede unit. Vul `/etc/klangkern/editors.tsv` vanuit het voorbeeld met echte bundelpaden en class-ID’s. De preview luistert op loopbackpoort 5081 en deelt de state en engine-socket van de audio-API. Gebruik voor browsertoegang tot beide API’s de optionele [loopbackproxy](config/preview.Caddyfile) en een SSH-tunnel naar poort 8080.
+
+Voor rechtstreekse toegang tot de basisinterface op een vertrouwd LAN stage je met `--lan-web` en voer je `systemctl --root="$rootfs" enable klangkern-lan.socket` uit. Open `http://<IPv4-adres-van-de-Pi>/`. Alle toegelaten LAN-clients kunnen het rack bedienen. Gebruik dit profiel op een vertrouwd netwerk zonder port forwarding. De adresfilter vereist cgroup-BPF in de kernel.
 
 ## Vrijgavecontrole
 

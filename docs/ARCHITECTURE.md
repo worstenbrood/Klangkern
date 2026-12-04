@@ -1,33 +1,49 @@
-# Architecture and product brief
+# Klangkern architecture
 
-The React app keeps route entry points in `web/src/views`. Components are grouped by feature under `web/src/components`: audio controls, effects, native editor, patchbays, presets, settings, and system meters. The Rust API keeps the editor catalog, X11 capture, and interaction transport in separate modules under `api/src/editor_preview`.
-KLANGKERN — ENGINEERED FOR NOISE. Working name selected by owner; trademark/domain availability not checked. Standalone headless studio effects processor, MIDI router, mixer and virtual instrument host; intended for hardware techno/Schranz setups, including TD-3 and TR-8S.
-
-Target: Raspberry Pi 5, Raspberry Pi OS Lite 64-bit, PiMIDI 2 in/2 out, Raspiaudio 8xIN8xOUT. No desktop required for normal operation. Browser UI on LAN eventually, offline operation and last-known-safe preset restoration. Initial access via SSH tunnel only.
+Klangkern is a headless 8×8 audio mixer and effects host for Raspberry Pi 5. The current system combines a native JACK engine, a Rust control API and a React web interface. MIDI routing and instrument hosting are tracked in the [roadmap](ROADMAP.md).
 
 ```mermaid
-flowchart TD
- UI[React web UI] <--> API[Rust API / REST and WebSocket]
- API <--> IPC[Length-prefixed Protobuf over a Unix socket]
- IPC <--> ENG[Native C++ realtime engine / future plugin graph]
- ENG <--> JACK[JACK / ALSA audio]
- JACK <--> HAT[8x8 analog audio HAT]
- ENG <--> MIDI[ALSA Sequencer / MIDI bridge]
- MIDI <--> PM[PiMIDI 2x2]
- API <--> DB[Future SQLite presets and mappings]
+flowchart LR
+    UI[React web interface] <-->|HTTP and status WebSocket| API[Rust API]
+    API <-->|Protobuf over Unix socket| ENG[C++ realtime engine]
+    ENG <-->|Audio buffers| JACK[JACK and ALSA]
+    JACK <--> IO[Physical audio ports]
+    ENG <-->|Audio blocks via worker bridge| DSP[Isolated VST3 DSP workers]
+    API -->|Supervises| DSP
+    API --> STATE[Audio settings and presets]
+    UI <-->|Editor WebSocket| PREVIEW[Rust preview service]
+    PREVIEW <-->|Pixel capture and pointer input| X11[Plug-in editors in Xvfb]
 ```
 
-The Rust API exposes the mixer, effect rack, audio settings, VST3 folder and preset routes. It serves the React build and publishes shared status snapshots and deltas through a WebSocket. The API uses the existing Protobuf schema and writes the launcher configuration atomically. It binds to loopback. The C++ engine owns routing, realtime audio, metering and plugins. The Rust source is grouped into `http` for application state and routes, `endpoints` for request handling, `engine` for Protobuf and IPC, `settings` for persisted models and preset transactions, and `streaming` for WebSocket status. Constants live with the module that owns them, with shared engine limits and HTTP paths defined once. No automatic JACK connection. Inspect source for exact behavior. Proposed: Carla integration (evaluate external process vs library, licensing and crash isolation), LV2/VST3 and optionally CLAP, drag-and-drop node routing, mono/stereo buses, plugin parameter metadata and generic generated controls (native plugin GUI is not a browser UI), MIDI learn/CC/note routing/clock, plugin state, presets, metering, SQLite, authenticated upload and system status. Use React Flow or equivalent if appropriate. Native plugin scanning outside realtime process. Handle latency compensation and graph updates safely; reject feedback cycles initially. Preserve independent audio operation if API goes down.
+## Realtime audio and routing
 
-On Linux, `KLANGKERN_AUDIO_ENGINE` enables the Rust audio supervisor in the API. It manages the named JACK server, scans plugin catalogs, passes worker pipes to the native engine, and restores the last working audio device when a change fails. The C++ callback continues to use the existing bounded queues. In installations with an independent audio service, leave supervisor mode disabled so stopping the API does not stop that service.
+The C++ engine owns the JACK process callback, the mixer, effect routing and metering. The active JACK device determines the channel count up to eight inputs and eight outputs. Physical JACK port assignments and virtual signal routing are separate. Mono and stereo are two browser views over the same channels and patch state.
 
-Audio starting point: 48 kHz, 128 frames, 3 periods; try 256 if unstable, then 64 if stable. These are targets, not verified supported settings. Measure analog round-trip with loopback and count XRUNs under load. Aim below 10 ms if feasible. No guaranteed performance.
+The callback uses JACK buffers and resources prepared by the control side. It performs no heap allocation, blocking IPC or waits. The engine smooths control changes and briefly fades affected outputs during virtual cable changes. It rejects feedback cycles, runs built-in DSP in-process, and aligns dry, wet and converging paths using transport and reported plug-in latency. VST3 block exchange runs through the worker bridge outside the callback's blocking path.
 
-References (vendor/project links, not independently revalidated in this packaging step):
-- https://blokas.io/pimidi/
-- https://raspiaudio.com/product/8xin8xout/
-- https://github.com/falkTX/Carla
-- https://github.com/mod-audio/mod-host
-- https://www.raspberrypi.com/software/
+## Control plane and persistence
 
-Potential native plugins to investigate: LSP, x42, Airwindows, Dragonfly, Calf, Surge XT, Dexed, Guitarix. Check each release architecture, plugin format and license; none bundled.
+The Rust API serves the frontend and exposes channels, patching, the effects rack, audio settings, the VST3 library and presets. Its engine client exchanges length-prefixed Protobuf requests and replies over a Unix socket using [control.proto](../protocol/control.proto). The API publishes shared status snapshots and deltas. The browser requests detailed worker statistics while the **Status** view is open.
+
+With `KLANGKERN_AUDIO_ENGINE` set, the API supervises JACK, the native engine and the VST3 worker broker. It applies audio device changes and attempts to restore the previous working configuration on failure. In a separately supervised audio setup, the API connects to the existing engine socket. Audio then has its own service lifecycle.
+
+The API writes `audio-config.json` atomically. It stores per-device port assignments, mixer routing and the effects rack. Presets can save and restore audio, mixer and effects separately. Rack state includes parameters, bypass, Dry/Wet, cables and slot colors. A saved slot can retain its state while its plug-in is missing. Startup uses explicit routing and muted outputs. Loading a preset's Mixer section restores its mute and solo states.
+
+## Plug-ins and native editors
+
+The rack supports built-in effects and optional Linux ARM64 VST3 plug-ins. Experimental Windows x64 VST3 support adds Wine, Box64 and a Windows worker on a 4 KiB kernel. Scanning and external DSP use separate worker processes. The Rust supervisor brokers the transports, and worker startup can be deferred until audio processing needs the plug-in. Uploads are architecture-checked and scanned in isolation before installation.
+
+The optional editor service runs plug-in editors in Xvfb, separately from their DSP instances. The Rust bridge uses XDamage and pixel comparison to send changed regions to browser canvases. It captures subscribed editor views and forwards mouse or touch input. Exposed parameter edits are synchronized with the rack. Plug-in-private editor state stays with the editor instance. Shared-display mode can reuse one Wine editor host for several Windows previews.
+
+## Deployment and source layout
+
+The audio API listens on loopback. The optional OS LAN profile uses a systemd socket proxy to serve HTTP to private IPv4 clients. This profile grants control to clients on the trusted LAN. The optional preview service has its own loopback port and uses a same-origin WebSocket route through the web proxy. See the [OS guide](../os/README.md) for staging, service setup and image verification.
+
+| Area | Source |
+| --- | --- |
+| JACK lifecycle, audio callback and rack resources | [engine/runtime](../engine/runtime) |
+| Signal processing and patch routing | [engine/dsp](../engine/dsp), [engine/routing](../engine/routing) |
+| Native engine IPC and VST3 workers | [engine/ipc](../engine/ipc), [engine/vst3](../engine/vst3) |
+| HTTP routing, IPC client and settings | [api/src/http](../api/src/http), [api/src/engine](../api/src/engine), [api/src/settings](../api/src/settings) |
+| Status streaming and editor transport | [api/src/streaming](../api/src/streaming), [api/src/editor_preview](../api/src/editor_preview) |
+| React views and feature components | [web/src/views](../web/src/views), [web/src/components](../web/src/components) |

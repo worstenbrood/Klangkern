@@ -1,43 +1,64 @@
-# Klangkern OS voor Raspberry Pi 5
+# Klangkern OS for Raspberry Pi 5
 
-Dit is de bouwconfiguratie voor een arm64-appliance op basis van Raspberry Pi OS Lite (Debian Trixie). De scripts maken een overlay voor een afzonderlijke rootfs. Ze installeren geen pakket op de bouwmachine en wijzigen geen live bootconfiguratie.
+The appliance uses Raspberry Pi OS Lite 64-bit (Debian Trixie). The scripts in this directory build or stage components into separate output directories. Assemble the staged files into a Raspberry Pi OS Lite image before writing it to a USB drive.
 
-## Profielen
+## Profiles
 
-| Profiel | Inhoud |
+| Profile | Contents |
 | --- | --- |
-| Basis | C++-engine, JACK/ALSA, Rust-API en gebouwde React-bestanden. |
-| `--lan-web` | HTTP op poort 80 voor private IPv4-adressen, via de ingebouwde systemd-socketproxy. |
-| `--native-vst3` | Native ARM64 VST3-scanner en DSP-worker, met Bubblewrap. |
-| `--preview` | De native worker met X11-editorondersteuning, Xvfb en de optionele previewservice. |
-| `--windows-vst3` | Native scanner, x64 Windows-worker, Wine WoW64, Box64 en private Wine-prefixen. Xvfb blijft nodig voor scans en de fallback van sommige plug-ins. Voeg `--preview` toe voor native editorbeelden in de webinterface. |
+| Base | Native audio engine, JACK and ALSA, Rust API, and built React frontend. |
+| `--lan-web` | HTTP on port 80 for private IPv4 clients through the systemd socket proxy. |
+| `--native-vst3` | Native ARM64 VST3 scanner and DSP worker with Bubblewrap isolation. |
+| `--preview` | Native VST3 support plus Xvfb and the optional editor preview service. |
+| `--windows-vst3` | Experimental Windows x64 VST3 support through Wine WoW64 and Box64. Includes the native scanner. Add `--preview` for browser-based editors. |
 
-De lijsten in [packages](packages/) zijn aanvullingen op Lite. Installeer alleen de lijsten voor het gekozen profiel met `--no-install-recommends`. Windows gebruikt ook de Xvfb-pakketten uit `preview.txt`. De basis gebruikt geen desktop, Node.js, Python of compiler op het toestel. SSH of een reverse proxy is optioneel. Controleer de daadwerkelijk gelinkte runtimebibliotheken met `ldd` op de ARM64-rootfs. Laat de pakketbeheerder hun transitieve afhankelijkheden oplossen.
+Install the [base package list](packages/base.txt) in the image with `--no-install-recommends`. Add the [native VST3](packages/native-vst3.txt), [preview](packages/preview.txt) and [Windows VST3](packages/windows-vst3.txt) lists as required. Windows scanning and editor fallback also need the preview package list. Let the package manager resolve dependencies and use `ldd` on ARM64 to check the staged executables.
 
-## 4 KiB-kernel en HATs
+## 4 KiB kernel and HATs
 
-Gebruik de Raspberry Pi-kernel met `bcm2711_defconfig` voor de Pi 5. Die levert `kernel8.img` met 4 KiB-pagina’s. De standaard Pi 5-kernel `kernel_2712.img` gebruikt 16 KiB. Raspberry Pi documenteert beide paden. [Raspberry Pi-kerneldocumentatie](https://www.raspberrypi.com/documentation/computers/linux_kernel.html)
+The USB test image used the distribution's `linux-image-rpi-v8` kernel, release `6.18.65+rpt-rpi-v8`. Keep the Raspberry Pi firmware, DTBs, initramfs and modules that ship with the image. Copy [pi5-4k.conf](boot/pi5-4k.conf) to the boot partition as `klangkern-4k.conf` and add `include klangkern-4k.conf` to the image's `config.txt` under `[all]`. This selects `kernel8.img` on the Pi 5. Verify the running release with `uname -r` and check that `getconf PAGESIZE` returns `4096`. [Raspberry Pi kernel documentation](https://www.raspberrypi.com/documentation/computers/linux_kernel.html)
 
-De referentie-Pi draaide op `6.18.65-v8+` met `getconf PAGESIZE` gelijk aan `4096`. [versions.env](versions.env) koppelt de broncommit aan de firmware-revisie van die Pi. Maak de bootbestanden met de bijbehorende modules en DTB’s in één stagingmap. Op een niet-ARM64 Linux-builder voer je dit uit:
+For a custom kernel, [build-kernel.sh](scripts/build-kernel.sh) builds the source commit pinned in [versions.env](versions.env) and stages the kernel, DTBs and modules together. Set `CROSS_COMPILE=aarch64-linux-gnu-` on a non-ARM64 Linux build host.
 
 ```sh
 . os/versions.env
 git clone https://github.com/raspberrypi/linux.git pi-linux
 git -C pi-linux checkout --detach "$PI_KERNEL_COMMIT"
-CROSS_COMPILE=aarch64-linux-gnu- bash os/scripts/build-kernel.sh pi-linux kernel-out
+bash os/scripts/build-kernel.sh pi-linux kernel-out
 ```
 
-Voor een image op basis van de distributiepakketten is `linux-image-rpi-v8` de kandidaat. Gebruik de bijbehorende firmware, DTB’s en modules uit dezelfde pakketset. Combineer geen modules van de distro-kernel met een bronbuild. Laat de vorige bootbestanden beschikbaar en bewaar een kopie van `config.txt`. Voeg alleen op het testmedium `include klangkern-4k.conf` toe. Controleer na de boot `uname -r` en `getconf PAGESIZE`.
+- **Raspiaudio 8xIN+8xOUT.** Copy [raspiaudio-8x8.conf](boot/raspiaudio-8x8.conf) to the boot partition and include it from `config.txt` when the selected kernel provides `hifiberry-dac8x.dtbo`. Check capture and playback with `arecord -l` and `aplay -l`. [Raspiaudio installation guide](https://forum.raspiaudio.com/t/8xout-8xin-out-for-raspberry-pi5-installation-guide/1273)
+- **PiMIDI.** The USB test image includes the module and overlay. Enable [pimidi.conf.example](boot/pimidi.conf.example) only for a compatible HAT stack and match its selector to the board. On the reference stack, Raspiaudio uses GPIO22 for I²S and PiMIDI uses the same pin for reset. `sel=2` selects I²C address `0x22` and GPIO6 for Data Ready. The reset wiring stays on GPIO22. Leave PiMIDI disabled with this stack. [PiMIDI pin specification](https://blokas.io/pimidi/docs/specs/#gpio-pins-used) · [Selector settings](https://blokas.io/pimidi/docs/advanced-configuration/#sel-positions)
 
-Voor de **Raspiaudio 8xIN+8xOUT** staat de door de leverancier voorgeschreven `hifiberry-dac8x`-overlay apart. Gebruik hem alleen als de overeenkomstige `.dtbo` bij de geselecteerde kernel aanwezig is. Die combinatie was zichtbaar via ALSA op de referentie-Pi. [Raspiaudio installatiehandleiding](https://forum.raspiaudio.com/t/8xout-8xin-out-for-raspberry-pi5-installation-guide/1273)
+## Application and systemd
 
-Voor **PiMIDI** moet de Blokas-driver beschikbaar zijn voor de precieze kernel op het image. Installeer de bijbehorende module en overlay volgens de leverancier en controleer de fysieke selector vóór je `pimidi.conf.example` overneemt. De bestaande Pi gebruikt selector 2. Herhaal `amidi -l` en de 8×8-ALSA-test na iedere kernelwissel. [Blokas installatie](https://blokas.io/pimidi/docs/) · [Blokas overlayconfiguratie](https://blokas.io/pimidi/docs/advanced-configuration/)
+Build the engine, API and web frontend from the same commit using the [project README](../README.md#build-from-source). Put the two executable binaries, `klangkern` and `klangkern-api`, in the artifact directory. Copy the contents of `web/dist` into its `web/` directory. Add `klangkern-vst3-probe` for VST3 support and build it with `-DKLANGKERN_VST3_EDITOR=ON` for editor previews. The Windows profile also requires `klangkern-vst3-windows.exe` and the compatibility files described below.
 
-## Wine en Box64
+```sh
+bash os/scripts/stage.sh artifacts appliance-overlay --lan-web
+bash os/scripts/stage.sh artifacts appliance-preview-overlay --preview --windows-vst3
+```
 
-De kandidaat voor het nieuwe image is **Wine 11.23 WoW64 (amd64)** met **Box64-tag `v0.4.5-2`**. Wine 11.23 is een ontwikkelrelease. GitHub markeert `v0.4.4` als de laatste formele Box64-release. De kandidaat gebruikt een nieuwere, op commit vastgezette upstreamtag. De bestaande compatibiliteitsreferentie is Wine 11.16 met Box64 `v0.4.5-1` op 4 KiB. Houd die runtime en zijn Wine-prefixen apart als terugvaloptie tot de kandidaat op de Pi is gevalideerd. [WineHQ 11.23](https://www.winehq.org/news/2026112701) · [Box64-release](https://github.com/ptitSeb/box64/releases/tag/v0.4.4) · [Box64-tag](https://github.com/ptitSeb/box64/tree/v0.4.5-2)
+Copy the selected overlay into the mounted image root filesystem with root ownership. Set `rootfs` to that mount point. Create the service user and enable the audio service.
 
-Download het draagbare WoW64-archief van de gelinkte release. De builder controleert de gepubliceerde SHA-256 en de Box64-broncommit. Hij bouwt Box64 voor de Pi 5 en neemt alleen de runtime plus drie guestbibliotheken over. Gebruik hiervoor een ARM64 Linux-builder met Git, CMake, een C-compiler, Python voor Box64’s buildgeneratie en tar met XZ-ondersteuning. [WoW64-archief en checksums](https://github.com/Kron4ek/Wine-Builds/releases/tag/11.23)
+```sh
+sudo systemd-sysusers --root="$rootfs"
+sudo systemctl --root="$rootfs" enable klangkern.service
+```
+
+The service runs as `klangkern`, stores state under `/var/lib/klangkern`, uses `/run/klangkern/engine.sock` and serves HTTP on `127.0.0.1:5080`. After boot, choose the audio device in **Settings** and connect the intended routes. Outputs start muted.
+
+### LAN and editor access
+
+For the `--lan-web` profile, enable `klangkern-lan.socket` in the image with `systemctl --root="$rootfs" enable klangkern-lan.socket`. Open `http://<pi-ip>/` after boot. The private IPv4 filter requires cgroup BPF. Every allowed client can control the rack, so use a trusted LAN without port forwarding.
+
+For editor previews, copy [editors.tsv.example](config/editors.tsv.example) to `/etc/klangkern/editors.tsv` in the image and fill in the absolute bundle paths and 32-character VST3 class IDs. Enable `klangkern-preview.service` in the image. It listens on loopback port 5081 and shares the audio service's state and engine socket. The [example Caddy configuration](config/preview.Caddyfile) routes the editor WebSocket to the preview service and the rest of the app to the audio API. It listens on loopback port 8080 for SSH forwarding. Use the same origin for the web app and editor WebSocket.
+
+## Experimental Windows VST3 runtime
+
+[versions.env](versions.env) records the pinned Wine and Box64 build inputs and the separately tested versions. The pinned Wine 11.23 and Box64 `v0.4.5-2` pair still requires validation in the appliance image. The USB test image used the base profile with LAN access.
+
+On an ARM64 Linux builder with Git, CMake, a C compiler, Python and XZ support, download the pinned portable Wine WoW64 archive and build Box64. [Wine WoW64 archive](https://github.com/Kron4ek/Wine-Builds/releases/tag/11.23)
 
 ```sh
 . os/versions.env
@@ -48,9 +69,9 @@ curl --fail --location --remote-name \
 bash os/scripts/build-compat.sh box64-src "$WINE_ARCHIVE" compat-out
 ```
 
-Plaats `compat-out/compat` in de artifactmap. Voor de Windows-worker bouw je de MinGW-binary met de VST3 SDK-tag uit `versions.env` en statische Protobuf 3.21.12, inclusief matching gegenereerde C++-bindings. Zie [Windows VST3-bouwinstructies](../docs/hardware/WINDOWS_VST_EXPERIMENT.md#requirements-for-a-klangkern-os-image). De appliance gebruikt expliciete Box64-aanroepen vanuit de bestaande wrapper. Een globale binfmt-handler, i386-pakketarch, WineHQ-systeeminstallatie, Proton en Box86 zijn voor dit profiel niet nodig.
+Copy `compat-out/compat` into the artifact directory. Build the Windows worker with MinGW, the pinned VST3 SDK and static Protobuf 3.21.12, using matching generated C++ bindings. [Windows worker build instructions](../docs/hardware/WINDOWS_VST_EXPERIMENT.md#requirements-for-a-klangkern-os-image)
 
-Maak voor elke Wine-versie eerst één schoon, 64-bits prefix in een geïsoleerde testomgeving. Stop Wine en laat de servicegebruiker er aparte prefixes van maken. Begin bijvoorbeeld met vier streamslots en voeg er pas toe als er meer Windows-effecten tegelijk nodig zijn:
+On the appliance, initialize a clean 64-bit Wine template and prepare the isolated prefix pool. Choose the number of stream prefixes based on how many Windows effects need to process audio concurrently.
 
 ```sh
 sudo -u klangkern /opt/klangkern/scripts/init-wine-prefix.sh \
@@ -59,29 +80,15 @@ sudo -u klangkern /opt/klangkern/scripts/prepare-wine-prefixes.sh \
   /var/lib/klangkern/prefix-template 4
 ```
 
-De helper bewaart bestaande prefixes en maakt één scan- en één editorprefix. Elke Windows-audioworker heeft een eigen streamslot nodig. Zet de Windows-schakelaar pas aan nadat de prefixen, 4 KiB-kernel en sandbox zijn gecontroleerd. De meegeleverde tmpfiles-config maakt de eerste instelling met Windows uitgeschakeld. Bij een upgrade van Wine maak je nieuwe prefixen voor de nieuwe versie, zodat terugrollen de vorige states behoudt.
+The helper preserves existing prefixes and creates separate scanner, editor and audio-worker prefixes. Prepare a fresh pool for a Wine upgrade. Enable **Windows VST3** in Settings after checking the 4 KiB kernel and sandbox. Record source versions and include applicable license notices when distributing an image.
 
-## Applicatie en systemd
+## USB image verification
 
-Bouw de native engine, Rust-API en webbuild volgens de [README](../README.md). De artifactmap bevat de uitvoerbare bestanden `klangkern`, `klangkern-api` en de inhoud van `web/dist` in een map `web/`. Voeg per profiel `klangkern-vst3-probe` en `klangkern-vst3-windows.exe` toe. Bouw de native probe met `-DKLANGKERN_VST3_EDITOR=ON` wanneer je preview gebruikt. De applicatiebinaries en webbestanden worden samen van één broncommit gebouwd.
+Check the completed image and its SHA-256 before writing it to the separate USB drive. In Raspberry Pi Imager, choose **Use custom** and select the image file. Boot with Ethernet connected for LAN access. [Raspberry Pi Imager documentation](https://www.raspberrypi.com/documentation/computers/imager.html)
 
-```sh
-bash os/scripts/stage.sh artifacts appliance-overlay
-# Voor de volledige testvariant op een apart medium:
-bash os/scripts/stage.sh artifacts appliance-preview-overlay --preview --windows-vst3
-```
+1. Verify the boot device, kernel release and 4 KiB page size. Check ALSA capture and playback ports. Run `amidi -l` for supported MIDI hardware.
+2. Check `klangkern.service`, open the browser interface and verify that outputs start muted. Select the card and test one routed channel at low volume.
+3. For VST3 profiles, check sandbox startup, scanning, audio processing and native editor interaction. Check that removing an effect releases its worker and that disabling Windows support stops the Windows workers and editor host.
+4. Record the image and runtime versions, XRUNs and memory use with the target rack.
 
-Integreer de overlay als root-owned bestanden in de aparte image-rootfs. Voer daar systemd-sysusers en tmpfiles uit en schakel `klangkern.service` in. De service draait als gebruiker `klangkern`, leest en schrijft uitsluitend zijn servicestate onder `/var/lib/klangkern` en houdt de engine-socket onder `/run/klangkern`. De API luistert op loopbackpoort 5080. Configureer na de eerste boot via Settings zelf de juiste kaart en routes. Het image zet geen fysieke aansluitingen of mutes open.
-
-Bewaar de pakket- en bronversies per image. Neem de licentieteksten en toepasselijke bronverwijzingen mee bij distributie van de runtime. De repository bevat alleen configuratie en bouwscripts.
-
-De Rust-API beheert JACK, de engine en de workerbroker. Een workerproces ontstaat pas wanneer een effect het nodig heeft. Er is dus geen systemd-service per VST3 en geen permanent draaiende Wine-host in het basisprofiel. `klangkern-preview.service` is de optionele tweede unit. Vul `/etc/klangkern/editors.tsv` vanuit het voorbeeld met echte bundelpaden en class-ID’s. De preview luistert op loopbackpoort 5081 en deelt de state en engine-socket van de audio-API. Gebruik voor browsertoegang tot beide API’s de optionele [loopbackproxy](config/preview.Caddyfile) en een SSH-tunnel naar poort 8080.
-
-Voor rechtstreekse toegang tot de basisinterface op een vertrouwd LAN stage je met `--lan-web` en voer je `systemctl --root="$rootfs" enable klangkern-lan.socket` uit. Open `http://<IPv4-adres-van-de-Pi>/`. Alle toegelaten LAN-clients kunnen het rack bedienen. Gebruik dit profiel op een vertrouwd netwerk zonder port forwarding. De adresfilter vereist cgroup-BPF in de kernel.
-
-## Vrijgavecontrole
-
-1. Boot van het aparte medium en verifieer `aarch64`, `4096` en de actieve kernel/modules. Controleer ALSA 8×8 en PiMIDI met de geselecteerde drivers.
-2. Controleer `systemctl status klangkern`, de API op loopback en dat fysieke uitgangen gedempt starten. Controleer in hetzelfde service-account dat Bubblewrap user namespaces kan maken.
-3. Test een native VST3, de Windows-scan, DSP en preview met het optionele profiel. Sluit de editor, verwijder het effect en schakel Windows VST3 uit. Controleer dat de bijbehorende processen stoppen.
-4. Meet XRUNs en geheugen met het doelrack. Noteer de image-, kernel-, Wine- en Box64-versies voordat je een combinatie als referentie vrijgeeft.
+The USB image's filesystems, application startup and HTTP forwarding were tested offline or in isolation. Physical USB boot and end-to-end audio from that image still need verification.

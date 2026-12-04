@@ -106,7 +106,7 @@ The target is Raspberry Pi OS Lite 64-bit with JACK and ALSA. The [minimal OS gu
 2. Open **Settings**, select the ALSA device, sample rate, PCM bit depth and buffer size, then save. The API restarts JACK and the engine for audio format changes and reports the negotiated format and channel counts.
 3. Assign physical ports and connect virtual cables in the **Mixer patchbay**. Outputs start muted. Keep speaker volume low and unmute only the channels you intend to use.
 
-The Raspiaudio 8xIN+8xOUT board uses the `hifiberry-dac8x` overlay on the reference Pi. Its I²S input uses GPIO22, which is also the PiMIDI reset pin. With that stack, `sel=2` changes the PiMIDI address and Data Ready pin, while reset stays on GPIO22. See the [OS hardware notes](os/README.md#4-kib-kernel-en-hats) and [Blokas pin specification](https://blokas.io/pimidi/docs/specs/#gpio-pins-used).
+The Raspiaudio 8xIN+8xOUT board uses the `hifiberry-dac8x` overlay on the reference Pi. Its I²S input uses GPIO22, which is also the PiMIDI reset pin. With that stack, `sel=2` changes the PiMIDI address and Data Ready pin, while reset stays on GPIO22. See the [OS hardware notes](os/README.md#4-kib-kernel-and-hats) and [Blokas pin specification](https://blokas.io/pimidi/docs/specs/#gpio-pins-used).
 
 ## Routing and presets
 
@@ -122,7 +122,7 @@ Build or deploy the optional native VST3 worker to use Linux ARM64 plug-ins. Win
 
 Open **Settings → VST3 → Manage VST3 plug-ins** to list or remove installed bundles and upload a `.vst3` binary or ZIP containing one bundle. The upload limit is 64 MiB. The API validates the package and scans it in an isolated process before installing it. A bundle in use by a rack or preset cannot be removed. **Rescan catalog** applies the changes and restarts audio with outputs muted. Plug-ins are executable code. Keep the LAN profile on a trusted network.
 
-The optional native editor preview uses Xvfb and sends changed screen regions over a WebSocket. The browser forwards pointer input and exposed parameter changes between the editor and rack. DSP runs in separate workers. Build with `-DKLANGKERN_VST3_EDITOR=ON` and follow the [preview service setup](os/README.md#applicatie-en-systemd). Native editor support depends on the individual plug-in.
+The optional native editor preview uses Xvfb and sends changed screen regions over a WebSocket. The browser forwards pointer input and exposed parameter changes between the editor and rack. DSP runs in separate workers. Build with `-DKLANGKERN_VST3_EDITOR=ON` and follow the [preview service setup](os/README.md#application-and-systemd). Native editor support depends on the individual plug-in.
 
 ## Build from source
 

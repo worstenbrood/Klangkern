@@ -1,0 +1,15 @@
+# Add to native-vst3 and preview dependency sets. Wine uses Xvfb for scan and fallback.
+file
+util-linux
+fonts-dejavu-core
+libfontconfig1
+libfreetype6
+libx11-6
+libxext6
+libxcursor1
+libxi6
+libxrandr2
+libxrender1
+libxfixes3
+libxinerama1
+libxxf86vm1

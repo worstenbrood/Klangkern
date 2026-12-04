@@ -1,0 +1,4 @@
+# Native probe and plugin sandbox. binutils supplies the wrapper's readelf.
+bash
+binutils
+bubblewrap

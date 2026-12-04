@@ -1,0 +1,5 @@
+# Additions to Raspberry Pi OS Lite ARM64 (Trixie), with --no-install-recommends.
+alsa-utils
+jackd2
+libjack-jackd2-0
+libprotobuf32t64

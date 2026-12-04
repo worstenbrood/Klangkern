@@ -1,0 +1,2 @@
+# Use one bundle path and its 32-digit VST3 class ID, separated by a tab.
+# Resolve class IDs from /api/status after scanning.

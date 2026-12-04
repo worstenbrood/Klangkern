@@ -31,6 +31,8 @@ The patchbay lets each output select an input (1–8) or disconnect its source (
 Raspberry Pi OS Lite 64-bit, Pi 5, PiMIDI and Raspiaudio 8xIN8xOUT. Install the vendor drivers for your exact OS/kernel first, following https://blokas.io/pimidi/ and https://raspiaudio.com/product/8xin8xout/. No device-tree overlays are assumed by this project. Check coexistence before proceeding.
 
 ## Build
+
+Voor een minimale Pi 5-appliance staan de 4 KiB-kernelconfiguratie, optionele Wine/Box64-compatibiliteit en systemd-units in [os](os/README.md).
 Install a stable ARM64 Rust toolchain from [rustup](https://rustup.rs/) and Node.js 22 (with npm). The API was built with Rust 1.100.1. Verify `rustc --version`, `cargo --version` and `node --version`.
 
 ```sh

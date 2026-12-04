@@ -1,0 +1,4 @@
+# Xvfb has no desktop session. x11-utils supplies xwininfo.
+xvfb
+xauth
+x11-utils

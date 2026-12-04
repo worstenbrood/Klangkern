@@ -1,0 +1,35 @@
+[Unit]
+Description=Klangkern audio supervisor and control API
+After=systemd-tmpfiles-setup.service sound.target
+Wants=sound.target
+
+[Service]
+Type=simple
+User=klangkern
+Group=klangkern
+SupplementaryGroups=audio
+StateDirectory=klangkern
+StateDirectoryMode=0700
+RuntimeDirectory=klangkern
+RuntimeDirectoryMode=0700
+WorkingDirectory=/opt/klangkern
+Environment=HOME=/var/lib/klangkern
+Environment=KLANGKERN_AUDIO_ENGINE=/opt/klangkern/bin/klangkern
+Environment=KLANGKERN_API_PORT=5080
+Environment=KLANGKERN_SOCKET=/run/klangkern/engine.sock
+Environment=KLANGKERN_WEB_ROOT=/opt/klangkern/web
+ExecStart=/opt/klangkern/bin/klangkern-api
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=30s
+KillMode=mixed
+UMask=0077
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

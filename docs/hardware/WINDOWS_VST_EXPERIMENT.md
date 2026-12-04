@@ -143,15 +143,15 @@ configuration. Scan and editor modes keep their isolated X11 displays.
 
 Each state directory contains its own initialized `prefix`. Prepare one scan
 state and enough stream states for the simultaneous Windows effects in the
-rack, up to eight, with two instances per class. The scanner records the
+rack, with up to eight instances per class. The scanner records the
 catalog without launching its audio workers. The engine tells the Rust
 supervisor to start a Wine stream when a Windows slot receives an instance
 and to stop that stream when the instance leaves the rack. An assigned
 effect passes time-aligned dry audio while Wine starts.
 Shared-display preview uses one editor state. Each state is locked while in
 use. Windows and native Linux
-have catalog limits of eight and sixteen classes, respectively. Windows scanning has a separate
-time budget and the eight rack slots are shared by all effect formats.
+have catalog limits of sixteen and eight classes, respectively. Windows scanning has a separate
+time budget and the 64 rack slots are shared by all effect formats.
 Windows entries appear as `(Windows)` in the VST3 picker. Pass their bundle
 and class ID to the preview launcher to make their editor available.
 

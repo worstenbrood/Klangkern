@@ -133,13 +133,25 @@ wire::Reply Engine::status_reply(jack_client_t* client)
         return result;
     }();
     status.mutable_effect_plugins()->CopyFrom(catalog);
-    for (const auto& worker : vst_workers)
-        if (worker.bridge->available()) status.add_vst3_available_kinds(worker.kind);
+    if (worker_socket.empty()) {
+        for (const auto& worker : vst_workers)
+            if (worker.bridge->available()) status.add_vst3_available_kinds(worker.kind);
+    } else {
+        for (const auto& plugin : internal_plugins::external_plugins) {
+            unsigned available = vst3_instances_per_class;
+            for (unsigned slot = 0; slot < effect_rack::count && available; ++slot) {
+                const auto& bridge = rack_resources->bridges[slot];
+                if (rack.slots[slot].kind == plugin.kind && (!bridge || !bridge->available() || bridge->processing_failed()))
+                    --available;
+            }
+            for (unsigned instance = 0; instance < available; ++instance) status.add_vst3_available_kinds(plugin.kind);
+        }
+    }
     for (unsigned i = 0; i < effect_rack::count; ++i) {
         const auto& effect = rack.slots[i];
+        const auto& bridge = rack_resources->bridges[i];
         if (internal_plugins::is_external(effect.kind) &&
-            (!effect.worker || !vst_workers[effect.worker - 1].bridge->available()
-                || vst_workers[effect.worker - 1].bridge->processing_failed()))
+            (!bridge || !bridge->available() || bridge->processing_failed()))
             status.add_vst3_unavailable_slots(i + 1);
     }
     return reply;

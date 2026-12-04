@@ -8,6 +8,7 @@
 #include <istream>
 #include <string>
 
+namespace klangkern { struct RackResources; }
 namespace effect_rack {
 constexpr Sources mirrored_input{~std::uint64_t{0}};
 constexpr unsigned empty = 0;
@@ -239,8 +240,11 @@ class Exchange {
     std::array<AtomicSlot, count> slots{};
     std::array<std::atomic<unsigned>, channel_count> routes{};
     std::atomic<unsigned> sequence{0};
+    using Resources = const klangkern::RackResources*;
+    static_assert(std::atomic<Resources>::is_always_lock_free);
+    std::atomic<Resources> resources{};
 public:
-    unsigned publish(const Rack& rack) noexcept {
+    unsigned publish(const Rack& rack, Resources runtime = nullptr) noexcept {
         ++sequence;
         for (unsigned i = 0; i < count; ++i) {
             slots[i].kind = rack.slots[i].kind;
@@ -256,10 +260,11 @@ public:
                 slots[i].parameters[parameter] = rack.slots[i].parameters[parameter];
         }
         for (unsigned i = 0; i < channel_count; ++i) routes[i] = rack.routes[i];
+        resources = runtime;
         return ++sequence;
     }
 
-    bool read(Rack& rack, unsigned& version) const noexcept {
+    bool read(Rack& rack, unsigned& version, Resources* runtime = nullptr) const noexcept {
         const unsigned before = sequence.load();
         if (before == version || before % 2)
             return false;
@@ -276,9 +281,11 @@ public:
                 snapshot.slots[i].parameters[parameter] = slots[i].parameters[parameter].load();
         }
         for (unsigned i = 0; i < channel_count; ++i) snapshot.routes[i] = routes[i].load();
+        const auto snapshot_resources = resources.load();
         if (sequence.load() != before)
             return false;
         rack = snapshot;
+        if (runtime) *runtime = snapshot_resources;
         version = before;
         return true;
     }

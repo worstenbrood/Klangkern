@@ -17,14 +17,14 @@ public:
     using Inputs = std::array<const float*, effect_rack::channel_count>;
     using Gains = std::array<float, effect_rack::channel_count>;
 
-    static constexpr unsigned capacity_samples(unsigned external_slots) noexcept {
-        return vst3::maximum_frames + std::min(external_slots, effect_rack::count)
-            * (vst3::latency_blocks * vst3::maximum_frames + vst3::maximum_plugin_latency);
-    }
-
-    explicit RackHistory(unsigned external_slots)
-        : samples_per_source(capacity_samples(external_slots)),
-          samples(std::make_unique<float[]>(std::size_t{samples_per_source} * effect_rack::last_source)) {}
+    struct Ring {
+        explicit Ring(unsigned size) : capacity(size), samples(std::make_unique<float[]>(size)) {}
+        const unsigned capacity;
+        const std::unique_ptr<float[]> samples;
+        unsigned valid{}; // JACK thread only.
+    };
+    using Storage = std::array<std::shared_ptr<Ring>, effect_rack::last_source>;
+    void use(const Storage& storage) noexcept { rings = &storage; }
 
     struct Tap {
         const float* samples{};
@@ -66,26 +66,31 @@ public:
         return delay;
     }
 
-    void invalidate(unsigned source) noexcept { valid[source - 1] = 0; }
+    void invalidate(unsigned source) noexcept {
+        if (auto* ring = (*rings)[source - 1].get()) ring->valid = 0;
+    }
     void begin(unsigned frames) noexcept {
         if (frames != previous_frames) {
-            valid.fill(0);
+            for (const auto& ring : *rings) if (ring) ring->valid = 0;
             previous_frames = frames;
-            block_count = frames ? samples_per_source / frames : 0;
             current = 0;
-        } else if (block_count && ++current == block_count) {
-            current = 0;
-        }
+        } else ++current;
     }
     float* write(unsigned source) noexcept {
-        auto& count = valid[source - 1];
-        count = std::min(count + 1, block_count);
-        return samples.get() + std::size_t{source - 1} * samples_per_source + current * previous_frames;
+        auto* ring = (*rings)[source - 1].get();
+        if (!ring || !previous_frames) return nullptr;
+        const auto blocks = ring->capacity / previous_frames;
+        if (!blocks) return nullptr;
+        ring->valid = std::min(ring->valid + 1, blocks);
+        return ring->samples.get() + current % blocks * previous_frames;
     }
     const float* read(unsigned source, unsigned age) const noexcept {
-        if (age >= valid[source - 1]) return nullptr;
-        const auto block = age <= current ? current - age : current + block_count - age;
-        return samples.get() + std::size_t{source - 1} * samples_per_source + block * previous_frames;
+        const auto* ring = rings ? (*rings)[source - 1].get() : nullptr;
+        if (!ring || !previous_frames || age >= ring->valid) return nullptr;
+        const auto blocks = ring->capacity / previous_frames;
+        if (!blocks) return nullptr;
+        const auto block = (current % blocks + blocks - age) % blocks;
+        return ring->samples.get() + block * previous_frames;
     }
     Tap tap(unsigned source, unsigned age, const Inputs& inputs, const Gains& gains) const noexcept {
         if (age && previous_frames) {
@@ -113,9 +118,8 @@ public:
     }
 
 private:
-    const unsigned samples_per_source;
-    std::unique_ptr<float[]> samples;
-    std::array<unsigned, effect_rack::last_source> valid{};
-    unsigned current{}, previous_frames{}, block_count{};
+    const Storage* rings{};
+    std::uint64_t current{};
+    unsigned previous_frames{};
 };
 }

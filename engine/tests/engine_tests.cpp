@@ -171,7 +171,12 @@ void test_rack_latency()
 {
     using klangkern::RackHistory;
     using namespace effect_rack;
-    auto history = std::make_unique<RackHistory>(2);
+    RackHistory::Storage storage;
+    for (const auto source : {1u, left_source(0), left_source(1)})
+        storage[source - 1] = std::make_shared<RackHistory::Ring>(8);
+    RackHistory instance;
+    instance.use(storage);
+    auto* history = &instance;
     RackHistory::Delays delays{};
     const RackHistory::Block live_input{.5f};
     const RackHistory::Inputs inputs{live_input.data()};
@@ -207,12 +212,17 @@ void test_sample_accurate_rack_latency()
     constexpr unsigned latency = 6;
     constexpr unsigned input = 1;
     constexpr unsigned effect = left_source(0);
-    constexpr unsigned worker_count = 1;
-    auto history = std::make_unique<RackHistory>(worker_count);
+    constexpr unsigned capacity = 24;
+    RackHistory::Storage storage;
+    for (const auto source : {input, effect})
+        storage[source - 1] = std::make_shared<RackHistory::Ring>(capacity);
+    RackHistory instance;
+    instance.use(storage);
+    auto* history = &instance;
     RackHistory::Delays delays{};
     delays[effect - 1] = latency;
     const auto sources = source_bit(input) | source_bit(effect);
-    for (unsigned block = 0; block < RackHistory::capacity_samples(worker_count) / frames + 2; ++block) {
+    for (unsigned block = 0; block < capacity / frames + 2; ++block) {
         history->begin(frames);
         auto* dry = history->write(input);
         auto* wet = history->write(effect);

@@ -7,6 +7,7 @@
 #include "engine_config.hpp"
 #include "patch_fade.hpp"
 #include "rack_history.hpp"
+#include "rack_resources.hpp"
 #include "control.pb.h"
 
 #include <jack/jack.h>
@@ -41,8 +42,11 @@ private:
     const char* set_physical_playback(jack_client_t* client, unsigned channel, bool connect);
     const char* save_hardware_port(jack_client_t* client, bool capture, unsigned channel, const std::string& target);
 
-    bool assign_workers(effect_rack::Rack& next, const effect_rack::Rack& current, bool require_ready) noexcept;
+    bool assign_workers(effect_rack::Rack& next, RackResources& resources, bool require_ready);
     void update_worker_assignments() noexcept;
+    void size_history(const effect_rack::Rack&, RackResources&);
+    unsigned publish_rack(std::unique_ptr<RackResources>);
+    void maintain_rack();
     bool output_is_settled_muted(unsigned channel);
     bool begin_patch_fade(unsigned outputs);
     bool uses_input(unsigned output, unsigned input);
@@ -69,9 +73,14 @@ private:
     unsigned rack_revision{};
     struct VstWorker {
         unsigned kind;
-        std::unique_ptr<vst3::RackBridge> bridge;
+        std::shared_ptr<vst3::RackBridge> bridge;
     };
     std::vector<VstWorker> vst_workers;
+    std::string worker_socket;
+    unsigned worker_serial{};
+    std::unique_ptr<RackResources> rack_resources;
+    std::vector<std::pair<unsigned, std::unique_ptr<RackResources>>> retired_racks;
+    std::atomic<unsigned> consumed_rack_version{}, current_frame_count{};
     std::array<std::atomic<unsigned>, channel_count> topology_versions{};
     PatchFade<channel_count> patch_fade;
 
@@ -82,7 +91,8 @@ private:
     effect_rack::Rack audio_rack, next_rack;
     std::array<effect_rack::Plan, channel_count> rack_plans{};
     effect_rack::Plan rack_order;
-    std::unique_ptr<RackHistory> rack_history;
+    RackHistory rack_history;
+    const RackResources* audio_resources{};
     RackHistory::Delays rack_delays{};
     unsigned history_inputs{};
     struct VstSlot {

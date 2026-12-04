@@ -1,7 +1,8 @@
 use super::{
     Options,
-    deferred_vst3::{DeferredWorker, WINDOWS_LEGACY_STREAM_ENV},
+    deferred_vst3::{Launch, WINDOWS_LEGACY_STREAM_ENV},
     process,
+    vst3_broker::{Broker, WORKER_SOCKET_ENV},
 };
 use crate::{
     engine::limits::MAX_EFFECT_PARAMETERS,
@@ -10,11 +11,11 @@ use crate::{
 use prost::Message as _;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     io,
-    os::fd::AsRawFd,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
@@ -31,7 +32,6 @@ mod wire {
 }
 
 const PLUGINS_PER_PLATFORM: u32 = 8;
-const INSTANCES: usize = 8;
 const BUNDLE_LIMIT: usize = 32;
 const CATALOG_LIMIT: usize = 128 * 1024;
 pub(super) const NATIVE_SCAN_BUDGET: Duration = Duration::from_secs(12);
@@ -110,50 +110,27 @@ fn valid_directory(path: &Path) -> bool {
 
 #[derive(Default)]
 pub(super) struct Workers {
-    deferred: Vec<DeferredWorker>,
+    launches: HashMap<u32, Launch>,
+    broker: Option<Broker>,
     kinds: HashSet<u32>,
     catalog: String,
-    pipes: String,
     pub error: Option<String>,
 }
 
 impl Workers {
     pub fn configure(&self, engine: &mut Command) {
-        use std::os::fd::BorrowedFd;
-
         engine
             .env("KLANGKERN_VST3_CATALOG", &self.catalog)
-            .env("KLANGKERN_VST3_WORKERS", &self.pipes);
-        let fds: Vec<_> = self
-            .deferred
-            .iter()
-            .filter_map(|worker| worker.engine_pipes.as_ref())
-            .flat_map(|pipes| pipes.iter().map(AsRawFd::as_raw_fd))
-            .collect();
-        // The parent holds these pipes through spawn. Only the engine child clears CLOEXEC.
-        unsafe {
-            engine.pre_exec(move || {
-                for &fd in &fds {
-                    rustix::io::fcntl_setfd(
-                        BorrowedFd::borrow_raw(fd),
-                        rustix::io::FdFlags::empty(),
-                    )?;
-                }
-                Ok(())
-            });
-        }
-    }
-
-    pub fn close_pipes(&mut self) {
-        for worker in &mut self.deferred {
-            worker.engine_pipes.take();
+            .env_remove("KLANGKERN_VST3_WORKERS")
+            .env_remove(WORKER_SOCKET_ENV);
+        if let Some(broker) = &self.broker {
+            engine.env(WORKER_SOCKET_ENV, &broker.path);
         }
     }
 
     pub async fn stop(&mut self) {
-        self.close_pipes();
-        for worker in self.deferred.drain(..) {
-            let _ = worker.task.await;
+        if let Some(broker) = self.broker.take() {
+            broker.stop().await;
         }
     }
 
@@ -193,18 +170,23 @@ impl Workers {
                     .await;
                 if settings.windows_vst3_enabled().await {
                     workers.catalog.push_str(&windows_workers.catalog);
-                    workers.pipes.push_str(&windows_workers.pipes);
-                    workers.deferred.append(&mut windows_workers.deferred);
-                } else {
-                    windows_workers.stop().await;
+                    workers.launches.extend(windows_workers.launches);
                 }
             } else {
                 eprintln!("Windows VST3 scan skipped: requires a 4 KiB kernel.");
             }
         }
-        if workers.deferred.is_empty() {
+        if workers.launches.is_empty() {
             workers.error =
                 Some("No compatible VST3 plugins could be loaded. See vst3.log.".into());
+        } else {
+            match Broker::start(std::mem::take(&mut workers.launches)) {
+                Ok(broker) => workers.broker = Some(broker),
+                Err(error) => {
+                    eprintln!("VST3 worker broker unavailable: {error}");
+                    workers.error = Some("The VST3 worker broker could not start.".into());
+                }
+            }
         }
         workers
     }
@@ -262,15 +244,15 @@ impl Workers {
                 }
                 self.catalog.push_str(&entry);
                 self.catalog.push('\n');
-                for _ in 0..INSTANCES {
-                    let group = group.clone();
-                    let bundle = bundle.clone();
-                    let id = id.clone();
-                    let log = log.to_owned();
-                    let windows_config = windows_settings.map(Settings::configuration_path);
-                    let retry_with_display = windows_config.is_some()
-                        && std::env::var(WINDOWS_LEGACY_STREAM_ENV).as_deref() != Ok("1");
-                    match DeferredWorker::new(retry_with_display, move || {
+                let group = group.clone();
+                let bundle = bundle.clone();
+                let log = log.to_owned();
+                let windows_config = windows_settings.map(Settings::configuration_path);
+                let retry_with_display = windows_config.is_some()
+                    && std::env::var(WINDOWS_LEGACY_STREAM_ENV).as_deref() != Ok("1");
+                self.launches.insert(kind, Launch {
+                    retry_windows_with_display: retry_with_display,
+                    command: Arc::new(move || {
                         if let Some(path) = windows_config.as_ref()
                             && !Settings::allow_windows_vst3(std::fs::read(path))
                         {
@@ -283,20 +265,8 @@ impl Workers {
                             .stdout(Stdio::piped())
                             .stderr(process::log(&log)?);
                         Ok(command)
-                    }) {
-                        Ok(worker) => {
-                            let [input, output] =
-                                worker.engine_pipes.as_ref().expect("new worker pipes");
-                            self.pipes.push_str(&format!(
-                                "{kind} {} {}\n",
-                                input.as_raw_fd(),
-                                output.as_raw_fd()
-                            ));
-                            self.deferred.push(worker);
-                        }
-                        Err(error) => eprintln!("VST3 transport skipped: {error}"),
-                    }
-                }
+                    }),
+                });
             }
         }
     }
@@ -529,7 +499,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn windows_catalog_has_eight_classes_and_eight_workers_each() {
+    async fn windows_catalog_registers_eight_classes_without_starting_workers() {
         let directory = std::env::temp_dir().join(format!("klangkern-scan-{}", Uuid::new_v4()));
         fs::create_dir(&directory).await.unwrap();
         let script = directory.join("worker.sh");
@@ -579,12 +549,12 @@ mod tests {
             .await;
         let result = (
             workers.kinds.len(),
-            workers.deferred.len(),
+            workers.launches.len(),
             workers.catalog.matches("(Windows)").count(),
         );
         workers.stop().await;
         fs::remove_dir_all(directory).await.unwrap();
-        assert_eq!(result, (8, 64, 8));
+        assert_eq!(result, (8, 8, 8));
     }
 
     #[tokio::test]

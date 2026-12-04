@@ -95,7 +95,18 @@ wire::Reply Engine::update_rack(const wire::Rack& message)
     next.assign_missing_colors();
     if (!next.valid()) return control_result(wire::ERROR_INVALID_RACK);
     if (message.revision() != rack_revision) return control_result(wire::ERROR_STALE_RACK);
-    if (!assign_workers(next, rack, true)) return control_result(wire::ERROR_VST3_UNAVAILABLE);
+    std::unique_ptr<RackResources> resources;
+    try {
+        resources = std::make_unique<RackResources>();
+        if (!assign_workers(next, *resources, true)) return control_result(wire::ERROR_VST3_UNAVAILABLE);
+        for (unsigned slot = 0; slot < effect_rack::count; ++slot)
+            if (const auto& bridge = resources->bridges[slot])
+                resources->plugin_latencies[slot] = bridge->plugin_latency();
+        size_history(next, *resources);
+        retired_racks.reserve(retired_racks.size() + 1);
+    } catch (const std::bad_alloc&) {
+        return control_result(wire::ERROR_RACK_RESOURCES_UNAVAILABLE);
+    }
     unsigned changed = 0;
     unsigned fading = 0;
     for (unsigned output = 0; output < channel_count; ++output)
@@ -105,8 +116,8 @@ wire::Reply Engine::update_rack(const wire::Rack& message)
         }
     if (!begin_patch_fade(fading)) return control_result(wire::ERROR_MUTE_PENDING);
     rack = next;
+    const unsigned version = publish_rack(std::move(resources));
     update_worker_assignments();
-    const unsigned version = rack_exchange.publish(rack);
     for (unsigned output = 0; output < channel_count; ++output)
         if (PatchFade<channel_count>::includes(changed, output)) topology_versions[output].store(version);
     if (fading) patch_fade.end();

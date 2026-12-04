@@ -14,11 +14,13 @@ int Engine::process(jack_nframes_t frame_count) noexcept
     RackHistory::Gains input_gains{};
     const auto sequence = vst_sequence++;
     const bool frame_size_changed = previous_frame_count != frame_count;
+    if (frame_size_changed) current_frame_count.store(frame_count, std::memory_order_relaxed);
     previous_frame_count = frame_count;
     const bool buffered = frame_count && frame_count <= vst3::maximum_frames;
-    auto& history = *rack_history;
+    auto& history = rack_history;
+    const bool rack_changed = rack_exchange.read(next_rack, audio_rack_version, &audio_resources);
+    history.use(audio_resources->history);
     history.begin(frame_count);
-    const bool rack_changed = rack_exchange.read(next_rack, audio_rack_version);
     if (rack_changed) {
         const auto previously_active = rack_order.visited;
         rack_order = {};
@@ -37,7 +39,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
             const auto& effect = next_rack.slots[i];
             audio_plugins[i] = internal_plugins::find(effect.kind);
             auto& stage = vst_slots[i];
-            auto* next_bridge = effect.worker ? vst_workers[effect.worker - 1].bridge.get() : nullptr;
+            auto* next_bridge = audio_resources->bridges[i].get();
             const auto source = effect_rack::left_source(i);
             const bool reactivated = (rack_order.visited & ~previously_active & effect_rack::slot_bit(i)) != 0;
             if (next_bridge != stage.bridge)
@@ -56,7 +58,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
     effect_rack::SlotMask changed_latency = 0;
     for (unsigned i = 0; i < vst_slots.size(); ++i) {
         auto& stage = vst_slots[i];
-        const unsigned latency = stage.bridge ? stage.bridge->plugin_latency() : 0;
+        const unsigned latency = audio_resources->plugin_latencies[i];
         if (stage.plugin_latency != latency) {
             stage.plugin_latency = latency;
             changed_latency |= effect_rack::slot_bit(i);
@@ -303,6 +305,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
     for (unsigned i = 0; i < effect_rack::count; ++i)
         rack_parameters[i] = audio_rack.slots[i].parameters;
     if (frame_count) patch_fade.complete_block(patch_request);
+    if (rack_changed) consumed_rack_version.store(audio_rack_version, std::memory_order_release);
     return 0;
 }
 }

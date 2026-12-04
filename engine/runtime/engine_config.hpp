@@ -40,5 +40,7 @@ inline constexpr auto port_profile_env = "KLANGKERN_PORT_PROFILE";
 inline constexpr auto mixer_patch_env = "KLANGKERN_MIXER_PATCH";
 inline constexpr auto vst3_catalog_env = "KLANGKERN_VST3_CATALOG";
 inline constexpr auto vst3_workers_env = "KLANGKERN_VST3_WORKERS";
+inline constexpr auto vst3_worker_socket_env = "KLANGKERN_VST3_WORKER_SOCKET";
+inline constexpr unsigned vst3_instances_per_class = 8; // Worker broker capacity.
 inline constexpr auto effect_rack_env = "KLANGKERN_EFFECT_RACK_PLUGINS";
 }

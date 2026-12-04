@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 const editInterval = 90;
 
-export function useNativeRackEdits(rack, busy, save) {
+export function useRackEdits(rack, busy, save) {
   const current = useRef({ rack, busy, save });
   current.current = { rack, busy, save };
   const pending = useRef(new Map());
@@ -18,7 +18,7 @@ export function useNativeRackEdits(rack, busy, save) {
     };
   }, []);
 
-  const schedule = useCallback(function schedule() {
+  const schedule = useCallback(function schedule(delay = editInterval) {
     if (timer.current !== null || saving.current || !mounted.current) return;
     timer.current = setTimeout(async () => {
       timer.current = null;
@@ -29,9 +29,12 @@ export function useNativeRackEdits(rack, busy, save) {
       const slots = rack.slots.map((slot, index) => {
         const batch = edits.get(index);
         if (!batch || slot.kind !== batch.kind || slot.colorHue !== batch.colorHue) return slot;
-        const parameters = slot.parameters.map((value, parameter) => batch.values.get(parameter) ?? value);
-        return parameters.some((value, parameter) => value !== slot.parameters[parameter])
-          ? { ...slot, parameters } : slot;
+        const bypass = batch.bypass ?? slot.bypass;
+        const parameters = batch.values.size
+          ? slot.parameters.map((value, parameter) => batch.values.get(parameter) ?? value)
+          : slot.parameters;
+        return bypass !== slot.bypass || parameters.some((value, parameter) => value !== slot.parameters[parameter])
+          ? { ...slot, bypass, parameters } : slot;
       });
       if (!slots.some((slot, index) => slot !== rack.slots[index])) return;
       saving.current = true;
@@ -44,16 +47,21 @@ export function useNativeRackEdits(rack, busy, save) {
         saving.current = false;
         if (pending.current.size) schedule();
       }
-    }, editInterval);
+    }, delay);
   }, []);
 
-  return useCallback((index, slot, parameter, value) => {
+  return useCallback((index, slot, { parameter, value, bypass }) => {
     let batch = pending.current.get(index);
     if (!batch || batch.kind !== slot.kind || batch.colorHue !== slot.colorHue) {
       batch = { kind: slot.kind, colorHue: slot.colorHue, values: new Map() };
       pending.current.set(index, batch);
     }
-    batch.values.set(parameter, value);
-    schedule();
+    if (bypass === undefined) {
+      batch.values.set(parameter, value);
+      schedule();
+    } else {
+      batch.bypass = bypass;
+      schedule(0);
+    }
   }, [schedule]);
 }

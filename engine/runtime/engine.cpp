@@ -63,11 +63,12 @@ void Engine::restore_mixer()
 
 void Engine::load_workers()
 {
+    if (const auto* path = std::getenv(vst3_worker_socket_env)) worker_socket = path;
     if (const auto* catalog = std::getenv(vst3_catalog_env)) {
         std::istringstream input(catalog);
         internal_plugins::load_external(input);
     }
-    if (const auto* workers = std::getenv(vst3_workers_env)) {
+    if (const auto* workers = worker_socket.empty() ? std::getenv(vst3_workers_env) : nullptr) {
         std::istringstream input(workers);
         unsigned kind;
         int to_worker, from_worker;
@@ -76,7 +77,7 @@ void Engine::load_workers()
                 || to_worker <= STDERR_FILENO || from_worker <= STDERR_FILENO || to_worker == from_worker)
                 continue;
             try {
-                vst_workers.push_back({kind, std::make_unique<vst3::RackBridge>(to_worker, from_worker)});
+                vst_workers.push_back({kind, std::make_shared<vst3::RackBridge>(to_worker, from_worker)});
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "VST3 worker disabled: %s\n", error.what());
                 close(to_worker);
@@ -84,51 +85,35 @@ void Engine::load_workers()
             }
         }
     }
+    rack_resources = std::make_unique<RackResources>();
+    auto resources = std::make_unique<RackResources>();
     if (const auto* saved_rack = std::getenv(effect_rack_env)) {
         std::istringstream settings(saved_rack);
         effect_rack::Rack restored;
         if (restored.read(settings)) {
-            assign_workers(restored, rack, false);
+            assign_workers(restored, *resources, false);
             rack = restored;
-            update_worker_assignments();
-            rack_exchange.publish(rack);
         }
     }
+    size_history(rack, *resources);
+    rack_resources = std::move(resources);
+    audio_resources = rack_resources.get();
+    update_worker_assignments();
+    rack_exchange.publish(rack, rack_resources.get());
 }
 
 void Engine::update_worker_assignments() noexcept
 {
+    if (!worker_socket.empty()) {
+        for (const auto& bridge : rack_resources->bridges)
+            if (bridge) bridge->set_assigned(true);
+        return;
+    }
     for (unsigned index = 0; index < vst_workers.size(); ++index) {
         const auto assigned = std::any_of(rack.slots.begin(), rack.slots.end(),
             [index](const auto& slot) { return slot.worker == index + 1; });
         vst_workers[index].bridge->set_assigned(assigned);
     }
-}
-
-bool Engine::assign_workers(effect_rack::Rack& next, const effect_rack::Rack& current, bool require_ready) noexcept
-{
-    for (unsigned slot = 0; slot < effect_rack::count; ++slot) {
-        if (next.slots[slot].kind == current.slots[slot].kind)
-            next.slots[slot].worker = current.slots[slot].worker;
-    }
-    for (unsigned slot = 0; slot < effect_rack::count; ++slot) {
-        auto& effect = next.slots[slot];
-        if (!internal_plugins::is_external(effect.kind) || effect.worker
-            || (require_ready && effect.kind == current.slots[slot].kind))
-            continue;
-        for (unsigned i = 0; i < vst_workers.size(); ++i) {
-            const auto& worker = vst_workers[i];
-            if (worker.kind != effect.kind || (require_ready && !worker.bridge->available()))
-                continue;
-            if (std::none_of(next.slots.begin(), next.slots.end(),
-                    [i](const auto& other) { return other.worker == i + 1; })) {
-                effect.worker = i + 1;
-                break;
-            }
-        }
-        if (require_ready && !effect.worker) return false;
-    }
-    return true;
 }
 
 int Engine::run(const char* socket_path)
@@ -154,13 +139,14 @@ int Engine::run(const char* socket_path)
     }, this);
 
     restore_mixer();
+    current_frame_count.store(jack_get_buffer_size(client));
     load_workers();
-    rack_history = std::make_unique<RackHistory>(static_cast<unsigned>(vst_workers.size()));
     if (jack_activate(client) != 0) return 1;
     restore_hardware_ports(client);
 
     const int result = run_control_socket(socket_path, running_,
-        [this, client](const wire::Request& request) { return handle_command(request, client); });
+        [this, client](const wire::Request& request) { return handle_command(request, client); },
+        [this] { maintain_rack(); });
     connection.reset();
     vst_workers.clear();
     return result;

@@ -17,7 +17,7 @@
 namespace {
 using klangkern::ipc::protobuf_frame_limit;
 constexpr int control_backlog = 8;
-constexpr int control_poll_interval_ms = 200;
+constexpr int control_poll_interval_ms = 20;
 constexpr auto control_peer_timeout = std::chrono::seconds(1);
 constexpr mode_t control_socket_umask = S_IRWXG | S_IRWXO;
 
@@ -75,7 +75,8 @@ void handle_peer(int peer, const ControlCommand& handle_command)
 }
 }
 
-int run_control_socket(const char* path, const std::atomic<bool>& running, const ControlCommand& handle_command)
+int run_control_socket(const char* path, const std::atomic<bool>& running,
+    const ControlCommand& handle_command, const std::function<void()>& maintain)
 {
     sockaddr_un address{};
     if (std::strlen(path) >= sizeof(address.sun_path)) {
@@ -97,6 +98,7 @@ int run_control_socket(const char* path, const std::atomic<bool>& running, const
     }
 
     while (running.load(std::memory_order_relaxed)) {
+        maintain();
         pollfd poll_listener{listener, POLLIN, 0};
         if (poll(&poll_listener, 1, control_poll_interval_ms) <= 0)
             continue;

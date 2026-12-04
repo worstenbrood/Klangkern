@@ -1,4 +1,4 @@
-# KLANGKERN — 0.4.2
+# KLANGKERN — 0.4.3
 
 Native JACK 8×8 monitoring, per-channel gain/mute/peak, Unix socket control, Rust REST API (Axum and Tokio), React mixer and optional VST3 rack hosting. All channels boot muted. Gain is linear (0–2). No limiter: use low amplifier volume and avoid feedback loops. No network authentication yet; bind to loopback and use SSH forwarding only.
 
@@ -213,7 +213,7 @@ In **Effects**, select **VST3** as the effect type and choose a plugin from **Ad
 
 Each assigned VST3 stage adds two JACK periods of transport latency. The worker also reports the plug-in's own processing latency in samples, up to 16,384 samples per effect. The rack delays the dry signal and aligns paths that join in the effects patchbay, including the left and right inputs of a stereo VST3. Older workers report zero additional latency. A missing wet block falls back to the time-aligned dry signal at full level. Clearing an effect's checkbox or selecting its host bypass also passes dry audio while preserving the cables, parameter values and known stage latency. A saved slot whose plugin is missing keeps its parameters and cables.
 
-The engine allocates its latency history before starting JACK processing. With 64 or more configured VST3 worker transports, that history can use about 686 MiB. Individual plug-in processes use additional memory. The rack limit controls the number of loaded effects. How many can process audio together depends on their CPU cost, routing and the JACK buffer size.
+The engine reserves latency history per source based on the active routes, current JACK buffer size, and latency reported by the plug-ins. The control thread prepares changed buffers and releases old buffers after JACK adopts the update. The Rust supervisor opens a private Unix socket for worker requests. Each loaded VST3 gets one transport and worker process, and removing the effect releases both. How many effects can process audio together depends on their CPU cost, routing and the JACK buffer size.
 
 The ARM64 integration test used JACK dummy at 48 kHz with 128-frame periods and patched IN 3 → ADelay → Trim → OUT 1. An impulse arrived after 496 samples at the 240-sample setting and after 736 samples at the 480-sample setting when changed through the API. After terminating the worker, enabling Bypass passed the impulse directly. The effect cables and parameters were restored with all outputs muted after restarting the launcher.
 

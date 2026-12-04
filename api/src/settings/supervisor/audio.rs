@@ -169,7 +169,6 @@ impl Session {
         configure_routes(&mut command, config, &device.id);
         self.workers.configure(&mut command);
         self.engine = Some(command.spawn()?);
-        self.workers.close_pipes();
         let child = self.engine.as_mut().expect("spawned engine");
         let deadline = Instant::now() + START_TIMEOUT;
         while !engine_ready(&options.socket) {

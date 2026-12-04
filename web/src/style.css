@@ -5,6 +5,12 @@
   background: #16181b;
   --channel-gap: 5px;
   --knob-touch-size: 44px;
+  --hardware-face: linear-gradient(#484d54, #2d3036);
+  --hardware-bezel: #52575f;
+  --hardware-highlight: inset 0 1px #ffffff26;
+  --hardware-pressed-shadow: inset 0 2px 3px #0009;
+  --hardware-active-face: linear-gradient(#59402f, #825d43);
+  --hardware-indicator: #ffbf8d;
 }
 
 * { box-sizing: border-box; }
@@ -126,6 +132,20 @@ header p, footer { color: #a2a6ae; font-size: .8rem; }
 }
 .mixer-button[aria-pressed="true"] { background: #59402f; border-color: #825d43; color: #ffbf8d; }
 .mixer-button.solo-button[aria-pressed="true"] { background: #51471f; border-color: #948044; color: #ffe18d; }
+.channel-buttons .mixer-button {
+  background: var(--hardware-face);
+  border-color: var(--hardware-bezel);
+  box-shadow: var(--hardware-highlight), 0 1px 2px #0008;
+}
+.channel-buttons .mixer-button[aria-pressed="true"] {
+  background: var(--hardware-active-face);
+  box-shadow: var(--hardware-pressed-shadow);
+  color: var(--hardware-indicator);
+}
+.channel-buttons .solo-button[aria-pressed="true"] {
+  background: linear-gradient(#51471f, #756132);
+  color: #ffe18d;
+}
 .mixer-button:disabled { opacity: .5; cursor: default; }
 .mixer-button:focus-visible { outline: 2px solid #e9a365; outline-offset: 2px; }
 .mixer-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

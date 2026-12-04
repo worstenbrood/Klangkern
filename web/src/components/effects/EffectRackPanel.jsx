@@ -7,7 +7,7 @@ import { defaultEffectHue, effectColor } from '../patchbay/patchbayColors.js';
 import { RackIconButton } from './RackIconButton.jsx';
 import { useEditorPreviews } from '../editor/useEditorPreviews.js';
 import { RackEditorCanvas } from '../editor/RackEditorCanvas.jsx';
-import { useNativeRackEdits } from '../editor/useNativeRackEdits.js';
+import { useRackEdits } from './useRackEdits.js';
 import { readVstViewSettings } from '../settings/vstViewSettings.js';
 import { disconnectedRoute, effectSources, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, stacksEffectControls, writeEffectSources } from './rackSlots.js';
 import './effect-rack.css';
@@ -33,7 +33,7 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
   const setSlot = (index, value) => save(replaceSlot(rack, index, value));
   const [nativeViews, setNativeViews] = useState({});
   const [vstView] = useState(readVstViewSettings);
-  const queueEdit = useNativeRackEdits(rack, busy, save);
+  const queueEdit = useRackEdits(rack, busy, save);
   const openEditors = useMemo(() => {
     const occurrences = new Map();
     return populated.flatMap(({ index, slot, plugin }) => {
@@ -68,7 +68,7 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
       && plugin.id.toUpperCase() === editor.classId)[occurrence];
     if (!target || nativeViews[target.index] !== target.slot.kind) return;
     const parameterIndex = target.plugin.parameters.findIndex(candidate => candidate.id === parameter);
-    if (parameterIndex >= 0) queueEdit(target.index, target.slot, parameterIndex, value);
+    if (parameterIndex >= 0) queueEdit(target.index, target.slot, { parameter: parameterIndex, value });
   }
 
   function hasFreeWorker(kind) {
@@ -138,7 +138,7 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
             <div className="rack-effect-content">
               <div className="rack-effect-heading">
                 <EffectEnabled label={`Enable effect ${index + 1}`} checked={!slot.bypass} disabled={busy}
-                  onChange={checked => setSlot(index, { ...slot, bypass: !checked })} />
+                  onChange={checked => queueEdit(index, slot, { bypass: !checked })} />
                 <div>
                   <h2>{plugin?.name ?? 'Unknown effect'} {index + 1}</h2>
                   {plugin?.format !== 'internal' && vst3UnavailableSlots.includes(index + 1)

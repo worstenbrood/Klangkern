@@ -16,9 +16,9 @@
   width: var(--knob-size);
   height: var(--knob-size);
   border-radius: 50%;
-  border: var(--knob-border) solid #62666b;
-  background: #15171b;
-  box-shadow: 0 2px 3px #111317;
+  border: var(--knob-border) solid var(--hardware-bezel);
+  background: var(--hardware-face);
+  box-shadow: var(--hardware-highlight), inset 0 -2px 3px #0006, 0 2px 3px #111317;
 }
 .knob::after {
   content: '';
@@ -27,7 +27,9 @@
   top: var(--knob-mark-top);
   width: 2px;
   height: var(--knob-mark-height);
-  background: #e9a365;
+  border-radius: 1px;
+  background: var(--hardware-indicator);
+  box-shadow: 0 0 3px #e9a36566;
   transform: rotate(var(--angle));
   transform-origin: 1px calc(var(--knob-size) / 2 - var(--knob-border) - var(--knob-mark-top));
   pointer-events: none;

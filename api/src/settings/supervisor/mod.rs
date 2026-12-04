@@ -2,6 +2,7 @@ mod audio;
 mod deferred_vst3;
 mod process;
 mod vst3;
+mod vst3_broker;
 
 use super::{
     CONFIG_FILE, Configuration, Device, Runtime, Settings, presets,

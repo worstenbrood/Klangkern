@@ -1,14 +1,15 @@
 use super::process;
 use crate::engine::limits::MAX_EFFECT_PARAMETERS;
-use std::{io, os::fd::OwnedFd, sync::Arc, time::Duration};
+use std::{io, sync::Arc, time::Duration};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::unix::pipe,
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     process::{Child, ChildStdin, ChildStdout, Command},
     sync::{Semaphore, oneshot},
     task::JoinHandle,
     time::timeout,
 };
+#[cfg(test)]
+use {std::os::fd::OwnedFd, tokio::net::unix::pipe};
 
 // Keep in sync with engine/vst3/protocol/block_protocol.hpp.
 const READY: u32 = 0x4b4b5635;
@@ -32,16 +33,18 @@ pub(super) const WINDOWS_LEGACY_STREAM_ENV: &str = "KLANGKERN_WINDOWS_VST_LEGACY
 static STARTUP_SLOTS: Semaphore = Semaphore::const_new(MAX_CONCURRENT_STARTUPS);
 
 #[derive(Clone)]
-struct Launch {
-    command: Arc<dyn Fn() -> io::Result<Command> + Send + Sync>,
-    retry_windows_with_display: bool,
+pub(super) struct Launch {
+    pub command: Arc<dyn Fn() -> io::Result<Command> + Send + Sync>,
+    pub retry_windows_with_display: bool,
 }
 
+#[cfg(test)]
 pub(super) struct DeferredWorker {
     pub engine_pipes: Option<[OwnedFd; 2]>,
     pub task: JoinHandle<()>,
 }
 
+#[cfg(test)]
 impl DeferredWorker {
     pub(super) fn new(
         retry_windows_with_display: bool,
@@ -243,10 +246,10 @@ impl Lifecycle {
     }
 }
 
-async fn supervise(
+pub(super) async fn supervise(
     command: Launch,
-    mut requests: pipe::Receiver,
-    mut responses: pipe::Sender,
+    mut requests: impl AsyncRead + Unpin,
+    mut responses: impl AsyncWrite + Unpin,
 ) -> io::Result<()> {
     responses.write_all(&DEFERRED_READY.to_ne_bytes()).await?;
     let mut lifecycle = Lifecycle::default();

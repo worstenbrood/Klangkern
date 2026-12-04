@@ -9,6 +9,7 @@ protobuf_generate_cpp(CONTROL_SOURCES CONTROL_HEADERS ../protocol/control.proto)
 add_executable(klangkern
     main.cpp
     runtime/engine.cpp
+    runtime/rack_resources.cpp
     runtime/audio_callback.cpp
     routing/engine_ports.cpp
     ipc/control_socket.cpp

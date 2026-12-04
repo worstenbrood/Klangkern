@@ -49,6 +49,7 @@ pub fn route_message(reply: &Option<Reply>) -> &'static str {
         }
         Error::StaleRack => "The rack changed. Try again with the latest settings.",
         Error::Vst3Unavailable => "No free VST3 worker is available for this effect.",
+        Error::RackResourcesUnavailable => "The engine could not reserve buffers for this rack.",
         _ => "Invalid engine command.",
     }
 }

@@ -3,7 +3,6 @@
   padding-inline: 16px;
   font-size: .85rem;
 }
-.preset-danger:enabled { background: linear-gradient(#563733, #4a2d2b); border-color: #85544f; color: #ffb5af; }
 .preset-dialog {
   --dialog-width: 420px;
   --preset-dialog-top: clamp(12px, 10dvh, 80px);

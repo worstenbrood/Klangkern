@@ -7,6 +7,8 @@ mod store;
 #[cfg(target_os = "linux")]
 mod supervisor;
 mod vst3;
+#[cfg(target_os = "linux")]
+pub(crate) mod vst3_library;
 
 use audio::discover_devices;
 pub use audio::{get_audio, save_audio};

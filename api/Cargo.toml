@@ -19,6 +19,7 @@ rustix = { version = "1", features = ["event", "fs", "param", "process"] }
 sha2 = "0.10"
 tokio = { version = "1", features = ["process", "signal"] }
 x11rb = { version = "0.14", features = ["damage", "xfixes", "xtest"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
 prost-build = "0.14"

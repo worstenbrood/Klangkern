@@ -45,6 +45,10 @@ pub fn router(app: App, web: PathBuf) -> Router {
         );
     }
     #[cfg(target_os = "linux")]
+    let api = api.route(routes::VST3_LIBRARY, get(settings::vst3_library::list)
+        .put(settings::vst3_library::upload).delete(settings::vst3_library::remove))
+        .route(routes::VST3_LIBRARY_RESCAN, put(settings::vst3_library::rescan));
+    #[cfg(target_os = "linux")]
     let api = api.route(
         routes::EFFECT_EDITOR_WS,
         get(crate::editor_preview::connect),

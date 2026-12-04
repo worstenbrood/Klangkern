@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { VstViewSettings } from './VstViewSettings.jsx';
 import { EffectRackSettings } from './EffectRackSettings.jsx';
+import { Vst3Library } from './Vst3Library.jsx';
 
 const settingsUrl = '/api/settings/audio';
 const vst3SettingsUrl = '/api/settings/vst3';
@@ -82,12 +83,13 @@ function Vst3Settings({ settings, saving, setSaving, update }) {
   );
 }
 
-export function AudioSettings({ revision, runtime }) {
+export function AudioSettings({ data, revision, runtime }) {
   const [settings, setSettings] = useState(null);
   const [choice, setChoice] = useState(null);
   const [parameters, setParameters] = useState({});
   const [feedback, setFeedback] = useState('');
   const [saving, setSaving] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -172,6 +174,12 @@ export function AudioSettings({ revision, runtime }) {
         update={changes => setSettings(current => ({ ...current, ...changes }))} />
       <Vst3Settings settings={settings} saving={saving} setSaving={setSaving}
         update={changes => setSettings(current => ({ ...current, ...changes }))} />
+      <div className="settings-actions vst3-library-trigger">
+        <button type="button" className="mixer-button" aria-haspopup="dialog" disabled={saving}
+          onClick={() => setLibraryOpen(true)}>Manage VST3 plug-ins</button>
+      </div>
+      {libraryOpen && <Vst3Library plugins={data?.effectPlugins} online={Boolean(data)} saving={saving}
+        setSaving={setSaving} close={() => setLibraryOpen(false)} />}
       <VstViewSettings />
     </div>
   );

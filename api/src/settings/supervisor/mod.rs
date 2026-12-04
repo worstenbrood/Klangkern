@@ -24,6 +24,48 @@ use std::{
 use tokio::{fs, process::Command, sync::oneshot, task::JoinHandle, time::MissedTickBehavior};
 use vst3::Scan;
 
+pub(super) async fn verify_uploaded_vst3(
+    settings: &Settings, path: &Path, windows: bool,
+) -> io::Result<(PathBuf, Vec<(u32, String)>)> {
+    let options = Options::from_env(PathBuf::new())?
+        .ok_or_else(|| io::Error::other("The audio supervisor is unavailable."))?;
+    if options.worker.is_none() {
+        return Err(io::Error::other("The VST3 scanner is unavailable."));
+    }
+    let config = settings.configuration().await?;
+    let scan = Scan::from_configuration(&config, &options, &settings.directory);
+    let directory = if windows {
+        if !scan.windows_enabled || rustix::param::page_size() != vst3::WINDOWS_PAGE_SIZE {
+            return Err(io::Error::other("Enable Windows VST3 on a supported Pi first."));
+        }
+        options.windows_directory.clone().expect("configured Windows scan")
+    } else {
+        if config.vst3.is_none() && options.bundle.is_some() {
+            return Err(io::Error::other("Choose a VST3 folder in Settings first."));
+        }
+        PathBuf::from(scan.folder())
+    };
+    let names = vst3::scan_upload(settings, &options, path, windows).await?;
+    Ok((directory, names))
+}
+
+pub(super) async fn installed_vst3_bundles(settings: &Settings) -> io::Result<Vec<(bool, PathBuf)>> {
+    let Some(options) = Options::from_env(PathBuf::new())? else { return Ok(Vec::new()) };
+    let config = settings.configuration().await?;
+    let scan = Scan::from_configuration(&config, &options, &settings.directory);
+    let native = (!(config.vst3.is_none() && options.bundle.is_some()))
+        .then(|| PathBuf::from(scan.folder()));
+    let mut bundles = Vec::new();
+    for (windows, directory) in [(false, native), (true, options.windows_directory)] {
+        let Some(directory) = directory else { continue };
+        let Ok(root) = fs::canonicalize(directory).await else { continue };
+        if root.parent().is_none() { continue; }
+        let deadline = tokio::time::Instant::now() + vst3::NATIVE_SCAN_BUDGET;
+        bundles.extend(vst3::bundle_paths(root, deadline).await.into_iter().map(|path| (windows, path)));
+    }
+    Ok(bundles)
+}
+
 const ENGINE_ENV: &str = "KLANGKERN_AUDIO_ENGINE";
 const SERVER_ENV: &str = "KLANGKERN_JACK_SERVER";
 const DEFAULT_SERVER: &str = "klangkern-live";
@@ -265,7 +307,8 @@ async fn supervise(
                 .or_else(|| last_good.clone().map(|device| (device, scan.clone())));
             let mixer = if active.as_ref().is_some_and(|current| {
                 current.device.same_audio(Some(device))
-                    && current.scan.windows_enabled != scan.windows_enabled
+                    && (current.scan.windows_enabled != scan.windows_enabled
+                        || current.scan.catalog_revision != scan.catalog_revision)
             }) {
                 engine.status().await.as_ref().map(presets::MixerPreset::capture)
             } else {
@@ -282,7 +325,7 @@ async fn supervise(
                             presets::apply(&engine, &status, Some(mixer), None).await
                         }.await
                     {
-                        eprintln!("Could not restore mixer controls after switching Windows VST3: {error:?}");
+                        eprintln!("Could not restore mixer controls after refreshing the VST3 catalog: {error:?}");
                     }
                     last_good = Some(device.clone());
                     active = Some(Active {

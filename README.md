@@ -200,6 +200,8 @@ The executable has a development `--jack` mode for a private JACK server. It reg
 
 Put operator-installed `.vst3` bundles in a dedicated directory on the Pi. Once the API is configured with a VST3 worker, choose the directory under **Settings → VST3** and select **Save & rescan**. The app saves the path in `audio-config.json` and reloads audio with outputs muted. Saving the same folder rescans it after you add or remove a plugin. If no folder has been saved, the supervisor uses `KLANGKERN_VST3_DIRECTORY` or defaults to `~/.klangkern/vst3`.
 
+Use **Settings → Manage VST3 plug-ins** to open the catalog and installed bundles. Upload a Windows x64 or Linux ARM64 VST3 binary or a ZIP with one VST3 bundle, up to 64 MiB. The Pi checks the package and scans it in isolation before installing it. Removing a bundle requires confirmation and is blocked while a rack or preset uses it. Removed bundles are archived under `~/.klangkern/.vst3-removed`. **Rescan catalog** applies library changes to Effects and restarts audio with outputs muted. Plug-in management is available through the existing private LAN web interface.
+
 ```sh
 KLANGKERN_AUDIO_ENGINE=engine/build/klangkern \
 KLANGKERN_VST3_WORKER=/tmp/kk-vst3-probe/klangkern-vst3-probe \

@@ -54,6 +54,7 @@ pub(super) struct Scan {
     single: bool,
     pub windows_enabled: bool,
     pub revision: Option<Uuid>,
+    pub(super) catalog_revision: Option<Uuid>,
 }
 
 impl Scan {
@@ -68,6 +69,7 @@ impl Scan {
                     single: false,
                     windows_enabled,
                     revision: Some(selection.revision),
+                    catalog_revision: config.catalog_revision,
                 };
             }
         }
@@ -77,6 +79,7 @@ impl Scan {
                 single: true,
                 windows_enabled,
                 revision: None,
+                catalog_revision: config.catalog_revision,
             };
         }
         Self {
@@ -87,6 +90,7 @@ impl Scan {
             single: false,
             windows_enabled,
             revision: None,
+            catalog_revision: config.catalog_revision,
         }
     }
 
@@ -98,6 +102,28 @@ impl Scan {
         };
         path.to_string_lossy().into_owned()
     }
+}
+
+pub(super) async fn scan_upload(
+    settings: &Settings, options: &Options, path: &Path, windows: bool,
+) -> io::Result<Vec<(u32, String)>> {
+    let command_timeout = if windows { WINDOWS_SCAN_TIMEOUT } else { NATIVE_SCAN_TIMEOUT };
+    let group = Group {
+        script: options.scripts.join(if windows { WINDOWS_WRAPPER } else { NATIVE_WRAPPER }),
+        executable: if windows { None } else { options.worker.clone() },
+        limit: 1,
+        budget: command_timeout,
+        command_timeout,
+    };
+    let plugins = scan_bundle(&group, path, &settings.directory.join(LOG_NAME), command_timeout,
+        windows.then_some(settings)).await?;
+    let names: Vec<_> = plugins.iter()
+        .filter_map(|plugin| catalog_entry(plugin, windows).map(|(_, kind, _)| (kind, plugin.name.clone())))
+        .collect();
+    if names.is_empty() {
+        return Err(io::Error::other("The scan found no compatible effects."));
+    }
+    Ok(names)
 }
 
 fn valid_directory(path: &Path) -> bool {
@@ -304,7 +330,7 @@ impl Group {
     }
 }
 
-async fn bundle_paths(root: PathBuf, deadline: Instant) -> Vec<PathBuf> {
+pub(super) async fn bundle_paths(root: PathBuf, deadline: Instant) -> Vec<PathBuf> {
     let mut pending = vec![root];
     let mut bundles = Vec::new();
     while let Some(folder) = pending.pop() {
@@ -318,6 +344,11 @@ async fn bundle_paths(root: PathBuf, deadline: Instant) -> Vec<PathBuf> {
         while let Ok(Some(entry)) = entries.next_entry().await {
             if Instant::now() >= deadline {
                 break;
+            }
+            let name = entry.file_name();
+            if name == crate::settings::vst3_library::REMOVED_DIRECTORY
+                || name.to_string_lossy().starts_with(crate::settings::vst3_library::UPLOAD_PREFIX) {
+                continue;
             }
             if entry.file_type().await.is_ok_and(|kind| kind.is_dir()) {
                 directories.push(entry.path());

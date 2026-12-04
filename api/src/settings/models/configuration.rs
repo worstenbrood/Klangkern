@@ -15,6 +15,8 @@ pub(in crate::settings) struct Configuration {
     pub(in crate::settings) presets: Option<BTreeMap<Uuid, SavedPreset>>,
     pub(in crate::settings) vst3: Option<Vst3Configuration>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::settings) catalog_revision: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::settings) effect_rack_limit: Option<u32>,
     pub(in crate::settings) windows_vst3_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]

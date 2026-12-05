@@ -41,6 +41,8 @@ const CATALOG_LIMIT: usize = 128 * 1024;
 pub(super) const NATIVE_SCAN_BUDGET: Duration = Duration::from_secs(12);
 const NATIVE_SCAN_TIMEOUT: Duration = Duration::from_secs(3);
 const WINDOWS_SCAN_TIMEOUT: Duration = Duration::from_secs(25);
+const WINDOWS_HEADLESS_SCAN_TIMEOUT: Duration = Duration::from_secs(8);
+const WINDOWS_HEADLESS_SCAN_ENV: &str = "KLANGKERN_WINDOWS_VST_HEADLESS_SCAN";
 pub(super) const WINDOWS_SCAN_BUDGET: Duration =
     WINDOWS_SCAN_TIMEOUT.saturating_mul(WINDOWS_PLUGIN_LIMIT);
 pub(super) const WINDOWS_PAGE_SIZE: usize = 4096;
@@ -482,14 +484,45 @@ async fn scan_bundle(
     duration: Duration,
     windows_settings: Option<&Settings>,
 ) -> io::Result<Vec<wire::Plugin>> {
+    if group.executable.is_some() {
+        return scan_attempt(group, path, log, duration, windows_settings, false).await;
+    }
+
+    let deadline = Instant::now() + duration;
+    let headless = scan_attempt(
+        group, path, log, (duration / 2).min(WINDOWS_HEADLESS_SCAN_TIMEOUT), windows_settings, true,
+    ).await;
+    match headless {
+        Ok(plugins) if !plugins.is_empty() => return Ok(plugins),
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => return Err(error),
+        _ => {}
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "VST3 scanner timed out"));
+    }
+    scan_attempt(group, path, log, remaining, windows_settings, false).await
+}
+
+async fn scan_attempt(
+    group: &Group,
+    path: &Path,
+    log: &Path,
+    duration: Duration,
+    windows_settings: Option<&Settings>,
+    headless: bool,
+) -> io::Result<Vec<wire::Plugin>> {
     let disabled = || io::Error::new(io::ErrorKind::Interrupted, "Windows VST3 disabled");
     if let Some(settings) = windows_settings
         && !settings.windows_vst3_enabled().await
     {
         return Err(disabled());
     }
-    let mut child = group
-        .command(path)
+    let mut command = group.command(path);
+    if group.executable.is_none() {
+        command.env(WINDOWS_HEADLESS_SCAN_ENV, if headless { "1" } else { "0" });
+    }
+    let mut child = command
         .arg("--scan")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -693,6 +726,39 @@ mod tests {
         workers.stop().await;
         fs::remove_dir_all(directory).await.unwrap();
         assert_eq!(result, (16, 16, 16));
+    }
+
+    #[tokio::test]
+    async fn windows_scan_falls_back_to_display_without_reusing_partial_output() {
+        let directory = std::env::temp_dir().join(format!("klangkern-scan-{}", Uuid::new_v4()));
+        fs::create_dir(&directory).await.unwrap();
+        let script = directory.join("scan.sh");
+        fs::write(
+            &script,
+            format!("#!/bin/sh\nif [ \"${{{WINDOWS_HEADLESS_SCAN_ENV}:-0}}\" = 1 ]; then\n  printf partial\n  exit 1\nfi\ncat \"$1/reply\"\n"),
+        )
+        .await
+        .unwrap();
+        let frame = wire::Reply {
+            payload: Some(wire::reply::Payload::Plugin(wire::Plugin {
+                name: "Display fallback".into(),
+                ..Default::default()
+            })),
+        }
+        .encode_to_vec();
+        let mut bytes = (frame.len() as u32).to_be_bytes().to_vec();
+        bytes.extend(frame);
+        fs::write(directory.join("reply"), bytes).await.unwrap();
+        let group = Group {
+            script, executable: None, limit: 1, budget: WINDOWS_SCAN_TIMEOUT,
+            command_timeout: WINDOWS_SCAN_TIMEOUT,
+        };
+        let plugins = scan_bundle(
+            &group, &directory, &directory.join("scan.log"), Duration::from_secs(2), None,
+        ).await.unwrap();
+        fs::remove_dir_all(directory).await.unwrap();
+        assert_eq!(plugins.len(), 1);
+        assert_eq!(plugins[0].name, "Display fallback");
     }
 
     #[tokio::test]

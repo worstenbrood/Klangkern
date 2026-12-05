@@ -139,7 +139,21 @@ Stream workers normally start headless. With Box64, the shipped
 process and disables it for the listed Wine background processes. The shared
 editor host uses the same profile and keeps Dynarec enabled for the editor by
 default. The Rust supervisor retries a failed audio startup handshake once with the legacy
-configuration. Scan and editor modes keep their isolated X11 displays.
+configuration.
+
+The scanner tries the same Box64 profile without Xvfb and disables Wine's menu
+builder. A failed, empty or timed-out scan is retried once with private Xvfb and
+the standard Box64 options within the existing scan budget. Editor windows
+continue to use an isolated X11 display.
+
+On the reference Pi 5, all nine installed Windows bundles produced identical
+Protobuf catalog output with both profiles. Sampled peak process-tree PSS was
+383–1101 MiB with Xvfb and 141–267 MiB headless. Valhalla Supermassive dropped
+from 1101 to 261 MiB. To reproduce, run the worker wrapper with
+`BUNDLE --scan` on a dedicated scan prefix and alternate
+`KLANGKERN_WINDOWS_VST_HEADLESS_SCAN` between `0` and `1`. Compare the raw
+catalog output and sample the total PSS of the wrapper's process tree from
+`/proc/*/smaps_rollup`.
 
 Each state directory contains its own initialized `prefix`. Prepare one scan
 state and enough stream states for the simultaneous Windows effects in the

@@ -13,6 +13,12 @@ state=$(realpath -e -- "$4")
 shift 4
 sandbox=${KLANGKERN_BWRAP:-bwrap}
 time_limit=90s
+headless_scan=false
+wine_overrides='mscoree,mshtml='
+if [[ ${1:-} == --scan && ${KLANGKERN_WINDOWS_VST_HEADLESS_SCAN:-0} == 1 ]]; then
+    headless_scan=true
+    wine_overrides+=';winemenubuilder.exe='
+fi
 
 if [[ ! -x $runtime/bin/wine || ! -x $runtime/bin/wineserver || ! -f $probe ||
       ! -e $module || ! -d $state || $state == / || $state == "$HOME" ]]; then
@@ -29,7 +35,8 @@ if [[ -n ${KLANGKERN_BOX64:-} ]]; then
         --setenv BOX64_DYNACACHE 0
         --setenv BOX64_LD_LIBRARY_PATH /wine/lib64:/wine/lib:/guest-libraries
     )
-    if [[ ${2:-} == --stream && ${KLANGKERN_WINDOWS_VST_LEGACY_STREAM:-0} != 1 ]] ||
+    if $headless_scan ||
+       [[ ${2:-} == --stream && ${KLANGKERN_WINDOWS_VST_LEGACY_STREAM:-0} != 1 ]] ||
        [[ ${1:-} == --editor-host && ${KLANGKERN_WINDOWS_VST_EDITOR_BACKGROUND_DYNAREC:-0} != 1 ]]; then
         profile=$(dirname "$(realpath -e -- "$0")")/box64-background.rc
         box_options+=(--ro-bind "$profile" /box64-background.rc --setenv BOX64_RCFILE /box64-background.rc)
@@ -50,6 +57,9 @@ fi
 
 display_options=()
 display_runner=(/usr/bin/xvfb-run -a)
+if $headless_scan; then
+    display_runner=()
+fi
 deadline=(timeout --kill-after=5s "$time_limit")
 module_options=(--ro-bind "$module" "/input/${module##*/}")
 worker_args=("Z:\input\\${module##*/}" "$@")
@@ -86,6 +96,6 @@ exec "${deadline[@]}" "$sandbox" \
     "${module_options[@]}" --bind "$state" /state \
     --setenv HOME /state --setenv WINEPREFIX /state/prefix --setenv LANG C.UTF-8 \
     --setenv PATH /wine/bin:/usr/bin:/bin --setenv WINESERVER /wine/bin/wineserver \
-    --setenv WINELOADER /wine/bin/wine --setenv WINEDLLOVERRIDES 'mscoree,mshtml=' \
+    --setenv WINELOADER /wine/bin/wine --setenv WINEDLLOVERRIDES "$wine_overrides" \
     --setenv WINEDEBUG -all --chdir /state "${box_options[@]}" "${display_options[@]}" \
     "${display_runner[@]}" "${loader[@]}" 'Z:\input\probe.exe' "${worker_args[@]}"

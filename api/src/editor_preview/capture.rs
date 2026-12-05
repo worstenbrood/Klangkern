@@ -1,7 +1,8 @@
-use super::Update;
+use super::{FrameKind, Update};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
     error::Error,
+    sync::atomic::{AtomicBool, AtomicU16, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -33,15 +34,55 @@ const DISCONNECT_CHECK: Timespec = Timespec {
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
+pub(super) struct Control {
+    active: AtomicBool,
+    baseline: AtomicBool,
+    fps: AtomicU16,
+}
+
+impl Control {
+    pub(super) fn new(fps: u16) -> Self {
+        Self {
+            active: AtomicBool::new(true),
+            baseline: AtomicBool::new(false),
+            fps: AtomicU16::new(fps),
+        }
+    }
+
+    pub(super) fn stop(&self) {
+        self.active.store(false, Ordering::Relaxed);
+    }
+
+    pub(super) fn set_rate(&self, fps: u16) {
+        self.fps.store(fps, Ordering::Relaxed);
+    }
+
+    pub(super) fn request_baseline(&self) {
+        self.baseline.store(true, Ordering::Relaxed);
+    }
+
+    pub(super) fn is_active(&self) -> bool {
+        self.active.load(Ordering::Relaxed)
+    }
+
+    pub fn take_baseline(&self) -> bool {
+        self.baseline.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn frame_interval(&self) -> Duration {
+        Duration::from_secs(1) / u32::from(self.fps.load(Ordering::Relaxed))
+    }
+}
+
 pub(super) fn run(
     display: &str,
     window: u32,
     id: u16,
     generation: u64,
-    frame_interval: Duration,
+    control: &Control,
     sender: &Sender<Update>,
-    active: impl Fn() -> bool,
 ) -> Result<()> {
+    let active = || control.is_active();
     if !active() {
         return Ok(());
     }
@@ -110,6 +151,18 @@ pub(super) fn run(
     }
 
     while active() && !sender.is_closed() {
+        if control.take_baseline()
+            && sender
+                .blocking_send(Update::Pixels {
+                    id,
+                    generation,
+                    bytes: frame.encode(frame.bounds).into(),
+                    kind: FrameKind::Baseline,
+                })
+                .is_err()
+        {
+            break;
+        }
         let mut changed = false;
         for _ in 0..64 {
             match connection.poll_for_event()? {
@@ -133,7 +186,7 @@ pub(super) fn run(
         }
         // Coalesce bursts before fetching accumulated damage. Drawing after
         // subtraction produces another notification for the next iteration.
-        thread::sleep(frame_interval);
+        thread::sleep(control.frame_interval());
         if !active() {
             break;
         }
@@ -235,14 +288,27 @@ impl Frame {
         if right <= left || bottom <= top {
             return None;
         }
+        Some(self.encode(Rectangle {
+            x: left as i16,
+            y: top as i16,
+            width: (right - left) as u16,
+            height: (bottom - top) as u16,
+        }))
+    }
+
+    fn encode(&self, rect: Rectangle) -> Vec<u8> {
+        let width = usize::from(self.bounds.width);
+        let (left, top) = (rect.x as usize, rect.y as usize);
+        let right = left + usize::from(rect.width);
+        let bottom = top + usize::from(rect.height);
         let header = [
             self.id,
             self.bounds.width,
             self.bounds.height,
-            left as u16,
-            top as u16,
-            (right - left) as u16,
-            (bottom - top) as u16,
+            rect.x as u16,
+            rect.y as u16,
+            rect.width,
+            rect.height,
         ];
         let mut message =
             Vec::with_capacity(header.len() * 2 + (right - left) * (bottom - top) * RGBA);
@@ -252,7 +318,7 @@ impl Frame {
                 &self.pixels[(row * width + left) * RGBA..(row * width + right) * RGBA],
             );
         }
-        Some(message)
+        message
     }
 }
 
@@ -280,7 +346,16 @@ fn capture(
     }
     Ok(frame.patch(rect, &image.data, initial).is_none_or(|patch| {
         sender
-            .blocking_send(Update::Pixels(frame.id, frame.generation, patch))
+            .blocking_send(Update::Pixels {
+                id: frame.id,
+                generation: frame.generation,
+                bytes: patch.into(),
+                kind: if initial {
+                    FrameKind::Full
+                } else {
+                    FrameKind::Delta
+                },
+            })
             .is_ok()
     }))
 }

@@ -35,6 +35,8 @@ The rack supports built-in effects and optional Linux ARM64 VST3 plug-ins. Exper
 
 The optional editor service runs plug-in editors in Xvfb, separately from their DSP instances. The Rust bridge uses XDamage and pixel comparison to send changed regions to browser canvases. It captures subscribed editor views and forwards mouse or touch input. Exposed parameter edits are synchronized with the rack. Plug-in-private editor state stays with the editor instance. Shared-display mode can reuse one Wine editor host for several Windows previews.
 
+Up to eight browser connections share a preview session and one capture per open editor. A new subscriber receives a complete frame before any deltas. The capture uses the highest requested frame rate among that editor's subscribers. The first subscriber controls the editor until they leave, then control passes to the next subscriber. Capture stops when the last subscriber leaves. A slow connection is closed if its send queue fills so other viewers can continue.
+
 ## Deployment and source layout
 
 The audio API listens on loopback. The optional OS LAN profile uses a systemd socket proxy to serve HTTP to private IPv4 clients. This profile grants control to clients on the trusted LAN. The optional preview service has its own loopback port and uses a same-origin WebSocket route through the web proxy. See the [OS guide](../os/README.md) for staging, service setup and image verification.

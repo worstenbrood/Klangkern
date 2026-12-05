@@ -24,6 +24,7 @@ export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) 
     const url = new URL(effectEditorSocketPath, window.location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('fps', frameRate);
+    url.searchParams.set('controls', 'true');
     const connect = () => {
       const editors = new Map();
       let sharedWindows = false;
@@ -55,6 +56,12 @@ export function useEditorPreviews(enabled, onParameter, frameRate, openEditors) 
           } else if (editors.has(message.closed)) {
             editors.get(message.closed).status = 'closed';
             publish('connected');
+          } else if (editors.has(message.controller) && typeof message.interactive === 'boolean') {
+            const editor = editors.get(message.controller);
+            if (editor.canControl !== message.interactive) {
+              editor.canControl = message.interactive;
+              publish('connected');
+            }
           } else if (editors.has(message.editor) && Number.isInteger(message.parameter)
             && Number.isFinite(message.value) && message.value >= 0 && message.value <= 1) {
             editors.get(message.editor).parameterValues.set(message.parameter, Math.fround(message.value));

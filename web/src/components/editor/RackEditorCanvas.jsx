@@ -6,13 +6,18 @@ const scrollDown = 5;
 
 export function RackEditorCanvas({ editor, values, send, settings }) {
   const { id, canvas } = editor;
+  const canControl = editor.canControl !== false;
   const container = useRef(null);
   const synced = useRef(null);
   const dragging = useRef(false);
-  const { interactive, wheel, pointerRate, scale } = settings;
+  const { wheel, pointerRate, scale } = settings;
+  const interactive = settings.interactive && canControl;
 
   useEffect(() => {
     container.current.replaceChildren(canvas);
+  }, [canvas]);
+
+  useEffect(() => {
     if (!interactive) return;
     const moveInterval = 1000 / pointerRate;
     let held = null;
@@ -98,6 +103,10 @@ export function RackEditorCanvas({ editor, values, send, settings }) {
   }, [canvas, id, send, interactive, wheel, pointerRate]);
 
   useEffect(() => {
+    if (!canControl) {
+      synced.current = null;
+      return;
+    }
     const encoded = JSON.stringify(values);
     if (synced.current?.canvas === canvas && synced.current.encoded === encoded) return;
     synced.current = { canvas, encoded };
@@ -106,7 +115,10 @@ export function RackEditorCanvas({ editor, values, send, settings }) {
     if (!changed.length) return;
     send(id, { type: 'parameters', values: changed });
     for (const [parameter, value] of changed) editor.parameterValues.set(parameter, Math.fround(value));
-  }, [canvas, editor, id, send, values]);
+  }, [canControl, canvas, editor, id, send, values]);
 
-  return <div ref={container} data-editor-input={interactive || undefined} style={{ maxWidth: `${scale}%` }} />;
+  return <>
+    {!canControl && <small role="status">Read-only preview. Another viewer is controlling this editor.</small>}
+    <div ref={container} data-editor-input={interactive || undefined} style={{ maxWidth: `${scale}%` }} />
+  </>;
 }

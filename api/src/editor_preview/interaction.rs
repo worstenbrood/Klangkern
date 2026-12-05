@@ -1,4 +1,7 @@
-use super::{Update, catalog::SHARED_DISPLAY_ENV};
+use super::{
+    Update,
+    catalog::{Editor, SHARED_DISPLAY_ENV},
+};
 use crate::engine::limits::MAX_EFFECT_PARAMETERS;
 use serde::Deserialize;
 use std::io;
@@ -6,6 +9,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader},
     net::unix::pipe,
     sync::mpsc,
+    task::JoinHandle,
 };
 use x11rb::{
     connection::Connection,
@@ -17,6 +21,7 @@ use x11rb::{
     wrapper::ConnectionExt as _,
 };
 
+const INPUT_QUEUE: usize = 16;
 static SHARED_POINTER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Deserialize)]
@@ -43,7 +48,60 @@ pub(super) enum Operation {
     },
 }
 
-pub(super) async fn edits(base: String, id: u16, updates: mpsc::Sender<Update>) -> io::Result<()> {
+pub(super) struct Input {
+    pub(super) commands: mpsc::Sender<Operation>,
+    reader: Option<JoinHandle<()>>,
+    operator: JoinHandle<()>,
+}
+
+impl Input {
+    pub(super) fn connect(
+        editor: &Editor,
+        generation: u64,
+        updates: &mpsc::Sender<Update>,
+    ) -> Option<Self> {
+        let base = editor.pipe.clone()?;
+        let (commands, requests) = mpsc::channel(INPUT_QUEUE);
+        let display = editor.display.clone();
+        let updates = updates.clone();
+        let id = editor.id;
+        let window = editor.window;
+        let input = base.clone();
+        let multiplexed = editor.multiplexed().then_some(id);
+        let reader = multiplexed.is_none().then(|| {
+            tokio::spawn(async move {
+                if let Err(error) = edits(base, id, generation, updates).await {
+                    eprintln!("VST3 editor preview {id} edit pipe: {error}");
+                }
+            })
+        });
+        let operator = tokio::task::spawn_blocking(move || {
+            if let Err(error) = interact(&display, window, &input, multiplexed, requests) {
+                eprintln!("VST3 editor preview {id} input: {error}");
+            }
+        });
+        Some(Self {
+            commands,
+            reader,
+            operator,
+        })
+    }
+
+    pub(super) async fn stop(self) {
+        drop(self.commands);
+        if let Some(reader) = self.reader {
+            reader.abort();
+        }
+        let _ = self.operator.await;
+    }
+}
+
+async fn edits(
+    base: String,
+    id: u16,
+    generation: u64,
+    updates: mpsc::Sender<Update>,
+) -> io::Result<()> {
     let source = pipe::OpenOptions::new().open_receiver(format!("{base}.out"))?;
     let mut source = BufReader::new(source);
     let mut buffer = Vec::with_capacity(64);
@@ -75,7 +133,7 @@ pub(super) async fn edits(base: String, id: u16, updates: mpsc::Sender<Update>) 
         };
         if (0.0..=1.0).contains(&value)
             && updates
-                .send(Update::Parameter(id, parameter, value))
+                .send(Update::Parameter(id, generation, parameter, value))
                 .await
                 .is_err()
         {
@@ -85,7 +143,7 @@ pub(super) async fn edits(base: String, id: u16, updates: mpsc::Sender<Update>) 
     Ok(())
 }
 
-pub(super) fn interact(
+fn interact(
     display: &str,
     window: u32,
     base: &str,

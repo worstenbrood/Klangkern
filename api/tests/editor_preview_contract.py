@@ -142,6 +142,38 @@ def main():
                     second.fill_rectangle(red, 20, 17, 5, 3)
                     connection.sync()
                     expect_quiet(viewport)
+                    observer = create_connection(address + "?controls=true", subprotocols=protocols, timeout=2)
+                    try:
+                        assert len(json.loads(observer.recv())["editors"]) == 2
+                        for editor in (1, 2):
+                            observer.send(json.dumps({"editor": editor, "type": "subscribe", "active": True}))
+                            assert json.loads(observer.recv()) == {"controller": editor, "interactive": False}
+                            baseline = observer.recv()
+                            assert struct.unpack_from("<H", baseline)[0] == editor
+                        assert struct.unpack_from("<7H", baseline) == (2, 100, 50, 0, 0, 100, 50)
+                        offset = 14 + (17 * 100 + 20) * 4
+                        assert baseline[offset:offset + 4] == b"\xff\0\0\xff"
+                        observer.send(json.dumps({"editor": 1, "type": "parameters", "values": [[7, .125]]}))
+                        assert not select.select([input_pipe], [], [], .25)[0]
+                        expect_quiet(viewport)
+                        second.fill_rectangle(red, 24, 21, 4, 3)
+                        connection.sync()
+                        viewport.settimeout(2)
+                        assert viewport.recv() == observer.recv()
+                        viewport.send(json.dumps({"editor": 1, "type": "subscribe", "active": False}))
+                        assert json.loads(observer.recv()) == {"controller": 1, "interactive": True}
+                        observer.send(json.dumps({"editor": 1, "type": "parameters", "values": [[7, .125]]}))
+                        assert select.select([input_pipe], [], [], 2)[0]
+                        assert os.read(input_pipe, 64) == b"7 0.125\n"
+                        viewport.send(json.dumps({"editor": 1, "type": "subscribe", "active": True}))
+                        assert struct.unpack_from("<7H", viewport.recv()) == (1, 128, 96, 0, 0, 128, 96)
+                        viewport.send(json.dumps({"editor": 2, "type": "subscribe", "active": False}))
+                        assert json.loads(observer.recv()) == {"controller": 2, "interactive": True}
+                        expect_paused(worker.pid, False)
+                        expect_quiet(viewport)
+                    finally:
+                        observer.close()
+                    expect_paused(worker.pid, True)
                     viewport.send(json.dumps({"editor": 2, "type": "subscribe", "active": False}))
                     expect_paused(worker.pid, True)
                     viewport.settimeout(2)

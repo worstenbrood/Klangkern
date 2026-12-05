@@ -1,4 +1,4 @@
-# KLANGKERN — 0.4.5
+# KLANGKERN — 0.4.6
 
 Klangkern is an 8-input, 8-output audio mixer and effects host for Raspberry Pi 5. It combines a native JACK engine, a Rust control API and a browser-based mixer with built-in effects and optional VST3 hosting.
 
@@ -43,7 +43,7 @@ The rack puts plug-in parameters next to the enable switch, Dry/Wet control and 
 <details>
 <summary>Native Linux and Windows VST3 editors</summary>
 
-The view button on a VST3 slot switches between Klangkern's parameter controls and the plug-in's own editor. The rack's Dry/Wet control stays available in either view.
+The view button on a VST3 slot switches between Klangkern's parameter controls and the plug-in's own editor. The browser remembers this choice for each effect and audio device. The rack's Dry/Wet control stays available in either view.
 
 ![Native Linux VST3 editor for Dragonfly Hall Reverb](docs/screenshots/native-linux.png)
 

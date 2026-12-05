@@ -73,7 +73,7 @@ pub async fn connect(
             None
         };
         let (sender, receiver) = mpsc::channel(session::COMMAND_QUEUE);
-        tokio::spawn(session::run(receiver, editors, windows_enabled));
+        tokio::spawn(session::run(receiver, editors, windows_enabled, app.engine));
         *current = Some(sender.clone());
         sender
     };

@@ -42,7 +42,11 @@ impl Drop for WindowsHost {
 }
 
 impl WindowsHost {
-    pub(super) async fn open(host: &mut Option<Self>, entry: &Editor) -> io::Result<Editor> {
+    pub(super) async fn open(
+        host: &mut Option<Self>,
+        entry: &Editor,
+        cache_limit: usize,
+    ) -> io::Result<Editor> {
         let running = host.as_mut().is_some_and(|host| {
             host.child.try_wait().is_ok_and(|status| status.is_none()) && !host.reader.is_finished()
         });
@@ -119,7 +123,7 @@ impl WindowsHost {
         // Paint after X11 has mapped the Wine drawable, including on a reused HWND.
         editor.set_visible(true)?;
         commands
-            .write_all(format!("REPAINT {}\n", entry.id).as_bytes())
+            .write_all(format!("CACHE {cache_limit}\nREPAINT {}\n", entry.id).as_bytes())
             .await?;
         Ok(editor)
     }

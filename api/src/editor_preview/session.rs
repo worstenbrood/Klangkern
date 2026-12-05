@@ -6,6 +6,7 @@ use super::{
     warm::{self, WarmEditor},
     windows_host::{self, WindowsHost},
 };
+use crate::engine::{Engine, wire::Status};
 use axum::extract::ws::Message;
 use std::{collections::HashMap, sync::Arc};
 use tokio::{
@@ -77,6 +78,8 @@ impl Window {
 }
 
 struct Session {
+    engine: Engine,
+    windows_by_class: Arc<HashMap<String, usize>>,
     viewers: Viewers,
     windows: HashMap<u16, Window>,
     updates: mpsc::Sender<Update>,
@@ -151,9 +154,13 @@ impl Session {
                 .send_to_all(&mut self.viewers, starting(id));
             window.opening = true;
             let entry = window.entry.clone();
+            let engine = self.engine.clone();
+            let windows_by_class = self.windows_by_class.clone();
             self.opening.spawn(async move {
+                let status = engine.status().await;
+                let limit = editor_cache_limit(status.as_ref(), &windows_by_class);
                 let mut host = windows_host::HOST.lock().await;
-                (id, WindowsHost::open(&mut host, &entry).await)
+                (id, WindowsHost::open(&mut host, &entry, limit).await)
             });
             return Ok(());
         } else if legacy {
@@ -327,6 +334,7 @@ pub(super) async fn run(
     mut commands: mpsc::Receiver<Event>,
     mut editors: Vec<Editor>,
     mut windows_enabled: Option<watch::Receiver<bool>>,
+    engine: Engine,
 ) {
     if windows_enabled
         .as_mut()
@@ -346,7 +354,13 @@ pub(super) async fn run(
     };
     let (updates, mut incoming) = mpsc::channel(UPDATE_QUEUE);
     let mut shared_edits = windows_host::subscribe();
+    let mut windows_by_class = HashMap::new();
+    for editor in editors.iter().filter(|editor| editor.shared_windows()) {
+        *windows_by_class.entry(editor.class_id.clone()).or_default() += 1;
+    }
     let mut session = Session {
+        engine,
+        windows_by_class: Arc::new(windows_by_class),
         viewers: Viewers::default(),
         windows: editors
             .into_iter()
@@ -413,6 +427,69 @@ pub(super) async fn run(
         }
     }
     session.captures.join_all().await;
+}
+
+fn editor_cache_limit(status: Option<&Status>, configured: &HashMap<String, usize>) -> usize {
+    let Some(status) = status else {
+        return configured.values().sum::<usize>().min(MAX_EDITORS);
+    };
+    let Some(rack) = status.effect_rack.as_ref() else {
+        return configured.values().sum::<usize>().min(MAX_EDITORS);
+    };
+    status
+        .effect_plugins
+        .iter()
+        .filter_map(|plugin| {
+            let available = configured.get(&plugin.id.to_ascii_uppercase())?;
+            let loaded = rack
+                .slots
+                .iter()
+                .filter(|slot| slot.kind == plugin.kind)
+                .count();
+            Some(loaded.min(*available))
+        })
+        .sum::<usize>()
+        .min(MAX_EDITORS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::wire::{Plugin, Rack, RackSlot};
+
+    #[test]
+    fn editor_cache_counts_loaded_instances_up_to_configured_previews() {
+        let configured = HashMap::from([("TAL".into(), 2), ("VALHALLA".into(), 1)]);
+        let mut status = Status {
+            effect_plugins: vec![
+                Plugin {
+                    id: "tal".into(),
+                    kind: 7,
+                    ..Default::default()
+                },
+                Plugin {
+                    id: "valhalla".into(),
+                    kind: 9,
+                    ..Default::default()
+                },
+            ],
+            effect_rack: Some(Rack {
+                slots: [7, 7, 7, 1]
+                    .into_iter()
+                    .map(|kind| RackSlot {
+                        kind,
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(editor_cache_limit(Some(&status), &configured), 2);
+        status.effect_rack.as_mut().unwrap().slots.clear();
+        assert_eq!(editor_cache_limit(Some(&status), &configured), 0);
+        assert_eq!(editor_cache_limit(None, &configured), 3);
+    }
 }
 
 async fn setting_changed(setting: &mut Option<watch::Receiver<bool>>) {

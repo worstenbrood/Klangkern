@@ -162,12 +162,22 @@ catalog without launching its audio workers. The engine tells the Rust
 supervisor to start a Wine stream when a Windows slot receives an instance
 and to stop that stream when the instance leaves the rack. An assigned
 effect passes time-aligned dry audio while Wine starts.
-Shared-display preview uses one editor state. Each state is locked while in
-use. Windows and native Linux
+Shared-display preview uses one Wine editor state. When an editor opens, the
+preview API sizes the hidden window cache to the number of loaded Windows VST3
+instances with configured previews. Standalone previews use the configured
+editor count. The host reuses original windows and evicts the least recently
+closed hidden editor first. Each state is locked while in use. Windows and native Linux
 have catalog limits of sixteen and eight classes, respectively. Windows scanning has a separate
 time budget and the 64 rack slots are shared by all effect formats.
 Windows entries appear as `(Windows)` in the VST3 picker. Pass their bundle
 and class ID to the preview launcher to make their editor available.
+
+On the reference Pi 5, an isolated shared editor host alternated ten times
+between TAL Chorus and Valhalla Supermassive, sending the rack parameters
+after each open. The two-entry cache reused both X11 window IDs and reduced
+peak `probe.exe` PSS from 863 to 826 MiB. After both editors had opened, time
+to the first WebSocket image dropped from 37–201 ms to 7–14 ms. PSS was
+sampled from `/proc/<pid>/smaps_rollup`.
 
 ## Requirements for a Klangkern OS image
 

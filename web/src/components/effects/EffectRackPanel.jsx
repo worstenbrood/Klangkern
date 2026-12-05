@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PluginParameter } from './PluginParameter.jsx';
 import { useEffectReorder } from './EffectReorder.jsx';
@@ -8,6 +8,7 @@ import { RackIconButton } from './RackIconButton.jsx';
 import { useEditorPreviews } from '../editor/useEditorPreviews.js';
 import { RackEditorCanvas } from '../editor/RackEditorCanvas.jsx';
 import { useRackEdits } from './useRackEdits.js';
+import { effectViewKeys, readEffectViews, storeEffectViews } from './effectViewPreferences.js';
 import { readVstViewSettings } from '../settings/vstViewSettings.js';
 import { disconnectedRoute, effectSources, isStereoInput, leftSource, populatedSlots, replaceSlot, rightSource, stacksEffectControls, writeEffectSources } from './rackSlots.js';
 import './effect-rack.css';
@@ -22,7 +23,7 @@ const isWindowsEffect = plugin => plugin?.format === 'vst3' && plugin.name.endsW
 
 export const EffectRackPanel = React.memo(function EffectRackPanel({
   rack, plugins, vst3AvailableKinds, vst3UnavailableSlots, save, busy, effectType, setEffectType,
-  hiddenEffectKinds, toolbar, limit = rack.slots.length,
+  hiddenEffectKinds, toolbar, deviceProfile, limit = rack.slots.length,
 }) {
   const firstFree = rack.slots.findIndex(slot => !slot.kind);
   const rackFull = firstFree < 0 || rack.slots.filter(slot => slot.kind).length >= limit;
@@ -31,27 +32,31 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
   const effectChoices = useMemo(() => plugins.filter(plugin => plugin.format === effectType
     && !hiddenEffectKinds?.includes(plugin.kind)), [plugins, effectType, hiddenEffectKinds]);
   const setSlot = (index, value) => save(replaceSlot(rack, index, value));
-  const [nativeViews, setNativeViews] = useState({});
+  const [nativeViews, setNativeViews] = useState(() => readEffectViews(deviceProfile));
+  const viewKeys = useMemo(() => effectViewKeys(rack.slots), [rack.slots]);
+  useEffect(() => { storeEffectViews(deviceProfile, nativeViews); }, [deviceProfile, nativeViews]);
   const [vstView] = useState(readVstViewSettings);
   const queueEdit = useRackEdits(rack, busy, save);
   const openEditors = useMemo(() => {
     const occurrences = new Map();
-    return populated.flatMap(({ index, slot, plugin }) => {
+    return populated.flatMap(({ index, plugin }) => {
       if (plugin?.format !== 'vst3') return [];
       const classId = plugin.id.toUpperCase();
       const occurrence = occurrences.get(classId) ?? 0;
       occurrences.set(classId, occurrence + 1);
-      return nativeViews[index] === slot.kind ? [{ classId, occurrence }] : [];
+      return nativeViews.has(viewKeys[index]) ? [{ classId, occurrence }] : [];
     });
-  }, [populated, nativeViews]);
+  }, [populated, nativeViews, viewKeys]);
   const { phase, editors, send, sharedWindows } = useEditorPreviews(openEditors.length > 0, applyNativeEdit, vstView.frameRate, openEditors);
   const instances = new Map();
-  function toggleNativeView(index, slot, plugin, native) {
+  function toggleNativeView(index, plugin, native) {
     setNativeViews(previous => {
-      const next = { ...previous, [index]: native ? undefined : slot.kind };
+      const next = new Set(previous);
+      if (native) next.delete(viewKeys[index]);
+      else next.add(viewKeys[index]);
       if (!native && !sharedWindows && isWindowsEffect(plugin)) {
         for (const other of populated) {
-          if (other.index !== index && isWindowsEffect(other.plugin)) delete next[other.index];
+          if (other.index !== index && isWindowsEffect(other.plugin)) next.delete(viewKeys[other.index]);
         }
       }
       return next;
@@ -66,7 +71,7 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
     const occurrence = editors.filter(candidate => candidate.classId === editor.classId).indexOf(editor);
     const target = populated.filter(({ plugin }) => plugin?.format === 'vst3'
       && plugin.id.toUpperCase() === editor.classId)[occurrence];
-    if (!target || nativeViews[target.index] !== target.slot.kind) return;
+    if (!target || !nativeViews.has(viewKeys[target.index])) return;
     const parameterIndex = target.plugin.parameters.findIndex(candidate => candidate.id === parameter);
     if (parameterIndex >= 0) queueEdit(target.index, target.slot, { parameter: parameterIndex, value });
   }
@@ -125,7 +130,7 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
       {populated.map(({ slot, index, plugin }, position) => {
         const rowProps = controls(position);
         const vst3 = plugin?.format === 'vst3';
-        const native = vst3 && nativeViews[index] === slot.kind;
+        const native = vst3 && nativeViews.has(viewKeys[index]);
         const classId = vst3 ? plugin.id.toUpperCase() : null;
         const instance = instances.get(classId) ?? 0;
         if (vst3) instances.set(classId, instance + 1);
@@ -170,7 +175,7 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
               {vst3 && <RackIconButton className="mixer-button rack-icon rack-editor-toggle"
                 label={`${native ? 'Show parameters for' : 'Show native editor for'} ${plugin.name} ${index + 1}`}
                 path={native ? parametersIcon : editorIcon} aria-pressed={native}
-                onClick={() => toggleNativeView(index, slot, plugin, native)} />}
+                onClick={() => toggleNativeView(index, plugin, native)} />}
               {slot.wet != null && <PluginParameter accessibleLabel={`Dry/Wet effect ${index + 1}`}
                 parameter={dryWet} value={fromWet(slot.wet)} disabled={busy}
                 update={mix => setSlot(index, { ...slot, wet: toWet(mix) })} />}

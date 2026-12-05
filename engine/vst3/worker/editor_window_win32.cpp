@@ -5,6 +5,8 @@
 #include "pluginterfaces/gui/iplugview.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
@@ -31,6 +33,7 @@ constexpr UINT_PTR repaint_timer = 1;
 constexpr UINT repaint_interval_ms = 33;
 constexpr wchar_t repaint_pending[] = L"KlangkernRepaintPending";
 constexpr unsigned maximum_editors = 16;
+constexpr std::size_t default_hidden_editors = 2;
 
 struct CloseWinHandle {
     void operator()(HANDLE handle) const noexcept { CloseHandle(handle); }
@@ -351,13 +354,24 @@ int run_windows_editor_host(WindowsEditorLoad load)
     if (!parameters.start()) return 1;
     std::cout << "WINDOWS_HOST_READY" << std::endl;
     std::map<unsigned, std::unique_ptr<HostedWindow>> windows;
-    unsigned hidden_editor{};
+    std::array<unsigned, maximum_editors> hidden_editors{};
+    std::size_t hidden_limit = default_hidden_editors;
+    const auto hidden = [&](unsigned id) {
+        return std::find(hidden_editors.begin(), hidden_editors.end(), id);
+    };
+    const auto forget_hidden = [&](unsigned id) {
+        const auto entry = hidden(id);
+        if (entry != hidden_editors.end()) {
+            std::move(entry + 1, hidden_editors.end(), entry);
+            hidden_editors.back() = 0;
+        }
+    };
     std::string input;
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         if (!message.hwnd && message.message == close_editor) {
             const auto id = static_cast<unsigned>(message.wParam);
-            if (hidden_editor == id) hidden_editor = 0;
+            forget_hidden(id);
             windows.erase(id);
             continue;
         }
@@ -375,16 +389,32 @@ int run_windows_editor_host(WindowsEditorLoad load)
             unsigned id{};
             if (!(request >> operation)) continue;
             if (operation == "QUIT") return 0;
+            if (operation == "CACHE") {
+                unsigned limit{};
+                if (!(request >> limit) || limit > maximum_editors) continue;
+                hidden_limit = limit;
+                for (std::size_t index = limit; index < hidden_editors.size(); ++index) {
+                    if (hidden_editors[index]) windows.erase(hidden_editors[index]);
+                    hidden_editors[index] = 0;
+                }
+                continue;
+            }
             if (!(request >> id) || !id || id > maximum_editors) continue;
             if (operation == "CLOSE") {
                 const auto editor = windows.find(id);
-                if (editor == windows.end() || hidden_editor == id) continue;
-                if (hidden_editor) windows.erase(hidden_editor);
+                if (editor == windows.end() || hidden(id) != hidden_editors.end()) continue;
+                if (!hidden_limit) {
+                    windows.erase(editor);
+                    continue;
+                }
                 editor->second->hide();
-                hidden_editor = id;
+                const auto end = hidden_editors.begin() + hidden_limit;
+                if (*(end - 1)) windows.erase(*(end - 1));
+                std::move_backward(hidden_editors.begin(), end - 1, end);
+                hidden_editors.front() = id;
             } else if (operation == "REPAINT") {
                 const auto editor = windows.find(id);
-                if (editor != windows.end() && hidden_editor != id)
+                if (editor != windows.end() && hidden(id) == hidden_editors.end())
                     editor->second->repaint();
             } else if (operation == "PARAM") {
                 unsigned parameter;
@@ -404,7 +434,7 @@ int run_windows_editor_host(WindowsEditorLoad load)
                         || class_id.find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos)
                         throw std::runtime_error("Invalid Windows editor open request");
                     const auto previous = windows.find(id);
-                    if (hidden_editor == id) hidden_editor = 0;
+                    forget_hidden(id);
                     if (previous != windows.end() && previous->second->matches(name, class_id)) {
                         previous->second->show(x, y);
                     } else {

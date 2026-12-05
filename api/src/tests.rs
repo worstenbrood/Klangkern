@@ -185,6 +185,7 @@ mod unix {
                             revision: Some(rack.revision),
                         })
                     }
+                    request::Operation::Vst3Catalog(_) => panic!("Unexpected catalog update"),
                 };
                 respond(&mut socket, result).await;
             }

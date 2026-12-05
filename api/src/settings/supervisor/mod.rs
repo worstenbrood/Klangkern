@@ -301,6 +301,19 @@ async fn supervise(
                 publish(&settings, active.as_ref(), last_good.clone(), None).await?;
                 continue;
             }
+            if let Some(current) = active.as_mut()
+                && current.device.same_audio(Some(device))
+                && current.scan.catalog_only_change(&scan)
+            {
+                tokio::select! {
+                    biased;
+                    _ = &mut stop => return Ok(()),
+                    _ = current.session.refresh_vst3(&scan, &options, &settings, &engine, device.sample_rate) => {}
+                }
+                current.scan = scan;
+                publish(&settings, active.as_ref(), last_good.clone(), None).await?;
+                continue;
+            }
             let previous = active
                 .as_ref()
                 .map(|current| (current.device.clone(), current.scan.clone()))

@@ -24,6 +24,11 @@ impl Engine {
         self.send(request::Operation::Rack(rack)).await
     }
 
+    #[cfg(target_os = "linux")]
+    pub async fn vst3_catalog(&self, plugins: Vec<super::wire::Plugin>) -> Option<Reply> {
+        self.send(request::Operation::Vst3Catalog(super::wire::Vst3CatalogUpdate { plugins })).await
+    }
+
     #[cfg(unix)]
     async fn send(&self, operation: request::Operation) -> Option<Reply> {
         use prost::Message;

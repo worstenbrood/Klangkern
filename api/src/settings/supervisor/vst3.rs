@@ -5,7 +5,7 @@ use super::{
     vst3_broker::{Broker, WORKER_SOCKET_ENV},
 };
 use crate::{
-    engine::limits::MAX_EFFECT_PARAMETERS,
+    engine::{Engine, limits::MAX_EFFECT_PARAMETERS, wire as control},
     settings::{
         Configuration, DEFAULT_VST3_DIRECTORY, Settings, vst3::WINDOWS_VST3_NAME_SUFFIX,
         vst3_library::bundle_id,
@@ -61,6 +61,12 @@ pub(super) struct Scan {
 }
 
 impl Scan {
+    pub fn catalog_only_change(&self, next: &Self) -> bool {
+        let mut current = self.clone();
+        current.catalog_revision = next.catalog_revision;
+        current == *next
+    }
+
     pub fn from_configuration(config: &Configuration, options: &Options, directory: &Path) -> Self {
         let windows_enabled =
             options.windows_directory.is_some() && config.windows_vst3_enabled.unwrap_or(true);
@@ -121,7 +127,7 @@ pub(super) async fn scan_upload(
     let plugins = scan_bundle(&group, path, &settings.directory.join(LOG_NAME), command_timeout,
         windows.then_some(settings)).await?;
     let names: Vec<_> = plugins.iter()
-        .filter_map(|plugin| catalog_entry(plugin, windows).map(|(_, kind, _)| (kind, plugin.name.clone())))
+        .filter_map(|plugin| catalog_entry(plugin, windows).map(|entry| (entry.kind, plugin.name.clone())))
         .collect();
     if names.is_empty() {
         return Err(io::Error::other("The scan found no compatible effects."));
@@ -144,6 +150,9 @@ pub(super) struct Workers {
     broker: Option<Broker>,
     kinds: HashSet<u32>,
     catalog: String,
+    definitions: BTreeMap<u32, control::Plugin>,
+    failed_bundles: HashSet<String>,
+    incomplete: bool,
     pub bundle_kinds: BTreeMap<String, Vec<u32>>,
     pub error: Option<String>,
 }
@@ -165,7 +174,81 @@ impl Workers {
         }
     }
 
+    pub async fn refresh(
+        &mut self,
+        scan: &Scan,
+        options: &Options,
+        settings: &Settings,
+        engine: &Engine,
+        rate: u32,
+    ) -> io::Result<()> {
+        let broker = self.broker.as_ref().ok_or_else(|| io::Error::other("The VST3 broker is unavailable."))?;
+        let mut next = Self::scan(scan, options, &settings.directory, rate).await;
+        if next.incomplete || next.failed_bundles.iter().any(|id| self.bundle_kinds.contains_key(id)) {
+            return Err(io::Error::other("The rescan was incomplete. The previous VST3 catalog is still active."));
+        }
+
+        let _guard = settings.writes.lock().await;
+        let config = settings.configuration().await?;
+        if Scan::from_configuration(&config, options, &settings.directory) != *scan {
+            return Err(io::Error::other("VST3 settings changed during the rescan."));
+        }
+        let status = engine.status().await.ok_or_else(|| io::Error::other("The audio engine is unavailable."))?;
+        for kind in status.effect_rack.into_iter().flat_map(|rack| rack.slots).map(|slot| slot.kind).collect::<HashSet<_>>() {
+            let Some(previous) = self.definitions.get(&kind) else { continue };
+            next.definitions.insert(kind, previous.clone());
+            if let Some(launch) = self.launches.get(&kind) {
+                next.launches.insert(kind, launch.clone());
+            }
+            if let Some((id, _)) = self.bundle_kinds.iter().find(|(_, kinds)| kinds.contains(&kind)) {
+                next.bundle_kinds.retain(|candidate, kinds| {
+                    if candidate != id { kinds.retain(|item| *item != kind); }
+                    !kinds.is_empty()
+                });
+                let kinds = next.bundle_kinds.entry(id.clone()).or_default();
+                if !kinds.contains(&kind) { kinds.push(kind); }
+            }
+        }
+        let plugins: Vec<_> = next.definitions.values().cloned().collect();
+        broker.stage(&next.launches);
+        let applied = match engine.vst3_catalog(plugins).await.and_then(|reply| reply.result) {
+            Some(control::reply::Result::Ack(_)) => true,
+            Some(_) => false,
+            None => {
+                // A lost reply can follow an applied update. Check before withdrawing launches.
+                let Some(status) = engine.status().await else {
+                    return Err(io::Error::other("Could not confirm the catalog update."));
+                };
+                status.effect_plugins.into_iter().filter(|plugin| plugin.format == "vst3")
+                    .map(|plugin| (plugin.kind, plugin)).collect::<BTreeMap<_, _>>() == next.definitions
+            }
+        };
+        if !applied {
+            broker.replace(&self.launches);
+            return Err(io::Error::other("The audio engine rejected the catalog update. The previous catalog is still active."));
+        }
+        broker.replace(&next.launches);
+        next.broker = self.broker.take();
+        if !next.definitions.is_empty() { next.error = None; }
+        *self = next;
+        Ok(())
+    }
+
     pub async fn start(scan: &Scan, options: &Options, directory: &Path, rate: u32) -> Self {
+        let mut workers = Self::scan(scan, options, directory, rate).await;
+        if options.worker.is_some() {
+            match Broker::start(workers.launches.clone()) {
+                Ok(broker) => workers.broker = Some(broker),
+                Err(error) => {
+                    eprintln!("VST3 worker broker unavailable: {error}");
+                    workers.error = Some("The VST3 worker broker could not start.".into());
+                }
+            }
+        }
+        workers
+    }
+
+    async fn scan(scan: &Scan, options: &Options, directory: &Path, rate: u32) -> Self {
         let mut workers = Self::default();
         let Some(native) = &options.worker else {
             workers.error = Some("The launcher has no VST3 worker configured.".into());
@@ -203,6 +286,9 @@ impl Workers {
                     workers.catalog.push_str(&windows_workers.catalog);
                     workers.launches.extend(windows_workers.launches);
                     workers.bundle_kinds.extend(windows_workers.bundle_kinds);
+                    workers.definitions.extend(windows_workers.definitions);
+                    workers.failed_bundles.extend(windows_workers.failed_bundles);
+                    workers.incomplete |= windows_workers.incomplete;
                 }
             } else {
                 eprintln!("Windows VST3 scan skipped: requires a 4 KiB kernel.");
@@ -211,14 +297,6 @@ impl Workers {
         if workers.launches.is_empty() {
             workers.error =
                 Some("No compatible VST3 plugins could be loaded. See vst3.log.".into());
-        } else {
-            match Broker::start(std::mem::take(&mut workers.launches)) {
-                Ok(broker) => workers.broker = Some(broker),
-                Err(error) => {
-                    eprintln!("VST3 worker broker unavailable: {error}");
-                    workers.error = Some("The VST3 worker broker could not start.".into());
-                }
-            }
         }
         workers
     }
@@ -239,7 +317,11 @@ impl Workers {
         } else {
             match fs::canonicalize(source).await {
                 Ok(root) if valid_directory(&root) => bundle_paths(root, deadline).await,
-                _ => return,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return,
+                _ => {
+                    self.incomplete = true;
+                    return;
+                }
             }
         };
         for bundle in paths {
@@ -247,6 +329,7 @@ impl Workers {
                 break;
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
+            let bundle_id = bundle_id(group.executable.is_none(), &bundle);
             let entries = scan_bundle(
                 &group,
                 &bundle,
@@ -260,24 +343,27 @@ impl Workers {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => break,
                 Err(error) => {
                     eprintln!("VST3 scan skipped {}: {error}", bundle.display());
+                    self.failed_bundles.insert(bundle_id);
                     continue;
                 }
             };
-            let bundle_id = bundle_id(group.executable.is_none(), &bundle);
             let mut kinds = Vec::new();
             for plugin in plugins {
                 if self.kinds.len() >= stop_at {
                     break;
                 }
-                let Some((id, kind, entry)) = catalog_entry(&plugin, group.executable.is_none())
+                let Some(entry) = catalog_entry(&plugin, group.executable.is_none())
                 else {
                     continue;
                 };
+                let kind = entry.kind;
+                let id = entry.id.clone();
                 if !self.kinds.insert(kind) {
                     continue;
                 }
-                self.catalog.push_str(&entry);
+                self.catalog.push_str(&catalog_line(&entry));
                 self.catalog.push('\n');
+                self.definitions.insert(kind, entry);
                 kinds.push(kind);
                 let group = group.clone();
                 let bundle = bundle.clone();
@@ -307,6 +393,7 @@ impl Workers {
                 self.bundle_kinds.insert(bundle_id, kinds);
             }
         }
+        self.incomplete |= self.kinds.len() < stop_at && Instant::now() >= deadline;
     }
 }
 
@@ -460,18 +547,11 @@ fn decode_catalog(mut bytes: &[u8]) -> io::Result<Vec<wire::Plugin>> {
     Ok(plugins)
 }
 
-fn quote(value: &str) -> String {
-    serde_json::Value::String(
-        value
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(MAX_LABEL_LENGTH)
-            .collect(),
-    )
-    .to_string()
+fn label(value: &str) -> String {
+    value.chars().filter(|c| !c.is_control()).take(MAX_LABEL_LENGTH).collect()
 }
 
-fn catalog_entry(plugin: &wire::Plugin, windows: bool) -> Option<(String, u32, String)> {
+fn catalog_entry(plugin: &wire::Plugin, windows: bool) -> Option<control::Plugin> {
     let id = plugin.class_id.to_ascii_uppercase();
     if id.len() != 32
         || !id.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -489,52 +569,62 @@ fn catalog_entry(plugin: &wire::Plugin, windows: bool) -> Option<(String, u32, S
     let kind = FIRST_HASHED_KIND
         + u32::from_be_bytes(digest[..4].try_into().ok()?) % ((1 << 31) - FIRST_HASHED_KIND);
     let name = if windows {
-        let mut name: String = plugin
-            .name
-            .chars()
-            .filter(|character| !character.is_control())
-            .take(MAX_LABEL_LENGTH - WINDOWS_VST3_NAME_SUFFIX.len())
-            .collect();
+        let mut name: String = plugin.name.chars().filter(|character| !character.is_control())
+            .take(MAX_LABEL_LENGTH - WINDOWS_VST3_NAME_SUFFIX.len()).collect();
         name.push_str(WINDOWS_VST3_NAME_SUFFIX);
         name
     } else {
-        plugin.name.clone()
+        label(&plugin.name)
     };
-    let mut fields = vec![
-        kind.to_string(),
-        quote(&id),
-        quote(&name),
-        quote(&input.name),
-        input.channels.to_string(),
-        quote(&output.name),
-        output.channels.to_string(),
-        plugin.parameters.len().to_string(),
-    ];
+    let bus = |bus: &wire::Bus| control::AudioBus { name: label(&bus.name), channels: bus.channels as u32 };
+    let mut parameters = Vec::with_capacity(plugin.parameters.len());
     for parameter in &plugin.parameters {
         if !(0.0..=1.0).contains(&parameter.default_normalized) || parameter.steps < 0 {
             return None;
         }
-        let step = if parameter.steps == 0 {
-            CONTINUOUS_STEP
+        let step = if parameter.steps == 0 { CONTINUOUS_STEP } else { 1.0 / f64::from(parameter.steps) };
+        let unit = if parameter.minimum == 0.0 && parameter.maximum == 1.0 && !parameter.unit.is_empty() {
+            label(&format!(" {}", parameter.unit))
         } else {
-            1.0 / f64::from(parameter.steps)
+            String::new()
         };
-        let unit =
-            if parameter.minimum == 0.0 && parameter.maximum == 1.0 && !parameter.unit.is_empty() {
-                format!(" {}", parameter.unit)
-            } else {
-                String::new()
-            };
+        let host_bypass = parameter.host_bypass && parameter.steps == 1;
+        parameters.push(control::Parameter {
+            id: parameter.id.to_string(),
+            name: label(&parameter.name),
+            r#type: if host_bypass { "boolean" } else { "float" }.into(),
+            min: 0.0,
+            max: 1.0,
+            default_value: parameter.default_normalized as f32,
+            step: step as f32,
+            unit,
+            host_bypass,
+        });
+    }
+    Some(control::Plugin {
+        kind, id, name, format: "vst3".into(),
+        inputs: vec![bus(input)], outputs: vec![bus(output)], parameters,
+    })
+}
+
+fn catalog_line(plugin: &control::Plugin) -> String {
+    let quote = |value: &str| serde_json::Value::String(value.to_owned()).to_string();
+    let input = &plugin.inputs[0];
+    let output = &plugin.outputs[0];
+    let mut fields = vec![
+        plugin.kind.to_string(), quote(&plugin.id), quote(&plugin.name),
+        quote(&input.name), input.channels.to_string(),
+        quote(&output.name), output.channels.to_string(),
+        plugin.parameters.len().to_string(),
+    ];
+    for parameter in &plugin.parameters {
         fields.extend([
-            quote(&parameter.id.to_string()),
-            quote(&parameter.name),
-            quote(&unit),
-            parameter.default_normalized.to_string(),
-            step.to_string(),
-            u8::from(parameter.host_bypass && parameter.steps == 1).to_string(),
+            quote(&parameter.id), quote(&parameter.name), quote(&parameter.unit),
+            parameter.default_value.to_string(), parameter.step.to_string(),
+            u8::from(parameter.host_bypass).to_string(),
         ]);
     }
-    Some((id, kind, fields.join(" ")))
+    fields.join(" ")
 }
 
 #[cfg(test)]

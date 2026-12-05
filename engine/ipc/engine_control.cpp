@@ -217,6 +217,7 @@ wire::Reply Engine::handle_command(const wire::Request& request, jack_client_t* 
 {
     if (request.has_status()) return status_reply(client);
     if (request.has_rack()) return update_rack(request.rack());
+    if (request.has_vst3_catalog()) return update_vst3_catalog(request.vst3_catalog());
     if (request.has_channel()) return control_result(update_channel(request.channel(), client));
     return control_result(wire::ERROR_INVALID_REQUEST);
 }

@@ -120,7 +120,7 @@ The Raspiaudio 8xIN+8xOUT board uses the `hifiberry-dac8x` overlay on the refere
 
 Build or deploy the optional native VST3 worker to use Linux ARM64 plug-ins. Windows x64 VST3 support is experimental and requires the optional Wine and Box64 profile, a 4 KiB kernel and the Klangkern Windows worker. Enable it under **Settings → VST3**. The [Windows runtime requirements](docs/hardware/WINDOWS_VST_EXPERIMENT.md#requirements-for-a-klangkern-os-image) describe the supported package layout and tested configurations.
 
-Open **Settings → VST3 → Manage VST3 plug-ins** to list or remove installed bundles and upload a `.vst3` binary or ZIP containing one bundle. The upload limit is 64 MiB. The API validates the package and scans it in an isolated process before installing it. A bundle in use by a rack or preset cannot be removed. **Rescan catalog** applies the changes and restarts audio with outputs muted. Plug-ins are executable code. Keep the LAN profile on a trusted network.
+Open **Settings → VST3 → Manage VST3 plug-ins** to list or remove installed bundles and upload a `.vst3` binary or ZIP containing one bundle. The upload limit is 64 MiB. The API validates the package and scans it in an isolated process before installing it. A bundle in use by a rack or preset cannot be removed. **Rescan catalog** scans the current folder in the background and publishes the catalog without restarting JACK or the engine. Plug-ins are executable code. Keep the LAN profile on a trusted network.
 
 The optional native editor preview uses Xvfb and sends changed screen regions over a WebSocket. The browser forwards pointer input and exposed parameter changes between the editor and rack. DSP runs in separate workers. Build with `-DKLANGKERN_VST3_EDITOR=ON` and follow the [preview service setup](os/README.md#application-and-systemd). Native editor support depends on the individual plug-in.
 
@@ -188,6 +188,18 @@ python3 api/tests/offline_contract.py http://127.0.0.1:15081 --web
 ```
 
 Omit `--web` if you have no built frontend. Use a named JACK dummy server with a separate home and API port for engine integration tests.
+
+To check a live VST3 rescan, build the test signal source and run the integration test with native ADelay and Dragonfly Hall Reverb bundles. The test starts its own JACK dummy server and verifies that the rack, audio and XRUN counter survive adding and removing a catalog entry.
+
+```sh
+c++ -std=c++17 -O2 api/tests/live_vst3_signal.cpp -o /tmp/kk-rescan-signal \
+  $(pkg-config --cflags --libs jack)
+python3 api/tests/live_vst3_rescan.py \
+  --api api/target/release/klangkern-api --engine engine/build/klangkern \
+  --signal /tmp/kk-rescan-signal --worker engine/vst3/build/klangkern-vst3-probe \
+  --scripts scripts --initial /path/to/adelay.vst3 \
+  --added /path/to/DragonflyHallReverb.vst3 --log-dir /tmp/kk-rescan-logs
+```
 
 ## Architecture
 

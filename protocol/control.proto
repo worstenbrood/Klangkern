@@ -56,7 +56,12 @@ message Request {
     StatusQuery status = 1;
     ChannelUpdate channel = 2;
     Rack rack = 3;
+    Vst3CatalogUpdate vst3_catalog = 4;
   }
+}
+
+message Vst3CatalogUpdate {
+  repeated Plugin plugins = 1;
 }
 
 enum Error {

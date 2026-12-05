@@ -179,7 +179,8 @@ export function AudioSettings({ data, revision, runtime }) {
         openLibrary={() => setLibraryOpen(true)}
         update={changes => setSettings(current => ({ ...current, ...changes }))} />
       {libraryOpen && <Vst3Library plugins={data?.effectPlugins} bundleKinds={settings?.runtime?.vst3BundleKinds}
-        online={Boolean(data)} saving={saving} setSaving={setSaving} close={closeLibrary} />}
+        scanError={settings?.runtime?.vst3Error} online={Boolean(data)} saving={saving} setSaving={setSaving}
+        close={closeLibrary} />}
       <VstViewSettings />
     </div>
   );

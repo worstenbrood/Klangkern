@@ -68,6 +68,7 @@ void Engine::load_workers()
         std::istringstream input(catalog);
         internal_plugins::load_external(input);
     }
+    catalog_metadata = effect_catalog(internal_plugins::external_plugins);
     if (const auto* workers = worker_socket.empty() ? std::getenv(vst3_workers_env) : nullptr) {
         std::istringstream input(workers);
         unsigned kind;

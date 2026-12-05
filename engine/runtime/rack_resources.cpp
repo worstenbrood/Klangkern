@@ -79,9 +79,30 @@ bool Engine::assign_workers(effect_rack::Rack& next, RackResources& resources, b
 
 void Engine::size_history(const effect_rack::Rack& layout, RackResources& next)
 {
-    effect_rack::Plan plan;
-    for (const auto route : layout.routes)
-        if (route && route != effect_rack::disconnected) layout.resolve(route, plan);
+    next.order = {};
+    for (unsigned output = 0; output < layout.routes.size(); ++output) {
+        const auto route = layout.routes[output];
+        auto& plan = next.plans[output];
+        plan = {};
+        if (route && route != effect_rack::disconnected) {
+            layout.resolve(route, plan);
+            layout.resolve(route, next.order);
+        }
+    }
+    for (unsigned slot = 0; slot < effect_rack::count; ++slot) {
+        auto& dsp = next.plugins[slot];
+        dsp = {};
+        if (const auto* plugin = internal_plugins::find(layout.slots[slot].kind)) {
+            dsp.parameter_count = plugin->parameter_count;
+            dsp.process = plugin->process;
+            for (unsigned index = 0; index < plugin->parameter_count; ++index) {
+                const auto bit = std::uint32_t{1} << index;
+                if (plugin->parameters[index].type == internal_plugins::Type::Float) dsp.float_parameters |= bit;
+                if (plugin->parameters[index].host_bypass) dsp.bypass_parameters |= bit;
+            }
+        }
+    }
+    const auto& plan = next.order;
     RackHistory::Delays delays{}, required{};
     next.frames = std::min(current_frame_count.load(), vst3::maximum_frames);
     for (unsigned index = 0; index < plan.size; ++index) {

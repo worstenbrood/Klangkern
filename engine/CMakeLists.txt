@@ -15,6 +15,7 @@ add_executable(klangkern
     ipc/control_socket.cpp
     ipc/engine_control.cpp
     ipc/engine_status.cpp
+    ipc/vst3_catalog.cpp
     vst3/host/rack_bridge.cpp
     ${CONTROL_SOURCES} ${CONTROL_HEADERS})
 target_include_directories(klangkern PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

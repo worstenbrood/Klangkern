@@ -7,28 +7,26 @@ export const LibraryTable = memo(function LibraryTable({ rows, online, saving, c
         <tr>
           <th scope="col">Bundle</th>
           <th scope="col">Platform</th>
-          <th scope="col">Active plug-ins</th>
+          <th scope="col">Active</th>
           <th scope="col" aria-label="Actions" />
         </tr>
       </thead>
       <tbody>
         {rows.map(row => (
           <tr key={row.id}>
-            <th scope="row">{row.name ?? 'Unknown bundle'}</th>
+            <th scope="row">{row.name}</th>
             <td>{row.windows ? 'Windows x64' : 'Linux ARM64'}</td>
-            <td>{row.classes.length ? row.classes.join(', ') : online ? '—' : 'Offline'}</td>
+            <td>{online ? (row.active === null ? '—' : row.active ? 'Yes' : 'No') : 'Offline'}</td>
             <td>
-              {row.installed && (
-                <button
-                  type="button"
-                  className="mixer-button preset-danger"
-                  aria-label={`Remove ${row.name}`}
-                  disabled={saving}
-                  onClick={() => confirmRemoval(row)}
-                >
-                  Remove
-                </button>
-              )}
+              <button
+                type="button"
+                className="mixer-button preset-danger"
+                aria-label={`Remove ${row.name}`}
+                disabled={saving}
+                onClick={() => confirmRemoval(row)}
+              >
+                Remove
+              </button>
             </td>
           </tr>
         ))}

@@ -56,19 +56,20 @@ struct Rack {
         }
     }
 
-    bool valid_source(unsigned source) const noexcept {
+    bool valid_source(unsigned source, bool check_buses = true) const noexcept {
         if (source <= channel_count) return source != 0;
         if (!is_source(source)) return false;
         const auto slot = source_slot(source);
         const auto kind = slots[slot].kind;
         if (source == left_source(slot)) return kind != empty;
         if (!internal_plugins::is_external(kind)) return false;
+        if (!check_buses) return true;
         const auto* plugin = internal_plugins::find(kind);
         return !plugin || plugin->output.channels == 2;
     }
 
-    bool resolve(unsigned source, Plan& plan, SlotMask ancestors = 0) const noexcept {
-        if (!valid_source(source))
+    bool resolve(unsigned source, Plan& plan, SlotMask ancestors = 0, bool check_buses = true) const noexcept {
+        if (!valid_source(source, check_buses))
             return false;
         if (source <= channel_count) {
             plan.inputs.add(source);
@@ -82,7 +83,7 @@ struct Rack {
             return true;
         auto upstream = slots[slot].input_sources();
         while (const auto next = upstream.take_first())
-            if (!resolve(next, plan, ancestors | bit))
+            if (!resolve(next, plan, ancestors | bit, check_buses))
                 return false;
         plan.slots[plan.size++] = slot;
         plan.visited |= bit;
@@ -185,9 +186,9 @@ struct Rack {
         return same_effect_path(other, source);
     }
 
-    bool same_effect_path(const Rack& other, unsigned source) const noexcept {
+    bool same_effect_path(const Rack& other, unsigned source, bool check_buses = true) const noexcept {
         Plan plan;
-        if (!resolve(source, plan)) return false;
+        if (!resolve(source, plan, 0, check_buses)) return false;
         for (unsigned i = 0; i < plan.size; ++i) {
             const auto index = plan.slots[i];
             if (slots[index].kind != other.slots[index].kind || slots[index].sources != other.slots[index].sources

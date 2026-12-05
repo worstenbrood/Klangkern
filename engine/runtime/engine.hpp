@@ -52,6 +52,10 @@ private:
     bool uses_input(unsigned output, unsigned input);
     wire::Error update_channel(const wire::ChannelUpdate& command, jack_client_t* client);
     wire::Reply update_rack(const wire::Rack& message);
+    wire::Reply update_vst3_catalog(const wire::Vst3CatalogUpdate& message);
+    static google::protobuf::RepeatedPtrField<wire::Plugin>
+    effect_catalog(const std::deque<internal_plugins::ExternalPlugin>& external);
+    google::protobuf::RepeatedPtrField<wire::Plugin> catalog_metadata;
     wire::Reply handle_command(const wire::Request& request, jack_client_t* client);
     wire::Reply status_reply(jack_client_t* client);
     void write_rack(wire::Rack& message) const;
@@ -89,7 +93,6 @@ private:
     std::array<unsigned, channel_count> previous_sources{};
     std::array<ThreeBandEqualizer, channel_count> equalizers{};
     effect_rack::Rack audio_rack, next_rack;
-    std::array<effect_rack::Plan, channel_count> rack_plans{};
     effect_rack::Plan rack_order;
     RackHistory rack_history;
     const RackResources* audio_resources{};
@@ -107,7 +110,6 @@ private:
     std::array<VstSlot, effect_rack::count> vst_slots{};
     unsigned vst_sequence{};
     unsigned previous_frame_count{};
-    std::array<const internal_plugins::Plugin*, effect_rack::count> audio_plugins{};
     unsigned audio_rack_version{};
     std::array<float, effect_rack::count> rack_mix{};
     std::array<internal_plugins::Values, effect_rack::count> rack_parameters{};

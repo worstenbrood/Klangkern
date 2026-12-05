@@ -97,42 +97,7 @@ wire::Reply Engine::status_reply(jack_client_t* client)
         });
     }
     write_rack(*status.mutable_effect_rack());
-    static const auto catalog = [] {
-        google::protobuf::RepeatedPtrField<wire::Plugin> result;
-        auto add = [&](unsigned kind, const internal_plugins::Plugin& plugin) {
-            auto* entry = result.Add();
-            entry->set_kind(kind);
-            entry->set_id(plugin.id);
-            entry->set_name(plugin.name);
-            entry->set_format(internal_plugins::is_external(kind) ? "vst3" : "internal");
-            auto set_bus = [](auto* target, const auto& bus) {
-                target->set_name(bus.name);
-                target->set_channels(bus.channels);
-            };
-            set_bus(entry->add_inputs(), plugin.input);
-            set_bus(entry->add_outputs(), plugin.output);
-            for (unsigned i = 0; i < plugin.parameter_count; ++i) {
-                const auto& param = plugin.parameters[i];
-                auto* value = entry->add_parameters();
-                value->set_id(param.id);
-                value->set_name(param.name);
-                value->set_type(param.type == internal_plugins::Type::Float ? "float"
-                    : param.type == internal_plugins::Type::Integer ? "integer" : "boolean");
-                value->set_min(param.min);
-                value->set_max(param.max);
-                value->set_default_value(param.initial);
-                value->set_step(param.step);
-                value->set_unit(param.unit);
-                value->set_host_bypass(param.host_bypass);
-            }
-        };
-        for (unsigned kind = effect_rack::empty + 1; kind < internal_plugins::plugins.size(); ++kind)
-            add(kind, internal_plugins::plugins[kind]);
-        for (const auto& plugin : internal_plugins::external_plugins)
-            add(plugin.kind, plugin.definition);
-        return result;
-    }();
-    status.mutable_effect_plugins()->CopyFrom(catalog);
+    status.mutable_effect_plugins()->CopyFrom(catalog_metadata);
     if (worker_socket.empty()) {
         for (const auto& worker : vst_workers)
             if (worker.bridge->available()) status.add_vst3_available_kinds(worker.kind);

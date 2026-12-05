@@ -4,7 +4,7 @@ import { LibraryTable } from './LibraryTable.jsx';
 import { installedBundles, maxUploadBytes, removeBundle, rescanCatalog, uploadBundle } from './libraryApi.js';
 import './vst3-library.css';
 
-export const Vst3Library = memo(function Vst3Library({ plugins, bundleKinds, online, saving, setSaving, close }) {
+export const Vst3Library = memo(function Vst3Library({ plugins, bundleKinds, scanError, online, saving, setSaving, close }) {
   const dialog = useRef(null);
   const [file, setFile] = useState(null);
   const [bundles, setBundles] = useState(null);
@@ -59,7 +59,7 @@ export const Vst3Library = memo(function Vst3Library({ plugins, bundleKinds, onl
     void save(async () => {
       await rescanCatalog();
       setPendingScan(false);
-      setMessage({ text: 'Rescan requested. Check audio status before unmuting.' });
+      setMessage({ text: 'Catalog rescan requested.' });
     });
   }
 
@@ -100,6 +100,7 @@ export const Vst3Library = memo(function Vst3Library({ plugins, bundleKinds, onl
       </div>
       <footer className="vst3-library-footer">
         {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+        {scanError && <p role="alert">{scanError}</p>}
         {confirm ? (
           <div className="vst3-library-confirm">
             <p>Remove {confirm.name}?</p>
@@ -122,7 +123,7 @@ export const Vst3Library = memo(function Vst3Library({ plugins, bundleKinds, onl
             disabled={saving}
             onChange={event => setFile(event.target.files[0] ?? null)}
           />
-          <p className="active-audio-card">Rescanning restarts audio with outputs muted.</p>
+          <p className="active-audio-card">Rescan the catalog while audio continues playing.</p>
           <div className="settings-actions">
             <button type="submit" className="mixer-button" disabled={!file || saving}>Upload &amp; scan</button>
             <button

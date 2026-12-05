@@ -23,28 +23,17 @@ int Engine::process(jack_nframes_t frame_count) noexcept
     history.begin(frame_count);
     if (rack_changed) {
         const auto previously_active = rack_order.visited;
-        rack_order = {};
-        for (unsigned output = 0; output < channel_count; ++output) {
-            auto& plan = rack_plans[output];
-            plan = {};
-            const auto route = next_rack.routes[output];
-            if (route && route != effect_rack::disconnected) {
-                next_rack.resolve(route, plan);
-                next_rack.resolve(route, rack_order);
-            }
-        }
+        rack_order = audio_resources->order;
         for (const auto& slot : vst_slots)
             if (slot.bridge) slot.bridge->set_active(false);
         for (unsigned i = 0; i < effect_rack::count; ++i) {
-            const auto& effect = next_rack.slots[i];
-            audio_plugins[i] = internal_plugins::find(effect.kind);
             auto& stage = vst_slots[i];
             auto* next_bridge = audio_resources->bridges[i].get();
             const auto source = effect_rack::left_source(i);
             const bool reactivated = (rack_order.visited & ~previously_active & effect_rack::slot_bit(i)) != 0;
             if (next_bridge != stage.bridge)
                 stage.wet_paused = false;
-            if (reactivated || next_bridge != stage.bridge || !next_rack.same_effect_path(audio_rack, source)) {
+            if (reactivated || next_bridge != stage.bridge || !next_rack.same_effect_path(audio_rack, source, false)) {
                 history.invalidate(source);
                 history.invalidate(effect_rack::right_source(i));
                 stage.first_sequence = sequence;
@@ -102,17 +91,16 @@ int Engine::process(jack_nframes_t frame_count) noexcept
     std::array<internal_plugins::Values, effect_rack::count> parameter_step{};
     for (unsigned i = 0; i < effect_rack::count; ++i) {
         const auto& slot = audio_rack.slots[i];
-        const auto* plugin = audio_plugins[i];
+        const auto* plugin = &audio_resources->plugins[i];
         bool plugin_bypassed = false;
-        if (plugin)
-            for (unsigned parameter = 0; parameter < plugin->parameter_count; ++parameter)
-                plugin_bypassed |= plugin->parameters[parameter].host_bypass && slot.parameters[parameter] != 0.f;
+        for (unsigned parameter = 0; parameter < plugin->parameter_count; ++parameter)
+            plugin_bypassed |= (plugin->bypass_parameters & (std::uint32_t{1} << parameter)) && slot.parameters[parameter] != 0.f;
         mix_target[i] = slot.kind && !slot.bypass && !plugin_bypassed ? slot.wet : 0.f;
         if (frame_count) {
             mix_step[i] = (mix_target[i] - rack_mix[i]) / frame_count;
-            if (!plugin || !plugin->process) continue;
+            if (!plugin->process) continue;
             for (unsigned parameter = 0; parameter < plugin->parameter_count; ++parameter) {
-                if (plugin->parameters[parameter].type == internal_plugins::Type::Float)
+                if (plugin->float_parameters & (std::uint32_t{1} << parameter))
                     parameter_step[i][parameter] = (slot.parameters[parameter] - rack_parameters[i][parameter]) / frame_count;
                 else
                     rack_parameters[i][parameter] = slot.parameters[parameter];
@@ -142,8 +130,8 @@ int Engine::process(jack_nframes_t frame_count) noexcept
         return process_sample(input_buffers[index][frame], input_gains[index], false);
     };
     auto process_internal = [&](unsigned slot, float input, jack_nframes_t frame) {
-        const auto* plugin = audio_plugins[slot];
-        if (!plugin || !plugin->process) return input;
+        const auto* plugin = &audio_resources->plugins[slot];
+        if (!plugin->process) return input;
         const float mix = rack_mix[slot] + mix_step[slot] * (frame + 1);
         internal_plugins::Values values{};
         for (unsigned i = 0; i < plugin->parameter_count; ++i)
@@ -159,8 +147,8 @@ int Engine::process(jack_nframes_t frame_count) noexcept
         auto& stage = vst_slots[slot];
         auto* left = history.write(effect_rack::left_source(slot));
         auto* right = history.write(effect_rack::right_source(slot));
-        const auto* plugin = audio_plugins[slot];
-        if (plugin && plugin->process) {
+        const auto* plugin = &audio_resources->plugins[slot];
+        if (plugin->process) {
             const auto input = history.mix(rack_delays, effect.sources, stage.input_delay, input_buffers, input_gains);
             for (jack_nframes_t frame = 0; frame < frame_count; ++frame) {
                 left[frame] = process_sample(process_internal(slot, input.sample(frame), frame), 1.f, false);
@@ -247,7 +235,7 @@ int Engine::process(jack_nframes_t frame_count) noexcept
     for (unsigned channel = 0; channel < channel_count; ++channel) {
         auto* output = static_cast<float*>(jack_port_get_buffer(outputs[channel], frame_count));
         const unsigned route = audio_rack.routes[channel];
-        const auto& plan = rack_plans[channel];
+        const auto& plan = audio_resources->plans[channel];
         const unsigned source = route ? 0 : sources[channel].load(std::memory_order_relaxed);
         const auto* input = source != disconnected_source ? input_buffers[source - first_channel] : nullptr;
         const unsigned mute_generation = mute_generations[channel].load(std::memory_order_acquire);
@@ -279,8 +267,8 @@ int Engine::process(jack_nframes_t frame_count) noexcept
                 sample = buffered ? rendered.sample(frame) : effect_rack::render(audio_rack, plan, route,
                     [&](unsigned index) { return read_input(index, frame); },
                     [&](unsigned slot, effect_rack::EffectSamples input) {
-                        const auto* plugin = audio_plugins[slot];
-                        if (plugin && plugin->process)
+                        const auto* plugin = &audio_resources->plugins[slot];
+                        if (plugin->process)
                             return effect_rack::EffectSamples{process_internal(slot, input[0], frame), 0.f};
                         return input;
                     });

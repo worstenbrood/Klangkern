@@ -1,6 +1,6 @@
 use super::deferred_vst3::{Launch, supervise};
 use std::{
-    collections::HashMap, io, os::unix::fs::DirBuilderExt, path::PathBuf, sync::Arc,
+    collections::HashMap, io, os::unix::fs::DirBuilderExt, path::PathBuf, sync::{Arc, RwLock},
     time::Duration,
 };
 use tokio::{
@@ -13,11 +13,13 @@ pub(super) const WORKER_SOCKET_ENV: &str = "KLANGKERN_VST3_WORKER_SOCKET";
 pub(super) const INSTANCES: usize = 8;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(1);
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(4);
+type Catalog = HashMap<u32, (Launch, Arc<Semaphore>)>;
 
 pub(super) struct Broker {
     pub path: PathBuf,
     shutdown: oneshot::Sender<()>,
     task: JoinHandle<()>,
+    catalog: Arc<RwLock<Catalog>>,
 }
 
 impl Broker {
@@ -33,9 +35,10 @@ impl Broker {
             }
         };
         let (shutdown, mut closing) = oneshot::channel();
-        let catalog: Arc<HashMap<_, _>> = Arc::new(launches.into_iter()
+        let catalog = Arc::new(RwLock::new(launches.into_iter()
             .map(|(kind, launch)| (kind, (launch, Arc::new(Semaphore::new(INSTANCES)))))
-            .collect());
+            .collect::<Catalog>()));
+        let worker_catalog = catalog.clone();
         let socket = path.clone();
         let task = tokio::spawn(async move {
             let mut workers = JoinSet::new();
@@ -46,13 +49,14 @@ impl Broker {
                     _ = workers.join_next(), if !workers.is_empty() => {},
                     result = listener.accept() => match result {
                         Ok((mut stream, _)) => {
-                            let catalog = catalog.clone();
+                            let catalog = worker_catalog.clone();
                             workers.spawn(async move {
                                 let Ok(Ok(kind)) = timeout(REQUEST_TIMEOUT, stream.read_u32()).await else { return };
-                                let Some((launch, capacity)) = catalog.get(&kind) else { return };
+                                let entry = catalog.read().unwrap().get(&kind).cloned();
+                                let Some((launch, capacity)) = entry else { return };
                                 let Ok(Ok(_permit)) = timeout(RELEASE_TIMEOUT, capacity.acquire()).await else { return };
                                 let (requests, responses) = stream.into_split();
-                                if let Err(error) = supervise(launch.clone(), requests, responses).await
+                                if let Err(error) = supervise(launch, requests, responses).await
                                     && !matches!(error.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset)
                                 {
                                     eprintln!("VST3 transport: {error}");
@@ -71,7 +75,26 @@ impl Broker {
             let _ = tokio::fs::remove_dir(directory).await;
             while workers.join_next().await.is_some() {}
         });
-        Ok(Self { path, shutdown, task })
+        Ok(Self { path, shutdown, task, catalog })
+    }
+
+    pub fn stage(&self, launches: &HashMap<u32, Launch>) {
+        let mut catalog = self.catalog.write().unwrap();
+        for (&kind, launch) in launches {
+            catalog.entry(kind).or_insert_with(|| (launch.clone(), Arc::new(Semaphore::new(INSTANCES))));
+        }
+    }
+
+    pub fn replace(&self, launches: &HashMap<u32, Launch>) {
+        let mut catalog = self.catalog.write().unwrap();
+        catalog.retain(|kind, _| launches.contains_key(kind));
+        for (&kind, launch) in launches {
+            if let Some((current, _)) = catalog.get_mut(&kind) {
+                *current = launch.clone();
+            } else {
+                catalog.insert(kind, (launch.clone(), Arc::new(Semaphore::new(INSTANCES))));
+            }
+        }
     }
 
     pub async fn stop(self) {

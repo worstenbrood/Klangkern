@@ -65,6 +65,20 @@ impl Session {
         &self.workers.bundle_kinds
     }
 
+    pub async fn refresh_vst3(
+        &mut self,
+        scan: &Scan,
+        options: &Options,
+        settings: &crate::Settings,
+        engine: &crate::engine::Engine,
+        rate: u32,
+    ) {
+        if let Err(error) = self.workers.refresh(scan, options, settings, engine, rate).await {
+            eprintln!("VST3 rescan: {error}");
+            self.workers.error = Some(error.to_string());
+        }
+    }
+
     pub fn stopped(&mut self) -> bool {
         self.jack.try_wait().ok() != Some(None)
             || self

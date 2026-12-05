@@ -11,6 +11,7 @@ use crate::{
     settings::{EFFECT_RACK_PATCHBAY, MIXER_PATCHBAY},
 };
 use std::{
+    collections::BTreeMap,
     io,
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
@@ -58,6 +59,10 @@ pub(super) struct Session {
 impl Session {
     pub fn vst3_error(&self) -> Option<String> {
         self.workers.error.clone()
+    }
+
+    pub fn vst3_bundle_kinds(&self) -> &BTreeMap<String, Vec<u32>> {
+        &self.workers.bundle_kinds
     }
 
     pub fn stopped(&mut self) -> bool {

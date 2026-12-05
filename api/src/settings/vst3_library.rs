@@ -116,12 +116,16 @@ struct InstalledBundle {
     path: PathBuf,
 }
 
+pub(super) fn bundle_id(windows: bool, path: &Path) -> String {
+    let mut digest = Sha256::new();
+    digest.update([u8::from(windows)]);
+    digest.update(path.as_os_str().as_bytes());
+    format!("{:x}", digest.finalize())
+}
+
 async fn inventory(settings: &Settings) -> io::Result<Vec<InstalledBundle>> {
     Ok(installed_vst3_bundles(settings).await?.into_iter().map(|(windows, path)| {
-        let mut digest = Sha256::new();
-        digest.update([u8::from(windows)]);
-        digest.update(path.as_os_str().as_bytes());
-        InstalledBundle { id: format!("{:x}", digest.finalize()), windows, path }
+        InstalledBundle { id: bundle_id(windows, &path), windows, path }
     }).collect())
 }
 

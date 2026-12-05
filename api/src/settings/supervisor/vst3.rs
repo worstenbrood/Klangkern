@@ -6,12 +6,15 @@ use super::{
 };
 use crate::{
     engine::limits::MAX_EFFECT_PARAMETERS,
-    settings::{Configuration, DEFAULT_VST3_DIRECTORY, Settings, vst3::WINDOWS_VST3_NAME_SUFFIX},
+    settings::{
+        Configuration, DEFAULT_VST3_DIRECTORY, Settings, vst3::WINDOWS_VST3_NAME_SUFFIX,
+        vst3_library::bundle_id,
+    },
 };
 use prost::Message as _;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io,
     path::{Path, PathBuf},
     process::Stdio,
@@ -141,6 +144,7 @@ pub(super) struct Workers {
     broker: Option<Broker>,
     kinds: HashSet<u32>,
     catalog: String,
+    pub bundle_kinds: BTreeMap<String, Vec<u32>>,
     pub error: Option<String>,
 }
 
@@ -198,6 +202,7 @@ impl Workers {
                 if settings.windows_vst3_enabled().await {
                     workers.catalog.push_str(&windows_workers.catalog);
                     workers.launches.extend(windows_workers.launches);
+                    workers.bundle_kinds.extend(windows_workers.bundle_kinds);
                 }
             } else {
                 eprintln!("Windows VST3 scan skipped: requires a 4 KiB kernel.");
@@ -258,6 +263,8 @@ impl Workers {
                     continue;
                 }
             };
+            let bundle_id = bundle_id(group.executable.is_none(), &bundle);
+            let mut kinds = Vec::new();
             for plugin in plugins {
                 if self.kinds.len() >= stop_at {
                     break;
@@ -271,6 +278,7 @@ impl Workers {
                 }
                 self.catalog.push_str(&entry);
                 self.catalog.push('\n');
+                kinds.push(kind);
                 let group = group.clone();
                 let bundle = bundle.clone();
                 let log = log.to_owned();
@@ -294,6 +302,9 @@ impl Workers {
                         Ok(command)
                     }),
                 });
+            }
+            if !kinds.is_empty() {
+                self.bundle_kinds.insert(bundle_id, kinds);
             }
         }
     }
@@ -583,6 +594,11 @@ mod tests {
             workers.kinds.len(),
             workers.launches.len(),
             workers.catalog.matches("(Windows)").count(),
+        );
+        assert_eq!(workers.bundle_kinds.len(), WINDOWS_PLUGIN_LIMIT as usize);
+        assert_eq!(
+            workers.bundle_kinds.values().flatten().copied().collect::<HashSet<_>>(),
+            workers.kinds,
         );
         workers.stop().await;
         fs::remove_dir_all(directory).await.unwrap();

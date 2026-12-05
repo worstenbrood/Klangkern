@@ -394,6 +394,9 @@ async fn publish(
             vst3_directory: current.map(|active| active.scan.folder()),
             vst3_revision: current.and_then(|active| active.scan.revision),
             vst3_error: current.and_then(|active| active.session.vst3_error()),
+            vst3_bundle_kinds: current
+                .map(|active| active.session.vst3_bundle_kinds().clone())
+                .unwrap_or_default(),
         })
         .await
 }

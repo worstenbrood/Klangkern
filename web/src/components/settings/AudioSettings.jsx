@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { VstViewSettings } from './VstViewSettings.jsx';
 import { EffectRackSettings } from './EffectRackSettings.jsx';
-import { Vst3Library } from './Vst3Library.jsx';
+import { Vst3Library } from './vst3-library/Vst3Library.jsx';
 
 const settingsUrl = '/api/settings/audio';
 const vst3SettingsUrl = '/api/settings/vst3';
@@ -92,6 +92,7 @@ export function AudioSettings({ data, revision, runtime }) {
   const [feedback, setFeedback] = useState('');
   const [saving, setSaving] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const closeLibrary = useCallback(() => setLibraryOpen(false), []);
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -177,8 +178,8 @@ export function AudioSettings({ data, revision, runtime }) {
       <Vst3Settings settings={settings} saving={saving} setSaving={setSaving}
         openLibrary={() => setLibraryOpen(true)}
         update={changes => setSettings(current => ({ ...current, ...changes }))} />
-      {libraryOpen && <Vst3Library plugins={data?.effectPlugins} online={Boolean(data)} saving={saving}
-        setSaving={setSaving} close={() => setLibraryOpen(false)} />}
+      {libraryOpen && <Vst3Library plugins={data?.effectPlugins} bundleKinds={settings?.runtime?.vst3BundleKinds}
+        online={Boolean(data)} saving={saving} setSaving={setSaving} close={closeLibrary} />}
       <VstViewSettings />
     </div>
   );

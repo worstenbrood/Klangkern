@@ -1,0 +1,87 @@
+.vst3-library-dialog {
+  --dialog-width: 720px;
+  --library-padding: clamp(8px, 2.5vw, 18px);
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.vst3-library-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.vst3-library-heading,
+.vst3-library-footer {
+  padding: var(--library-padding);
+}
+
+.vst3-library-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.vst3-library-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline: var(--library-padding);
+}
+
+.vst3-library-scroll > p { padding-block: 10px; }
+.vst3-library-scroll:focus-visible { outline: 2px solid #e9a365; outline-offset: -2px; }
+
+.vst3-library-table {
+  width: 100%;
+  border-spacing: 0;
+  table-layout: fixed;
+  text-align: left;
+}
+
+.vst3-library-table :is(th, td) {
+  padding: 7px 5px;
+  overflow-wrap: anywhere;
+}
+
+.vst3-library-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--panel-surface);
+  color: #e9a365;
+}
+
+.vst3-library-table tr > :first-child { padding-inline-start: 0; }
+.vst3-library-table tr > :nth-child(2) { width: 19%; }
+.vst3-library-table tr > :last-child { width: 5.3rem; padding-inline-end: 0; text-align: right; }
+.vst3-library-table tbody th { font-weight: normal; }
+.vst3-library-table tbody td { color: #b9bdc5; }
+.vst3-library-table tbody tr > * { border-top: 1px solid var(--panel-border); }
+.vst3-library-table button { padding-inline: 8px; }
+
+.vst3-library-footer {
+  max-height: 55dvh;
+  margin: 0;
+  overflow: auto;
+  border-top: 1px solid var(--panel-border);
+}
+
+.vst3-library-footer form[hidden] { display: none; }
+.vst3-library-footer > p { margin-block-end: 8px; }
+.vst3-library-confirm { display: grid; gap: 8px; }
+.vst3-library-footer input::file-selector-button {
+  margin-inline-end: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--hardware-bezel);
+  border-radius: 3px;
+  background: var(--hardware-face);
+  color: inherit;
+  font: inherit;
+}
+
+@media (max-width: 480px) {
+  .vst3-library-table :is(th, td) { padding-inline: 3px; }
+  .vst3-library-table tr > :last-child { width: 4.5rem; }
+  .vst3-library-table button { padding-inline: 5px; }
+}

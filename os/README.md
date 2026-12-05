@@ -56,7 +56,7 @@ For editor previews, copy [editors.tsv.example](config/editors.tsv.example) to `
 
 ## Experimental Windows VST3 runtime
 
-[versions.env](versions.env) records the pinned Wine and Box64 build inputs and the separately tested versions. The pinned Wine 11.23 and Box64 `v0.4.5-2` pair still requires validation in the appliance image. The USB test image used the base profile with LAN access.
+[versions.env](versions.env) records the pinned Wine and Box64 build inputs and the separately tested versions. The 0.4.6 appliance image verified a Windows plug-in scan with the pinned Wine 11.23 and Box64 `v0.4.5-2` pair.
 
 On an ARM64 Linux builder with Git, CMake, a C compiler, Python and XZ support, download the pinned portable Wine WoW64 archive and build Box64. [Wine WoW64 archive](https://github.com/Kron4ek/Wine-Builds/releases/tag/11.23)
 
@@ -81,6 +81,23 @@ sudo -u klangkern /opt/klangkern/scripts/prepare-wine-prefixes.sh \
 ```
 
 The helper preserves existing prefixes and creates separate scanner, editor and audio-worker prefixes. Prepare a fresh pool for a Wine upgrade. Enable **Windows VST3** in Settings after checking the 4 KiB kernel and sandbox. Record source versions and include applicable license notices when distributing an image.
+
+## Build the complete LAN image
+
+On a 4 KiB ARM64 Linux builder, put the application and compatibility artifacts described above in a new build directory under `artifacts/`. Decompress a trusted Raspberry Pi OS Lite ARM64 image into the same directory as `base.img`. The scripts modify that disposable copy in place. Run from a native Linux checkout.
+
+```sh
+build=/absolute/path/to/new-image-build
+sudo unshare --mount --propagation private bash os/scripts/assemble-image.sh "$build"
+sudo unshare --mount --propagation private bash os/scripts/finalize-image.sh "$build"
+xz -T2 -1 -c "$build/base.img" > "$build/klangkern-pi5-4k-lan.img.xz"
+xz -t "$build/klangkern-pi5-4k-lan.img.xz"
+(cd "$build" && sha256sum klangkern-pi5-4k-lan.img.xz > klangkern-pi5-4k-lan.img.xz.sha256)
+```
+
+This profile uses Caddy on port 80 for private IPv4 clients and routes the editor WebSocket to the preview service. SSH uses keys. Set an account and public key in Raspberry Pi Imager before writing the USB drive. Open `http://PI_IP/` on the private LAN. Enable Windows VST3 in Settings after boot. Native editor previews use the separate registration file described above.
+
+The 0.4.6 build used kernel 6.18.65+rpt-rpi-v8 and an OS Lite base archive with SHA-256 `50496ffaac63ec8c0de8b0677ba0d6239f8525d4e3033fb87746ad7daaf85322`. Filesystem checks, isolated LAN access and key-only SSH configuration passed. The staged Wine 11.23 and Box64 build scanned TAL-Chorus-LX and returned its stereo buses and parameters over the worker's Protobuf protocol. Physical USB boot, HAT audio and native preview interaction from this image remain to be tested.
 
 ## USB image verification
 

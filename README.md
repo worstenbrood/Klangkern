@@ -1,4 +1,4 @@
-# KLANGKERN — 0.4.4
+# KLANGKERN — 0.4.5
 
 Klangkern is an 8-input, 8-output audio mixer and effects host for Raspberry Pi 5. It combines a native JACK engine, a Rust control API and a browser-based mixer with built-in effects and optional VST3 hosting.
 

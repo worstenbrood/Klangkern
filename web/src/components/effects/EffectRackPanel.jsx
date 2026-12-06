@@ -156,9 +156,9 @@ export const EffectRackPanel = React.memo(function EffectRackPanel({
                     ? <RackEditorCanvas editor={editor} send={send} settings={vstView}
                       values={plugin.parameters.map((parameter, i) => [Number(parameter.id), slot.parameters[i]])} />
                     : <p role="status">{editor?.status === 'starting'
-                      ? 'Starting Windows editor. This can take a moment…'
+                      ? (isWindowsEffect(plugin) ? 'Starting Windows editor. This can take a moment…' : 'Starting Linux editor…')
                       : phase === 'connecting' || editor?.status === 'loading'
-                        ? 'Opening native preview…' : 'Native preview unavailable for this instance.'}</p>}
+                        ? 'Opening native preview…' : 'Native preview unavailable. Switch to the effect parameters to make adjustments.'}</p>}
                 </div>
               ) : <div className="rack-parameters">
                 {plugin?.parameters.map((parameter, parameterIndex) => (

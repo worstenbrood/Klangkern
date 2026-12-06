@@ -60,24 +60,9 @@ pub async fn connect(
     let Ok(viewer) = VIEWERS.try_acquire() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
-    let mut current = SESSION.lock().await;
-    let session = if let Some(session) = current.as_ref().filter(|session| !session.is_closed()) {
-        session.clone()
-    } else {
-        let Some(editors) = catalog::parse_editors(&config) else {
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        };
-        let windows_enabled = if editors.iter().any(|editor| editor.bundle.is_some()) {
-            Some(windows_setting::subscribe(app.settings).await)
-        } else {
-            None
-        };
-        let (sender, receiver) = mpsc::channel(session::COMMAND_QUEUE);
-        tokio::spawn(session::run(receiver, editors, windows_enabled, app.engine));
-        *current = Some(sender.clone());
-        sender
+    let Some(session) = editor_session(&app, &config).await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    drop(current);
     upgrade
         .protocols([PROTOCOL])
         .max_message_size(MAX_COMMAND_BYTES)
@@ -87,6 +72,36 @@ pub async fn connect(
         })
 }
 
+pub(crate) fn start(app: crate::App) {
+    let Ok(config) = std::env::var(WINDOWS_ENV) else { return };
+    if !catalog::parse_editors(&config)
+        .is_some_and(|editors| editors.iter().any(catalog::Editor::deferred_linux))
+    {
+        return;
+    }
+    tokio::spawn(async move {
+        while let Some(session) = editor_session(&app, &config).await {
+            session.closed().await;
+        }
+    });
+}
+
+async fn editor_session(app: &crate::App, config: &str) -> Option<mpsc::Sender<session::Event>> {
+    let mut current = SESSION.lock().await;
+    if let Some(session) = current.as_ref().filter(|session| !session.is_closed()) {
+        return Some(session.clone());
+    }
+    let editors = catalog::parse_editors(config)?;
+    let windows_enabled = if editors.iter().any(|editor| editor.bundle.is_some() && !editor.deferred_linux()) {
+        Some(windows_setting::subscribe(app.settings.clone()).await)
+    } else {
+        None
+    };
+    let (sender, receiver) = mpsc::channel(session::COMMAND_QUEUE);
+    tokio::spawn(session::run(receiver, editors, windows_enabled, app.engine.clone()));
+    *current = Some(sender.clone());
+    Some(sender)
+}
 fn same_origin(headers: &HeaderMap) -> bool {
     let origin = headers
         .get(header::ORIGIN)

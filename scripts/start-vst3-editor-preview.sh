@@ -13,15 +13,22 @@ startup_poll_seconds=.05
 editor_start_timeout_seconds=10
 windows_editor_start_timeout_seconds=30
 editor_warmup_seconds=2
+linux_editor_niceness=5
 windows_editor_title='Klangkern Windows VST3 editor'
 single_editor=false
 windows_host=false
+linux_editor=false
 shared_display_enabled=false
 if [[ ${1:-} == --shared-display ]]; then
     shared_display_enabled=true
     shift
 fi
 if [[ ${1:-} == --windows-editor ]]; then
+    single_editor=true
+    shift
+fi
+if [[ ${1:-} == --linux-editor ]]; then
+    linux_editor=true
     single_editor=true
     shift
 fi
@@ -156,6 +163,10 @@ start_editor() {
     display=${KLANGKERN_EDITOR_SHARED_DISPLAY:-$display}
     local executable=probe startup_timeout=$editor_start_timeout_seconds
     local launch=(bash "$script_dir/probe-vst3.sh" "$probe")
+    if ! $single_editor && $shared_display_enabled && ! is_windows_bundle "$bundle"; then
+        printf -v windows '%s%s\t0\t%s\t%s\t\tlinux\t%s\n' "$windows" "$display" "$class" "$title" "$bundle"
+        return
+    fi
     if is_windows_bundle "$bundle"; then
         if [[ $(getconf PAGESIZE) != 4096 ]]; then
             printf 'Skipping Windows preview %s on a non-4 KiB kernel.\n' "$title" >&2
@@ -173,9 +184,10 @@ start_editor() {
         executable=probe.exe
         startup_timeout=$windows_editor_start_timeout_seconds
     fi
+    if $linux_editor; then launch=(nice -n "$linux_editor_niceness" "${launch[@]}"); fi
     files+=("$pipe.in" "$pipe.out")
     mkfifo -m 600 "$pipe.in" "$pipe.out"
-    if [[ -n ${KLANGKERN_EDITOR_SHARED_DISPLAY:-} ]]; then
+    if $linux_editor || [[ -n ${KLANGKERN_EDITOR_SHARED_DISPLAY:-} ]]; then
         authority=$api_authority
     else
         files+=("$authority")
@@ -201,7 +213,7 @@ start_editor() {
         return 1
     fi
     # Give the editor time to finish its initial redraw before suspending it.
-    if ! $single_editor; then sleep "$editor_warmup_seconds"; fi
+    if $linux_editor || ! $single_editor; then sleep "$editor_warmup_seconds"; fi
     local worker stat
     local -a fields
     worker=$(find_editor_process "$editor" "$executable") || { printf 'VST3 editor process not found.\n' >&2; return 1; }

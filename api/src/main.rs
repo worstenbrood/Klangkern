@@ -52,17 +52,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     #[cfg(target_os = "linux")]
     let supervisor = settings::AudioSupervisor::start(settings.clone(), engine.0.clone()).await?;
-    let server = axum::serve(
-        listener,
-        router(
-            App {
-                engine,
-                settings,
-                stream,
-            },
-            web,
-        ),
-    );
+    let app = App { engine, settings, stream };
+    #[cfg(target_os = "linux")]
+    editor_preview::start(app.clone());
+    let server = axum::serve(listener, router(app, web));
     #[cfg(target_os = "linux")]
     if let Some(supervisor) = supervisor {
         let mut terminate =

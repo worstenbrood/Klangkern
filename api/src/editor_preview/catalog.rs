@@ -36,11 +36,17 @@ enum EditorProcess {
     External,
     Managed(Option<OwnedFd>),
     Reusable,
+    DeferredLinux,
 }
 
 impl Editor {
+    pub(super) fn deferred_linux(&self) -> bool {
+        matches!(self.process, EditorProcess::DeferredLinux)
+    }
+
     pub(super) fn shared_windows(&self) -> bool {
         self.bundle.is_some()
+            && !self.deferred_linux()
             && std::env::var(SHARED_DISPLAY_ENV).as_deref() == Ok(self.display.as_str())
     }
 
@@ -121,7 +127,7 @@ impl Editor {
                 }
                 Ok(())
             }
-            EditorProcess::Managed(None) => Err(Errno::SRCH),
+            EditorProcess::Managed(None) | EditorProcess::DeferredLinux => Err(Errno::SRCH),
             EditorProcess::Managed(Some(process)) => {
                 pidfd_send_signal(process, if visible { Signal::CONT } else { Signal::STOP })
             }
@@ -153,6 +159,7 @@ pub(super) fn parse_editors(config: &str) -> Option<Vec<Editor>> {
         let process = match fields.next() {
             Some("") => EditorProcess::External,
             Some("reusable") => EditorProcess::Reusable,
+            Some("linux") => EditorProcess::DeferredLinux,
             Some(identity) => EditorProcess::Managed(editor_process(identity)),
             None => EditorProcess::External,
         };
@@ -178,6 +185,9 @@ pub(super) fn parse_editors(config: &str) -> Option<Vec<Editor>> {
             .and_then(|hex| u32::from_str_radix(hex, 16).ok())
             .or_else(|| window.parse().ok())
             .filter(|window| (*window == 0) == bundle.is_some())?;
+        if matches!(process, EditorProcess::DeferredLinux) && bundle.is_none() {
+            return None;
+        }
         if window != 0
             && editors
                 .iter()

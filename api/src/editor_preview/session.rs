@@ -8,16 +8,17 @@ use super::{
 };
 use crate::engine::{Engine, wire::Status};
 use axum::extract::ws::Message;
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::{HashMap, HashSet}, sync::Arc, time::Duration};
 use tokio::{
     sync::{mpsc, watch},
     task::JoinSet,
-    time::timeout,
+    time::{MissedTickBehavior, interval, timeout},
 };
 
 pub(super) const COMMAND_QUEUE: usize = 64;
 const UPDATE_QUEUE: usize = 1;
 const MAX_CAPTURE_TASKS: usize = MAX_EDITORS * 2;
+const RACK_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 pub(super) enum Event {
     Join(ViewerId, Viewer),
@@ -28,6 +29,8 @@ pub(super) enum Event {
 struct Window {
     entry: Arc<Editor>,
     shared: Option<Editor>,
+    linux: Option<WarmEditor>,
+    linux_wanted: bool,
     opening: bool,
     visible: bool,
     generation: u64,
@@ -41,6 +44,8 @@ impl Window {
         Self {
             entry: Arc::new(entry),
             shared: None,
+            linux: None,
+            linux_wanted: false,
             opening: false,
             visible: false,
             generation: 0,
@@ -51,7 +56,9 @@ impl Window {
     }
 
     fn display_editor<'a>(&'a self, warm: &'a Option<WarmEditor>) -> &'a Editor {
-        if let Some(editor) = &self.shared {
+        if let Some(editor) = &self.linux {
+            &editor.editor
+        } else if let Some(editor) = &self.shared {
             editor
         } else {
             warm.as_ref()
@@ -85,6 +92,7 @@ struct Session {
     updates: mpsc::Sender<Update>,
     captures: JoinSet<()>,
     opening: JoinSet<(u16, std::io::Result<Editor>)>,
+    linux_opening: JoinSet<(u16, std::io::Result<WarmEditor>)>,
 }
 
 impl Session {
@@ -136,12 +144,22 @@ impl Session {
         warm: &mut Option<WarmEditor>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let window = &self.windows[&id];
+        if window.entry.deferred_linux() {
+            if window.linux.is_some() {
+                return self.start_capture(id, warm);
+            }
+            if window.linux_wanted {
+                self.open_linux(id);
+            }
+            return Ok(());
+        }
         let legacy = window.entry.bundle.is_some() && !window.entry.shared_windows();
         if legacy
             && self.windows.values().any(|other| {
                 other.entry.id != id
                     && other.entry.bundle.is_some()
                     && !other.entry.shared_windows()
+                    && !other.entry.deferred_linux()
                     && !other.subscriptions.is_empty()
             })
         {
@@ -179,6 +197,65 @@ impl Session {
         self.start_capture(id, warm)
     }
 
+    fn open_linux(&mut self, id: u16) {
+        let window = self.windows.get_mut(&id).unwrap();
+        window.opening = true;
+        window.subscriptions.send_to_all(&mut self.viewers, starting(id));
+        let entry = window.entry.clone();
+        self.linux_opening.spawn(async move { (id, WarmEditor::start(&entry).await) });
+    }
+
+    async fn reconcile_linux(&mut self, status: &Status, warm: &mut Option<WarmEditor>) {
+        let Some(rack) = status.effect_rack.as_ref() else { return };
+        let kinds: HashSet<_> = rack.slots.iter().map(|slot| slot.kind).filter(|kind| *kind != 0).collect();
+        let mut loaded = HashMap::new();
+        for plugin in status.effect_plugins.iter().filter(|plugin| kinds.contains(&plugin.kind)) {
+            let count = rack.slots.iter().filter(|slot| slot.kind == plugin.kind).count();
+            loaded.insert(plugin.id.to_ascii_uppercase(), count);
+        }
+        // Catalog order determines the occurrence of each class in the browser.
+        for id in 1..=MAX_EDITORS as u16 {
+            let Some(window) = self.windows.get_mut(&id).filter(|window| window.entry.deferred_linux()) else {
+                continue;
+            };
+            let remaining = loaded.entry(window.entry.class_id.clone()).or_default();
+            let wanted = *remaining != 0;
+            *remaining = remaining.saturating_sub(1);
+            if window.linux_wanted == wanted { continue; }
+            window.linux_wanted = wanted;
+            if wanted {
+                if !window.opening { self.open_linux(id); }
+            } else {
+                self.close(id, warm).await;
+            }
+        }
+    }
+
+    async fn linux_ready(
+        &mut self,
+        id: u16,
+        result: std::io::Result<WarmEditor>,
+        warm: &mut Option<WarmEditor>,
+    ) {
+        let window = self.windows.get_mut(&id).unwrap();
+        window.opening = false;
+        if !window.linux_wanted { return; }
+        let result = match result {
+            Ok(editor) => match editor.editor.place_on_shared_display(i32::from(id) - 1) {
+                Ok(()) => {
+                    window.linux = Some(editor);
+                    if window.subscriptions.is_empty() { return; }
+                    self.start_capture(id, warm)
+                }
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(error.into()),
+        };
+        if let Err(error) = result {
+            eprintln!("Linux VST3 editor preview {id}: {error}");
+            self.close(id, warm).await;
+        }
+    }
     fn start_capture(
         &mut self,
         id: u16,
@@ -280,7 +357,8 @@ impl Session {
             .send_to_all(&mut self.viewers, closed(id));
         window.subscriptions.clear();
         window.stop(warm).await;
-        if window.entry.bundle.is_some()
+        window.linux.take();
+        if window.entry.bundle.is_some() && !window.entry.deferred_linux()
             && let Some(previous) = warm.as_mut()
         {
             previous.invalidate(id);
@@ -340,14 +418,14 @@ pub(super) async fn run(
         .as_mut()
         .is_some_and(|setting| !*setting.borrow_and_update())
     {
-        editors.retain(|editor| editor.bundle.is_none());
+        editors.retain(|editor| editor.bundle.is_none() || editor.deferred_linux());
     }
     let catalog = json(serde_json::json!({
         "editors": &editors,
         "sharedWindows": editors.iter().any(Editor::shared_windows),
     }));
     let local_warm = tokio::sync::Mutex::new(None);
-    let mut warm = if editors.iter().any(|editor| editor.bundle.is_some()) {
+    let mut warm = if editors.iter().any(|editor| editor.bundle.is_some() && !editor.deferred_linux()) {
         warm::WARM.lock().await
     } else {
         local_warm.lock().await
@@ -358,6 +436,10 @@ pub(super) async fn run(
     for editor in editors.iter().filter(|editor| editor.shared_windows()) {
         *windows_by_class.entry(editor.class_id.clone()).or_default() += 1;
     }
+    let has_linux = editors.iter().any(Editor::deferred_linux);
+    let mut rack_poll = interval(RACK_POLL_INTERVAL);
+    rack_poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let rack_engine = engine.clone();
     let mut session = Session {
         engine,
         windows_by_class: Arc::new(windows_by_class),
@@ -376,10 +458,19 @@ pub(super) async fn run(
         updates,
         captures: JoinSet::new(),
         opening: JoinSet::new(),
+        linux_opening: JoinSet::new(),
     };
     loop {
         tokio::select! {
             _ = setting_changed(&mut windows_enabled) => break,
+            _ = rack_poll.tick(), if has_linux => {
+                if let Some(status) = rack_engine.status().await {
+                    session.reconcile_linux(&status, &mut warm).await;
+                }
+            }
+            Some(Ok((id, editor))) = session.linux_opening.join_next(), if !session.linux_opening.is_empty() => {
+                session.linux_ready(id, editor, &mut warm).await;
+            }
             event = commands.recv() => match event {
                 Some(Event::Join(id, viewer)) => {
                     session.viewers.insert(id, viewer);
@@ -415,6 +506,7 @@ pub(super) async fn run(
     commands.close();
     drop(session.viewers);
     drop(incoming);
+    session.linux_opening.abort_all();
     session.opening.abort_all();
     while let Some(opened) = session.opening.join_next().await {
         if let Ok((_, Ok(editor))) = opened {

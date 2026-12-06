@@ -53,10 +53,15 @@ impl WarmEditor {
                 .await
                 .map_err(|_| io::Error::other("Previous Windows editor is still stopping"))??;
         }
-        *warm = None;
+        *warm = Some(Self::start(entry).await?);
+        Ok(&warm.as_ref().unwrap().editor)
+    }
+
+    pub(super) async fn start(entry: &Editor) -> io::Result<Self> {
+        let mode = if entry.deferred_linux() { "--linux-editor" } else { "--windows-editor" };
         let mut child = Command::new("bash")
             .arg(configured("KLANGKERN_WINDOWS_EDITOR_LAUNCHER")?)
-            .arg("--windows-editor")
+            .arg(mode)
             .arg(&entry.display)
             .arg(configured("KLANGKERN_WINDOWS_EDITOR_PROBE")?)
             .arg(
@@ -88,16 +93,15 @@ impl WarmEditor {
             drop(control);
             let _ = timeout(STOP_TIMEOUT, child.wait()).await;
             return Err(io::Error::other(
-                "Windows editor did not return a valid window",
+                "Editor launcher did not return a valid window",
             ));
         };
         editor.id = entry.id;
-        *warm = Some(Self {
+        Ok(Self {
             child,
             control,
             window_lost: false,
             editor,
-        });
-        Ok(&warm.as_ref().unwrap().editor)
+        })
     }
 }

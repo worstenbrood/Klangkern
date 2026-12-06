@@ -1,6 +1,6 @@
 use super::{
     SEND_TIMEOUT, Update, ViewerId, capture,
-    catalog::{Editor, MAX_EDITORS},
+    catalog::{self, Editor, LiveCatalog, MAX_EDITORS},
     interaction::{Command, Input, Operation},
     viewers::{Subscriptions, Viewer, Viewers},
     warm::{self, WarmEditor},
@@ -413,6 +413,7 @@ pub(super) async fn run(
     mut editors: Vec<Editor>,
     mut windows_enabled: Option<watch::Receiver<bool>>,
     engine: Engine,
+    live: Option<LiveCatalog>,
 ) {
     if windows_enabled
         .as_mut()
@@ -460,11 +461,18 @@ pub(super) async fn run(
         opening: JoinSet::new(),
         linux_opening: JoinSet::new(),
     };
+    let mut catalog_changed = false;
     loop {
         tokio::select! {
             _ = setting_changed(&mut windows_enabled) => break,
-            _ = rack_poll.tick(), if has_linux => {
-                if let Some(status) = rack_engine.status().await {
+            _ = rack_poll.tick(), if has_linux || live.is_some() => {
+                if let Some((path, entries)) = &live
+                    && catalog::read_scan(path).await.is_some_and(|next| next != *entries)
+                {
+                    catalog_changed = true;
+                    break;
+                }
+                if has_linux && let Some(status) = rack_engine.status().await {
                     session.reconcile_linux(&status, &mut warm).await;
                 }
             }
@@ -503,7 +511,6 @@ pub(super) async fn run(
             session.leave(id, &warm).await;
         }
     }
-    commands.close();
     drop(session.viewers);
     drop(incoming);
     session.linux_opening.abort_all();
@@ -519,6 +526,12 @@ pub(super) async fn run(
         }
     }
     session.captures.join_all().await;
+    if catalog_changed {
+        warm.take();
+        windows_host::HOST.lock().await.take();
+    }
+    drop(warm);
+    commands.close();
 }
 
 fn editor_cache_limit(status: Option<&Status>, configured: &HashMap<String, usize>) -> usize {

@@ -11,6 +11,7 @@ use crate::{
         vst3_library::bundle_id,
     },
 };
+use crate::editor_preview::catalog::{self, CatalogEntry};
 use prost::Message as _;
 use sha2::{Digest, Sha256};
 use std::{
@@ -153,6 +154,7 @@ pub(super) struct Workers {
     kinds: HashSet<u32>,
     catalog: String,
     definitions: BTreeMap<u32, control::Plugin>,
+    editors: BTreeMap<u32, CatalogEntry>,
     failed_bundles: HashSet<String>,
     incomplete: bool,
     pub bundle_kinds: BTreeMap<String, Vec<u32>>,
@@ -199,6 +201,9 @@ impl Workers {
         for kind in status.effect_rack.into_iter().flat_map(|rack| rack.slots).map(|slot| slot.kind).collect::<HashSet<_>>() {
             let Some(previous) = self.definitions.get(&kind) else { continue };
             next.definitions.insert(kind, previous.clone());
+            if let Some(editor) = self.editors.get(&kind) {
+                next.editors.insert(kind, editor.clone());
+            }
             if let Some(launch) = self.launches.get(&kind) {
                 next.launches.insert(kind, launch.clone());
             }
@@ -233,7 +238,15 @@ impl Workers {
         next.broker = self.broker.take();
         if !next.definitions.is_empty() { next.error = None; }
         *self = next;
+        self.publish_editors(settings).await;
         Ok(())
+    }
+
+    async fn publish_editors(&self, settings: &Settings) {
+        let entries: Vec<_> = self.editors.values().collect();
+        if let Err(error) = settings.write_json(catalog::FILE, &entries).await {
+            eprintln!("Could not publish the VST3 preview catalog: {error}");
+        }
     }
 
     pub async fn start(scan: &Scan, options: &Options, directory: &Path, rate: u32) -> Self {
@@ -247,6 +260,7 @@ impl Workers {
                 }
             }
         }
+        workers.publish_editors(&Settings::new(directory.to_owned())).await;
         workers
     }
 
@@ -289,6 +303,7 @@ impl Workers {
                     workers.launches.extend(windows_workers.launches);
                     workers.bundle_kinds.extend(windows_workers.bundle_kinds);
                     workers.definitions.extend(windows_workers.definitions);
+                    workers.editors.extend(windows_workers.editors);
                     workers.failed_bundles.extend(windows_workers.failed_bundles);
                     workers.incomplete |= windows_workers.incomplete;
                 }
@@ -365,6 +380,12 @@ impl Workers {
                 }
                 self.catalog.push_str(&catalog_line(&entry));
                 self.catalog.push('\n');
+                self.editors.insert(kind, CatalogEntry {
+                    class_id: id.clone(),
+                    title: entry.name.clone(),
+                    bundle: bundle.clone(),
+                    windows: group.executable.is_none(),
+                });
                 self.definitions.insert(kind, entry);
                 kinds.push(kind);
                 let group = group.clone();

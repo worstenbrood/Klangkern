@@ -3,7 +3,7 @@ set -euo pipefail
 
 required_args=5
 editor_args=3
-max_editors=16
+max_editors=24
 screen_geometry=1920x1200x24
 tile_width=1920
 tile_height=1200
@@ -19,6 +19,20 @@ single_editor=false
 windows_host=false
 linux_editor=false
 shared_display_enabled=false
+if [[ ${1:-} == --live-catalog ]]; then
+    [[ $# == 4 && $2 =~ ^:[0-9]+$ ]]
+    export KLANGKERN_EDITOR_LIVE_CATALOG=1
+    export KLANGKERN_EDITOR_SHARED_DISPLAY=$2
+    export KLANGKERN_WINDOWS_EDITOR_PROBE
+    KLANGKERN_WINDOWS_EDITOR_PROBE=$(realpath -e -- "$3")
+    export KLANGKERN_WINDOWS_EDITOR_API
+    KLANGKERN_WINDOWS_EDITOR_API=$(realpath -e -- "$4")
+    export KLANGKERN_WINDOWS_EDITOR_LAUNCHER
+    KLANGKERN_WINDOWS_EDITOR_LAUNCHER=$(realpath -e -- "$0")
+    live_catalog=true
+else
+    live_catalog=false
+fi
 if [[ ${1:-} == --shared-display ]]; then
     shared_display_enabled=true
     shift
@@ -38,15 +52,17 @@ if [[ ${1:-} == --windows-host ]]; then
     shift
 fi
 
-if (( $# < required_args || ($# - required_args) % editor_args != 0 || ($# - required_args) / editor_args >= max_editors )); then
+if ! $live_catalog && (( $# < required_args || ($# - required_args) % editor_args != 0 || ($# - required_args) / editor_args >= max_editors )); then
     printf 'Usage: %s [--shared-display] :DISPLAY PROBE BUNDLE CLASS_ID API_BINARY [:DISPLAY BUNDLE CLASS_ID ...]\n' "$0" >&2
     exit 2
 fi
 script_dir=$(dirname "$(realpath -e -- "$0")")
-probe=$(realpath -e -- "$2")
-api=$(realpath -e -- "$5")
-first_display=$1 first_bundle=$3 first_class=$4
-shift "$required_args"
+if ! $live_catalog; then
+    probe=$(realpath -e -- "$2")
+    api=$(realpath -e -- "$5")
+    first_display=$1 first_bundle=$3 first_class=$4
+    shift "$required_args"
+fi
 
 work=$(mktemp -d)
 processes=()
@@ -224,6 +240,16 @@ start_editor() {
     printf -v windows '%s%s\t%s\t%s\t%s\t%s\t%s:%s\n' \
         "$windows" "$display" "$window" "$class" "$title" "$pipe" "$worker" "${fields[19]}"
 }
+
+if $live_catalog; then
+    rows=$(((max_editors + tile_columns - 1) / tile_columns))
+    start_display "$KLANGKERN_EDITOR_SHARED_DISPLAY" "$api_authority" "$((tile_columns * tile_width))x$((rows * tile_height))x24"
+    XAUTHORITY=$api_authority "$KLANGKERN_WINDOWS_EDITOR_API" &
+    api_pid=$!
+    processes+=("$api_pid")
+    wait "$api_pid"
+    exit
+fi
 
 if $windows_host; then
     display=${KLANGKERN_EDITOR_SHARED_DISPLAY:?Missing shared editor display}

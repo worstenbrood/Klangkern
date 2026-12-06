@@ -6,7 +6,41 @@ use serde::Serialize;
 use std::{fs, os::fd::OwnedFd};
 use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt as _};
 
-pub(super) const MAX_EDITORS: usize = 16;
+pub(super) const MAX_EDITORS: usize = 24;
+pub(crate) const FILE: &str = "preview-catalog.json";
+
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, Serialize)]
+pub(crate) struct CatalogEntry {
+    pub class_id: String,
+    pub title: String,
+    pub bundle: std::path::PathBuf,
+    pub windows: bool,
+}
+
+pub(super) fn from_scan(entries: &[CatalogEntry], display: &str) -> Vec<Editor> {
+    entries.iter().take(MAX_EDITORS).enumerate().filter_map(|(index, entry)| {
+        let bundle = entry.bundle.to_str()?.to_owned();
+        if !entry.bundle.is_absolute() {
+            return None;
+        }
+        Some(Editor {
+            id: index as u16 + 1,
+            title: entry.title.clone(),
+            class_id: entry.class_id.to_ascii_uppercase(),
+            display: display.to_owned(),
+            window: 0,
+            pipe: None,
+            bundle: Some(bundle),
+            process: if entry.windows { EditorProcess::External } else { EditorProcess::DeferredLinux },
+        })
+    }).collect()
+}
+
+pub(super) type LiveCatalog = (std::path::PathBuf, Vec<CatalogEntry>);
+
+pub(super) async fn read_scan(path: &std::path::Path) -> Option<Vec<CatalogEntry>> {
+    serde_json::from_slice(&tokio::fs::read(path).await.ok()?).ok()
+}
 const CLASS_ID_LENGTH: usize = 32;
 const MAX_TITLE_BYTES: usize = 128;
 const TILE_COLUMNS: i32 = 4;
@@ -212,6 +246,30 @@ pub(super) fn parse_editors(config: &str) -> Option<Vec<Editor>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scanned_linux_and_windows_editors_keep_their_bundle_and_class() {
+        let entries = [
+            CatalogEntry {
+                class_id: "2046504473616c635145334400000000".into(),
+                title: "3 Band EQ".into(),
+                bundle: "/linux/3BandEQ.vst3".into(),
+                windows: false,
+            },
+            CatalogEntry {
+                class_id: "445046206173636c5145334400000000".into(),
+                title: "3 Band EQ (Windows)".into(),
+                bundle: "/windows/3BandEQ.vst3".into(),
+                windows: true,
+            },
+        ];
+        let editors = from_scan(&entries, ":96");
+        assert!(editors[0].deferred_linux());
+        assert!(!editors[1].deferred_linux());
+        assert_ne!(editors[0].class_id, editors[1].class_id);
+        assert_eq!(editors[0].bundle.as_deref(), Some("/linux/3BandEQ.vst3"));
+        assert_eq!(editors[1].bundle.as_deref(), Some("/windows/3BandEQ.vst3"));
+    }
 
     #[test]
     fn shared_display_accepts_multiple_deferred_windows() {

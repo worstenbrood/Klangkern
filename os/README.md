@@ -52,7 +52,7 @@ The service runs as `klangkern`, stores state under `/var/lib/klangkern`, uses `
 
 For the `--lan-web` profile, enable `klangkern-lan.socket` in the image with `systemctl --root="$rootfs" enable klangkern-lan.socket`. Open `http://<pi-ip>/` after boot. The private IPv4 filter requires cgroup BPF. Every allowed client can control the rack, so use a trusted LAN without port forwarding.
 
-For editor previews, copy [editors.tsv.example](config/editors.tsv.example) to `/etc/klangkern/editors.tsv` in the image and fill in the absolute bundle paths and 32-character VST3 class IDs. Enable `klangkern-preview.service` in the image. It listens on loopback port 5081 and shares the audio service's state and engine socket. The [example Caddy configuration](config/preview.Caddyfile) routes the editor WebSocket to the preview service and the rest of the app to the audio API. It listens on loopback port 8080 for SSH forwarding. Use the same origin for the web app and editor WebSocket.
+Enable `klangkern-preview.service` in the image for native editor previews. The preview service listens on loopback port 5081 and uses the VST3 catalog published by the audio supervisor at startup and after a successful live rescan. The [example Caddy configuration](config/preview.Caddyfile) routes the editor WebSocket to the preview service and the rest of the app to the audio API. The LAN image serves both from the same origin.
 
 ## Experimental Windows VST3 runtime
 

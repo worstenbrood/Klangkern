@@ -67,7 +67,7 @@ fi
 if $preview; then
     install -m 0644 "$os/systemd/klangkern-preview.service" "$units/"
     install -m 0755 "$repo/scripts/start-vst3-editor-preview.sh" "$os/scripts/preview-service.sh" "$app/scripts/"
-    install -m 0644 "$os/config/editors.tsv.example" "$os/config/preview.Caddyfile" "$config/"
+    install -m 0644 "$os/config/preview.Caddyfile" "$config/"
 fi
 if $windows; then
     install -m 0644 "$artifacts/klangkern-vst3-windows.exe" "$app/bin/"

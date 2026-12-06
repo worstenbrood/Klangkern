@@ -8,7 +8,7 @@ use serde::Deserialize;
 use tokio::sync::{Mutex, Semaphore, mpsc};
 
 mod capture;
-mod catalog;
+pub(crate) mod catalog;
 mod interaction;
 mod session;
 mod socket;
@@ -18,6 +18,7 @@ mod windows_host;
 mod windows_setting;
 
 const PROTOCOL: &str = "klangkern-editor-v2";
+const LIVE_CATALOG_ENV: &str = "KLANGKERN_EDITOR_LIVE_CATALOG";
 const WINDOWS_ENV: &str = "KLANGKERN_EDITOR_WINDOWS";
 const DEFAULT_FRAME_RATE: u16 = 30;
 const FRAME_RATE_RANGE: std::ops::RangeInclusive<u16> = 5..=60;
@@ -46,9 +47,9 @@ pub async fn connect(
     if !FRAME_RATE_RANGE.contains(&fps) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let Ok(config) = std::env::var(WINDOWS_ENV) else {
+    if !live_catalog() && std::env::var_os(WINDOWS_ENV).is_none() {
         return StatusCode::NOT_FOUND.into_response();
-    };
+    }
     if !same_origin(&headers)
         || !headers
             .get(header::SEC_WEBSOCKET_PROTOCOL)
@@ -60,7 +61,7 @@ pub async fn connect(
     let Ok(viewer) = VIEWERS.try_acquire() else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     };
-    let Some(session) = editor_session(&app, &config).await else {
+    let Some(session) = editor_session(&app).await else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     upgrade
@@ -72,33 +73,44 @@ pub async fn connect(
         })
 }
 
+fn live_catalog() -> bool {
+    std::env::var(LIVE_CATALOG_ENV).as_deref() == Ok("1")
+}
+
 pub(crate) fn start(app: crate::App) {
-    let Ok(config) = std::env::var(WINDOWS_ENV) else { return };
-    if !catalog::parse_editors(&config)
+    if !live_catalog() && !std::env::var(WINDOWS_ENV).ok()
+        .and_then(|config| catalog::parse_editors(&config))
         .is_some_and(|editors| editors.iter().any(catalog::Editor::deferred_linux))
     {
         return;
     }
     tokio::spawn(async move {
-        while let Some(session) = editor_session(&app, &config).await {
+        while let Some(session) = editor_session(&app).await {
             session.closed().await;
         }
     });
 }
 
-async fn editor_session(app: &crate::App, config: &str) -> Option<mpsc::Sender<session::Event>> {
+async fn editor_session(app: &crate::App) -> Option<mpsc::Sender<session::Event>> {
     let mut current = SESSION.lock().await;
     if let Some(session) = current.as_ref().filter(|session| !session.is_closed()) {
         return Some(session.clone());
     }
-    let editors = catalog::parse_editors(config)?;
+    let (editors, live) = if live_catalog() {
+        let path = app.settings.directory.join(catalog::FILE);
+        let entries = catalog::read_scan(&path).await.unwrap_or_default();
+        let display = std::env::var(catalog::SHARED_DISPLAY_ENV).ok()?;
+        (catalog::from_scan(&entries, &display), Some((path, entries)))
+    } else {
+        (catalog::parse_editors(&std::env::var(WINDOWS_ENV).ok()?)?, None)
+    };
     let windows_enabled = if editors.iter().any(|editor| editor.bundle.is_some() && !editor.deferred_linux()) {
         Some(windows_setting::subscribe(app.settings.clone()).await)
     } else {
         None
     };
     let (sender, receiver) = mpsc::channel(session::COMMAND_QUEUE);
-    tokio::spawn(session::run(receiver, editors, windows_enabled, app.engine.clone()));
+    tokio::spawn(session::run(receiver, editors, windows_enabled, app.engine.clone(), live));
     *current = Some(sender.clone());
     Some(sender)
 }

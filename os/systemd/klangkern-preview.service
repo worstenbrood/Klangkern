@@ -3,7 +3,6 @@ Description=Klangkern isolated VST3 editor preview
 Requisite=klangkern.service
 After=klangkern.service
 PartOf=klangkern.service
-ConditionFileNotEmpty=/etc/klangkern/editors.tsv
 
 [Service]
 Type=simple
@@ -17,7 +16,7 @@ Environment=KLANGKERN_API_PORT=5081
 Environment=KLANGKERN_SOCKET=/run/klangkern/engine.sock
 Environment=KLANGKERN_WEB_ROOT=/opt/klangkern/web
 Environment=KLANGKERN_VST3_SCRIPTS=/opt/klangkern/scripts
-ExecStart=/opt/klangkern/scripts/preview-service.sh /etc/klangkern/editors.tsv
+ExecStart=/opt/klangkern/scripts/preview-service.sh
 Restart=on-failure
 RestartSec=2s
 TimeoutStopSec=30s

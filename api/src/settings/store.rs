@@ -33,7 +33,7 @@ struct WindowsVst3Preference {
 }
 
 pub struct Settings {
-    pub(super) directory: PathBuf,
+    pub(crate) directory: PathBuf,
     pub writes: Mutex<()>,
     pub(super) audio_version: AtomicU64,
     pub(super) presets_version: AtomicU64,
@@ -171,7 +171,7 @@ impl Settings {
         self.write_json(super::RUNTIME_FILE, runtime).await
     }
 
-    async fn write_json(&self, name: &str, data: &impl serde::Serialize) -> io::Result<()> {
+    pub(super) async fn write_json(&self, name: &str, data: &impl serde::Serialize) -> io::Result<()> {
         let bytes = serde_json::to_vec(data)?;
         fs::create_dir_all(&self.directory).await?;
         let temp = self.directory.join(format!(

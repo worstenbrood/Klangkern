@@ -95,13 +95,21 @@ xz -t "$build/klangkern-pi5-4k-lan.img.xz"
 (cd "$build" && sha256sum klangkern-pi5-4k-lan.img.xz > klangkern-pi5-4k-lan.img.xz.sha256)
 ```
 
-This profile uses Caddy on port 80 for private IPv4 clients and routes the editor WebSocket to the preview service. SSH uses keys. Set an account and public key in Raspberry Pi Imager before writing the USB drive. Open `http://PI_IP/` on the private LAN. Enable Windows VST3 in Settings after boot. Native editor previews use the separate registration file described above.
+This profile uses Caddy on port 80 for private IPv4 clients and routes the editor WebSocket to the preview service. For SSH on an image built with this profile, configure an account and public key in Imager. If the Windows runtime is installed, enable **Windows VST3** in Settings as needed.
 
 The 0.4.6 build used kernel 6.18.65+rpt-rpi-v8 and an OS Lite base archive with SHA-256 `50496ffaac63ec8c0de8b0677ba0d6239f8525d4e3033fb87746ad7daaf85322`. Filesystem checks, isolated LAN access and key-only SSH configuration passed. The staged Wine 11.23 and Box64 build scanned TAL-Chorus-LX and returned its stereo buses and parameters over the worker's Protobuf protocol. Physical USB boot, HAT audio and native preview interaction from this image remain to be tested.
 
-## USB image verification
+## Install the USB image with Raspberry Pi Imager
 
-Check the completed image and its SHA-256 before writing it to the separate USB drive. In Raspberry Pi Imager, choose **Use custom** and select the image file. Boot with Ethernet connected for LAN access. [Raspberry Pi Imager documentation](https://www.raspberrypi.com/documentation/computers/imager.html)
+1. Get the Klangkern Raspberry Pi 5 `.img.xz` and verify its SHA-256 checksum before writing.
+2. Select **Raspberry Pi 5** in Imager. If a matching `.rpi-imager-manifest` is available, open it in Imager and select **Klangkern OS**. Otherwise, choose **Use custom** and select the `.img.xz` directly.
+3. Under **Storage**, select a spare USB drive. Imager erases the selected drive. Under **OS Customisation**, enter your Wi-Fi network name, password and country. If **Use custom** skips customisation, open the matching manifest or connect Ethernet for the first boot.
+4. Select **Write**, wait for verification, then eject the drive and plug it into the powered-off Pi. Power it on. If it boots from an existing microSD card instead, power off and temporarily remove the card.
+5. Find the Pi’s IPv4 address in your router’s device list and open `http://<pi-ip>/` from the same trusted LAN. SSH is optional for browser setup. Confirm the audio device in **Settings** before routing or unmuting.
+
+See the [Raspberry Pi Imager guide](https://www.raspberrypi.com/documentation/computers/imager.html#write-an-image) for the writing and customisation screens, and the [main README](../README.md#add-your-first-vst3-effect) for adding plug-ins from the browser.
+
+## USB image verification
 
 1. Verify the boot device, kernel release and 4 KiB page size. Check ALSA capture and playback ports. Run `amidi -l` for supported MIDI hardware.
 2. Check `klangkern.service`, open the browser interface and verify that outputs start muted. Select the card and test one routed channel at low volume.

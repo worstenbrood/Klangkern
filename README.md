@@ -2,6 +2,26 @@
 
 Klangkern is an 8-input, 8-output audio mixer and effects host for Raspberry Pi 5. It combines a native JACK engine, a Rust control API and a browser-based mixer with built-in effects and optional VST3 hosting.
 
+## Quick start on Raspberry Pi 5
+
+### Write the USB image
+
+1. Get the Klangkern Raspberry Pi 5 `.img.xz` and its SHA-256 checksum from your image provider, or [build the LAN image](os/README.md#build-the-complete-lan-image). Verify the checksum before writing.
+2. Open Raspberry Pi Imager and select **Raspberry Pi 5**. If the image comes with a `.rpi-imager-manifest`, open it in Imager and select **Klangkern OS**. If you only have the image, select **Use custom** and choose the `.img.xz` directly.
+3. Select a spare USB drive under **Storage**. Writing erases the selected drive. For Wi-Fi, enter your network name, password and country under **OS Customisation**. If **Use custom** skips that screen, open the matching manifest or use Ethernet for the first boot.
+4. Select **Write**, wait for verification, then eject the drive. Plug it into the powered-off Pi and start it. If the Pi boots from an existing microSD card instead, power it off and temporarily remove the card.
+5. Find the Pi’s IPv4 address in your router’s device list and open `http://<pi-ip>/` from a device on the same trusted LAN. SSH is optional. In **Settings**, confirm the audio device. For the first sound check, assign and route one channel in the **Mixer patchbay**, lower the speaker volume and unmute only that output.
+
+See the [Raspberry Pi Imager guide](https://www.raspberrypi.com/documentation/computers/imager.html#write-an-image) for the writing and customisation screens.
+
+### Add your first VST3 effect
+
+1. Get a **Linux ARM64** VST3 effect from a trusted source. Upload a standalone `.vst3` binary or ZIP the entire `.vst3` bundle, keeping its `Contents/aarch64-linux/` directory intact. Use one bundle per ZIP. The upload limit is 64 MiB.
+2. Open **Settings → VST3 → Manage VST3 plug-ins**, choose the file and select **Upload & scan**. Once installation succeeds, select **Rescan catalog** in the same window and wait for the background scan to finish. JACK and the engine keep running during this rescan.
+3. Open **Effects**, select **VST3** in the first selector, then pick the plug-in under **Add effect**. Use the **Effects patchbay** to route an input through the effect to an output. Use the rack parameters or open the native preview if the plug-in provides a compatible editor.
+
+Windows x64 VST3 support is experimental. Use an image with the Wine and Box64 runtime, enable **Windows VST3** in Settings if needed, and keep `Contents/x86_64-win/` intact when zipping a bundle. On a fresh image, Windows plug-ins can take several minutes to appear while Wine prepares its runtime and the catalog is rescanned. See [runtime requirements](docs/hardware/WINDOWS_VST_EXPERIMENT.md#requirements-for-a-klangkern-os-image).
+
 ## Web interface
 
 The screenshots show a running 8×8 rack on a Raspberry Pi 5. The preset examples use demonstration names.

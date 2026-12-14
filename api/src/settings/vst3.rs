@@ -20,9 +20,67 @@ pub(super) fn windows_vst3_configured() -> bool {
     std::env::var_os(WINDOWS_VST3_DIRECTORY_ENV).is_some_and(|path| !path.is_empty())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum WindowsBackend {
+    Box64,
+    FexArm64ec,
+}
+
+const BACKEND_ENV: &str = "KLANGKERN_WINDOWS_VST_BACKEND";
+const FEX_WINE_ENV: &str = "KLANGKERN_WINDOWS_VST_FEX_WINE";
+const FEX_STATE_ENV: &str = "KLANGKERN_WINDOWS_VST_FEX_STATE_ROOT";
+
+impl WindowsBackend {
+    pub(crate) fn default_runtime() -> Self {
+        if std::env::var(BACKEND_ENV).as_deref() == Ok("fex-arm64ec") {
+            Self::FexArm64ec
+        } else {
+            Self::Box64
+        }
+    }
+
+    pub(super) fn available() -> Vec<Self> {
+        if !windows_vst3_configured() {
+            return Vec::new();
+        }
+        let default = Self::default_runtime();
+        let mut available = vec![default];
+        if default == Self::Box64
+            && std::env::var_os(FEX_WINE_ENV).is_some_and(|path| {
+                let root = PathBuf::from(path);
+                root.join("bin/wine").is_file() && root.join("bin/wineserver").is_file()
+            })
+            && std::env::var_os(FEX_STATE_ENV).is_some_and(|path| {
+                let root = PathBuf::from(path);
+                ["scan", "stream", "editor"].iter()
+                    .all(|role| root.join(role).join("1/prefix/system.reg").is_file())
+            })
+        {
+            available.push(Self::FexArm64ec);
+        }
+        available
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn apply(self, command: &mut tokio::process::Command) {
+        if self == Self::FexArm64ec && self != Self::default_runtime() {
+            command.env(BACKEND_ENV, "fex-arm64ec");
+            if let Some(wine) = std::env::var_os(FEX_WINE_ENV) {
+                command.env("KLANGKERN_WINDOWS_VST_WINE", wine);
+            }
+            if let Some(state) = std::env::var_os(FEX_STATE_ENV) {
+                command.env("KLANGKERN_WINDOWS_VST_STATE_ROOT", state);
+            }
+            command.env_remove("KLANGKERN_WINDOWS_VST_STATE");
+        }
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct WindowsVst3Setting {
     enabled: bool,
+    backend: Option<WindowsBackend>,
 }
 
 pub async fn save_windows_vst3(
@@ -41,7 +99,13 @@ pub async fn save_windows_vst3(
     let Ok(mut config) = settings.configuration().await else {
         return super::config_failure();
     };
-    if config.windows_vst3_enabled != Some(change.enabled) {
+    if let Some(backend) = change.backend
+        && !WindowsBackend::available().contains(&backend)
+    {
+        return problem(StatusCode::CONFLICT, "The selected Windows VST3 runtime is not ready.");
+    }
+    let backend = change.backend.or(config.windows_vst3_backend);
+    if config.windows_vst3_enabled != Some(change.enabled) || config.windows_vst3_backend != backend {
         if !change.enabled && let Some(status) = app.engine.status().await {
             config.windows_vst3_kinds.extend(
                 status
@@ -56,13 +120,14 @@ pub async fn save_windows_vst3(
             config.windows_vst3_kinds.dedup();
         }
         config.windows_vst3_enabled = Some(change.enabled);
+        config.windows_vst3_backend = backend;
         if settings.write_configuration(&config).await.is_err() {
             return super::config_failure();
         }
         settings.update_windows_vst3_visibility(&config).await;
         settings.audio_version.fetch_add(1, Ordering::Relaxed);
     }
-    Json(json!({"windowsVst3Enabled": change.enabled})).into_response()
+    Json(json!({"windowsVst3Enabled": change.enabled, "windowsVst3Backend": config.windows_backend()})).into_response()
 }
 
 pub async fn save_vst3(

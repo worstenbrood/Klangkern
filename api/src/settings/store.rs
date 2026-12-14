@@ -30,6 +30,7 @@ const CONFIG_TEMP_EXTENSION: &str = "tmp";
 #[serde(rename_all = "camelCase")]
 struct WindowsVst3Preference {
     windows_vst3_enabled: Option<bool>,
+    windows_vst3_backend: Option<super::WindowsBackend>,
 }
 
 pub struct Settings {
@@ -45,6 +46,16 @@ impl Settings {
     #[cfg(target_os = "linux")]
     pub(crate) fn configuration_path(&self) -> PathBuf {
         self.directory.join(CONFIG_FILE)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) async fn windows_preview_preference(&self) -> (bool, super::WindowsBackend) {
+        let bytes = fs::read(self.configuration_path()).await;
+        let backend = bytes.as_ref().ok()
+            .and_then(|bytes| serde_json::from_slice::<WindowsVst3Preference>(bytes).ok())
+            .and_then(|config| config.windows_vst3_backend)
+            .unwrap_or_else(super::WindowsBackend::default_runtime);
+        (Self::allow_windows_vst3(bytes), backend)
     }
 
     #[cfg(target_os = "linux")]

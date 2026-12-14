@@ -18,12 +18,18 @@ pub(in crate::settings) struct Configuration {
     pub(in crate::settings) catalog_revision: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::settings) effect_rack_limit: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::settings) windows_vst3_backend: Option<crate::settings::WindowsBackend>,
     pub(in crate::settings) windows_vst3_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(in crate::settings) windows_vst3_kinds: Vec<u32>,
 }
 
 impl Configuration {
+    pub(in crate::settings) fn windows_backend(&self) -> crate::settings::WindowsBackend {
+        self.windows_vst3_backend.unwrap_or_else(crate::settings::WindowsBackend::default_runtime)
+    }
+
     pub(in crate::settings) fn effect_rack_limit(&self) -> u32 {
         self.effect_rack_limit.unwrap_or(DEFAULT_RACK_LIMIT).clamp(1, RACK_SLOTS)
     }

@@ -86,6 +86,7 @@ impl Window {
 
 struct Session {
     engine: Engine,
+    windows_backend: crate::settings::WindowsBackend,
     windows_by_class: Arc<HashMap<String, usize>>,
     viewers: Viewers,
     windows: HashMap<u16, Window>,
@@ -174,11 +175,12 @@ impl Session {
             let entry = window.entry.clone();
             let engine = self.engine.clone();
             let windows_by_class = self.windows_by_class.clone();
+            let backend = self.windows_backend;
             self.opening.spawn(async move {
                 let status = engine.status().await;
                 let limit = editor_cache_limit(status.as_ref(), &windows_by_class);
                 let mut host = windows_host::HOST.lock().await;
-                (id, WindowsHost::open(&mut host, &entry, limit).await)
+                (id, WindowsHost::open(&mut host, &entry, limit, backend).await)
             });
             return Ok(());
         } else if legacy {
@@ -190,7 +192,7 @@ impl Session {
                     .subscriptions
                     .send_to_all(&mut self.viewers, starting(id));
             }
-            WarmEditor::select(warm, &window.entry)
+            WarmEditor::select(warm, &window.entry, self.windows_backend)
                 .await?
                 .place_on_shared_display(0)?;
         }
@@ -202,7 +204,7 @@ impl Session {
         window.opening = true;
         window.subscriptions.send_to_all(&mut self.viewers, starting(id));
         let entry = window.entry.clone();
-        self.linux_opening.spawn(async move { (id, WarmEditor::start(&entry).await) });
+        self.linux_opening.spawn(async move { (id, WarmEditor::start(&entry, None).await) });
     }
 
     async fn reconcile_linux(&mut self, status: &Status, warm: &mut Option<WarmEditor>) {
@@ -411,14 +413,12 @@ impl Session {
 pub(super) async fn run(
     mut commands: mpsc::Receiver<Event>,
     mut editors: Vec<Editor>,
-    mut windows_enabled: Option<watch::Receiver<bool>>,
+    mut windows_enabled: Option<watch::Receiver<super::windows_setting::Preference>>,
     engine: Engine,
     live: Option<LiveCatalog>,
 ) {
-    if windows_enabled
-        .as_mut()
-        .is_some_and(|setting| !*setting.borrow_and_update())
-    {
+    let preference = windows_enabled.as_mut().map(|settings| *settings.borrow_and_update());
+    if preference.is_some_and(|(enabled, _)| !enabled) {
         editors.retain(|editor| editor.bundle.is_none() || editor.deferred_linux());
     }
     let catalog = json(serde_json::json!({
@@ -443,6 +443,7 @@ pub(super) async fn run(
     let rack_engine = engine.clone();
     let mut session = Session {
         engine,
+        windows_backend: preference.map_or_else(crate::settings::WindowsBackend::default_runtime, |(_, backend)| backend),
         windows_by_class: Arc::new(windows_by_class),
         viewers: Viewers::default(),
         windows: editors
@@ -526,7 +527,7 @@ pub(super) async fn run(
         }
     }
     session.captures.join_all().await;
-    if catalog_changed {
+    if catalog_changed || windows_enabled.as_ref().is_some_and(|setting| Some(*setting.borrow()) != preference) {
         warm.take();
         windows_host::HOST.lock().await.take();
     }
@@ -597,7 +598,7 @@ mod tests {
     }
 }
 
-async fn setting_changed(setting: &mut Option<watch::Receiver<bool>>) {
+async fn setting_changed(setting: &mut Option<watch::Receiver<super::windows_setting::Preference>>) {
     if let Some(setting) = setting {
         let _ = setting.changed().await;
     } else {

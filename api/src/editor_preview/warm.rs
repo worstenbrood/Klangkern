@@ -43,6 +43,7 @@ impl WarmEditor {
     pub(super) async fn select<'a>(
         warm: &'a mut Option<Self>,
         entry: &Editor,
+        backend: crate::settings::WindowsBackend,
     ) -> io::Result<&'a Editor> {
         if let Some(previous) = warm.as_mut() {
             if previous.matches(entry) {
@@ -53,13 +54,14 @@ impl WarmEditor {
                 .await
                 .map_err(|_| io::Error::other("Previous Windows editor is still stopping"))??;
         }
-        *warm = Some(Self::start(entry).await?);
+        *warm = Some(Self::start(entry, Some(backend)).await?);
         Ok(&warm.as_ref().unwrap().editor)
     }
 
-    pub(super) async fn start(entry: &Editor) -> io::Result<Self> {
+    pub(super) async fn start(entry: &Editor, backend: Option<crate::settings::WindowsBackend>) -> io::Result<Self> {
         let mode = if entry.deferred_linux() { "--linux-editor" } else { "--windows-editor" };
-        let mut child = Command::new("bash")
+        let mut command = Command::new("bash");
+        command
             .arg(configured("KLANGKERN_WINDOWS_EDITOR_LAUNCHER")?)
             .arg(mode)
             .arg(&entry.display)
@@ -73,8 +75,9 @@ impl WarmEditor {
             .arg(&entry.class_id)
             .arg(configured("KLANGKERN_WINDOWS_EDITOR_API")?)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
+            .stdout(Stdio::piped());
+        if let Some(backend) = backend { backend.apply(&mut command); }
+        let mut child = command.spawn()?;
         let control = child.stdin.take();
         let mut stdout = BufReader::new(child.stdout.take().unwrap()).take(MAX_DESCRIPTOR);
         let mut line = String::new();

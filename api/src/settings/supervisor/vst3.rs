@@ -59,6 +59,7 @@ pub(super) struct Scan {
     source: PathBuf,
     single: bool,
     pub windows_enabled: bool,
+    windows_backend: crate::settings::WindowsBackend,
     pub revision: Option<Uuid>,
     pub(super) catalog_revision: Option<Uuid>,
 }
@@ -73,6 +74,11 @@ impl Scan {
     pub fn from_configuration(config: &Configuration, options: &Options, directory: &Path) -> Self {
         let windows_enabled =
             options.windows_directory.is_some() && config.windows_vst3_enabled.unwrap_or(true);
+        let windows_backend = if windows_enabled {
+            config.windows_backend()
+        } else {
+            crate::settings::WindowsBackend::default_runtime()
+        };
         if let Some(selection) = &config.vst3 {
             let source = PathBuf::from(&selection.directory);
             if valid_directory(&source) {
@@ -80,6 +86,7 @@ impl Scan {
                     source,
                     single: false,
                     windows_enabled,
+                    windows_backend,
                     revision: Some(selection.revision),
                     catalog_revision: config.catalog_revision,
                 };
@@ -90,6 +97,7 @@ impl Scan {
                 source: source.clone(),
                 single: true,
                 windows_enabled,
+                windows_backend,
                 revision: None,
                 catalog_revision: config.catalog_revision,
             };
@@ -101,6 +109,7 @@ impl Scan {
                 .unwrap_or_else(|| directory.join(DEFAULT_VST3_DIRECTORY)),
             single: false,
             windows_enabled,
+            windows_backend,
             revision: None,
             catalog_revision: config.catalog_revision,
         }
@@ -392,6 +401,10 @@ impl Workers {
                 let bundle = bundle.clone();
                 let log = log.to_owned();
                 let windows_config = windows_settings.map(Settings::configuration_path);
+                let windows_backend = match windows_settings {
+                    Some(settings) => Some(settings.windows_preview_preference().await.1),
+                    None => None,
+                };
                 let retry_with_display = windows_config.is_some()
                     && std::env::var(WINDOWS_LEGACY_STREAM_ENV).as_deref() != Ok("1");
                 self.launches.insert(kind, Launch {
@@ -403,6 +416,9 @@ impl Workers {
                             return Err(io::Error::other("Windows VST3 disabled"));
                         }
                         let mut command = group.command(&bundle);
+                        if let Some(backend) = windows_backend {
+                            backend.apply(&mut command);
+                        }
                         command
                             .args([&id, "--stream", &rate.to_string()])
                             .stdin(Stdio::piped())
@@ -540,6 +556,9 @@ async fn scan_attempt(
         return Err(disabled());
     }
     let mut command = group.command(path);
+    if let Some(settings) = windows_settings {
+        settings.windows_preview_preference().await.1.apply(&mut command);
+    }
     if group.executable.is_none() {
         command.env(WINDOWS_HEADLESS_SCAN_ENV, if headless { "1" } else { "0" });
     }

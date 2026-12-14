@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 os=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-if (( $# != 1 )) || [[ $(uname -m) != aarch64 || $EUID != 0 ]]; then
-    printf 'Usage on an ARM64 Linux builder as root: %s BUILD_DIRECTORY\n' "$0" >&2
+if (( $# < 1 || $# > 2 )) || [[ $(uname -m) != aarch64 || $EUID != 0 ]]; then
+    printf 'Usage on an ARM64 Linux builder as root: %s BUILD_DIRECTORY [--windows-vst3-fex]\n' "$0" >&2
     exit 2
 fi
 build=$(realpath -e -- "$1")
@@ -10,7 +10,9 @@ cd "$build"
 raw="$build/base.img"
 test -f "$raw"
 test ! -L "$raw"
-bash "$os/scripts/stage.sh" artifacts overlay --preview --windows-vst3
+windows_profile=${2:---windows-vst3}
+case $windows_profile in --windows-vst3|--windows-vst3-fex) ;; *) exit 2 ;; esac
+bash "$os/scripts/stage.sh" artifacts overlay --preview "$windows_profile"
 old_id=$(sfdisk --disk-id "$raw")
 truncate -s 5G "$raw"
 printf ', +\n' | sfdisk -N 2 "$raw"
@@ -96,14 +98,24 @@ systemctl --root="$root" enable klangkern.service klangkern-preview.service ssh.
 chroot "$root" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 chroot "$root" dpkg-query -W > "$build/packages.tsv"
 systemctl --root="$root" is-enabled klangkern.service
-for binary in klangkern klangkern-api klangkern-vst3-probe ../compat/box64; do
+binaries=(klangkern klangkern-api klangkern-vst3-probe)
+if [[ $windows_profile == --windows-vst3-fex ]]; then
+    binaries+=(../compat/wine/bin/wine ../compat/wine/bin/wineserver)
+else
+    binaries+=(../compat/box64)
+fi
+for binary in "${binaries[@]}"; do
     deps=$(chroot "$root" ldd "/opt/klangkern/bin/$binary")
     printf '%s\n' "$deps"
     [[ "$deps" != *'not found'* ]]
 done
 test -f "$root/opt/klangkern/web/index.html"
-chroot "$root" /opt/klangkern/compat/box64 -v
-chroot "$root" env BOX64_NORCFILES=1 BOX64_DYNACACHE=0 BOX64_LD_LIBRARY_PATH=/opt/klangkern/compat/wine/lib64:/opt/klangkern/compat/wine/lib:/opt/klangkern/compat/guest-libraries /opt/klangkern/compat/box64 /opt/klangkern/compat/wine/bin/wine --version
+if [[ $windows_profile == --windows-vst3-fex ]]; then
+    chroot "$root" /opt/klangkern/compat/wine/bin/wine --version
+else
+    chroot "$root" /opt/klangkern/compat/box64 -v
+    chroot "$root" env BOX64_NORCFILES=1 BOX64_DYNACACHE=0 BOX64_LD_LIBRARY_PATH=/opt/klangkern/compat/wine/lib64:/opt/klangkern/compat/wine/lib:/opt/klangkern/compat/guest-libraries /opt/klangkern/compat/box64 /opt/klangkern/compat/wine/bin/wine --version
+fi
 test ! -e "$root/usr/bin/startx"
 
 test ! -e "$root/usr/bin/cargo"

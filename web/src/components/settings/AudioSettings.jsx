@@ -35,14 +35,14 @@ function Vst3Settings({ settings, saving, setSaving, update, openLibrary }) {
     }
   }
 
-  async function setWindowsEnabled(enabled) {
+  async function saveWindowsSettings(enabled, backend) {
     setSaving(true);
     setMessage(null);
     try {
       const response = await fetch(windowsVst3SettingsUrl, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled }),
+        body: JSON.stringify({ enabled, backend }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw Error(result?.detail ?? 'Could not save Windows VST3 support.');
@@ -66,7 +66,7 @@ function Vst3Settings({ settings, saving, setSaving, update, openLibrary }) {
       <label className="vst-view-checkbox">
         <input type="checkbox" checked={settings?.windowsVst3Enabled ?? false}
           disabled={!settings?.windowsVst3Configured || saving} aria-describedby="windows-vst3-hint"
-          onChange={event => setWindowsEnabled(event.target.checked)} />
+          onChange={event => saveWindowsSettings(event.target.checked)} />
         Windows VST3
       </label>
       <p className="active-audio-card" id="windows-vst3-hint">
@@ -74,6 +74,15 @@ function Vst3Settings({ settings, saving, setSaving, update, openLibrary }) {
           ? 'The Windows VST3 runtime is not configured on this Pi.'
           : 'Changing this setting restarts audio with outputs muted.'}
       </p>
+      {settings?.windowsVst3Backends?.length > 0 && <>
+        <label htmlFor="windows-vst3-backend">Windows VST3 backend</label>
+        <select id="windows-vst3-backend" value={settings.windowsVst3Backend}
+          disabled={saving || settings.windowsVst3Backends.length < 2}
+          onChange={event => saveWindowsSettings(settings.windowsVst3Enabled, event.target.value)}>
+          {settings.windowsVst3Backends.map(backend =>
+            <option key={backend} value={backend}>{backend === 'fex-arm64ec' ? 'FEX (ARM64EC)' : 'Box64'}</option>)}
+        </select>
+      </>}
       {scanError && scanError !== message?.text && <p role="alert">{scanError}</p>}
       {message && <p role={message.error ? 'alert' : 'status'}>{message.text}</p>}
       <div className="settings-actions vst3-settings-actions">

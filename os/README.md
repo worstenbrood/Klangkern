@@ -82,6 +82,16 @@ sudo -u klangkern /opt/klangkern/scripts/prepare-wine-prefixes.sh \
 
 The helper preserves existing prefixes and creates separate scanner, editor and audio-worker prefixes. Prepare a fresh pool for a Wine upgrade. Enable **Windows VST3** in Settings after checking the 4 KiB kernel and sandbox. Record source versions and include applicable license notices when distributing an image.
 
+### Experimental ARM64 Wine with FEX
+
+Use the `--windows-vst3-fex` profile to test FEX on a separate Pi 5 USB drive with the 4 KiB kernel. Build native ARM64 Wine with ARM64EC support and integrate the matching FEX Wine modules following the upstream build guide. Stage the complete, relocatable runtime under `artifacts/compat/wine/` with native `bin/wine` and `bin/wineserver`. The runtime must already be configured to load FEX for x64 Windows processes. Keep the matching Unix libraries from the same FEX build if that build uses them. Include the normal x64 `klangkern-vst3-windows.exe` worker in `artifacts/`. [FEX ARM64EC build guide](https://wiki.fex-emu.com/index.php/Development:ARM64EC)
+
+Pass `--windows-vst3-fex` as the second argument to `assemble-image.sh`, or use `stage.sh artifacts overlay --preview --windows-vst3-fex` to produce the overlay only. This profile starts ARM64 Wine directly for prefix creation, scans, DSP and editors. It uses the separate prefix pool `/var/lib/klangkern/.klangkern/wine-fex`. With the service environment loaded, initialise a fresh template with `init-wine-prefix.sh` as the Klangkern service user, then populate the pool with `prepare-wine-prefixes.sh TEMPLATE 8` before scanning. Keep a separate template for the Box64 profile.
+
+On the Pi, verify an x64 plug-in scan, audio processing and a native editor before comparing performance. Use the same rack and JACK settings for both profiles. Record XRUNs, audio block timing, editor startup time, CPU and proportional RAM. The existing `--windows-vst3` profile selects Box64.
+
+To switch between the two backends in **Settings → VST3**, start with the Box64 profile. Install the secondary ARM64 Wine runtime and set `KLANGKERN_WINDOWS_VST_FEX_WINE` to its root and `KLANGKERN_WINDOWS_VST_FEX_STATE_ROOT` to a separate absolute prefix-pool path in `/etc/klangkern/windows-vst3.env`. Initialise the secondary template with `init-wine-prefix.sh FEX_TEMPLATE --fex` and populate its pool with `prepare-wine-prefixes.sh FEX_TEMPLATE 8 --fex`. Restart the service stack once to load the environment. The backend selector becomes available when the secondary runtime and its scan, editor and stream prefixes are present. Changing the selection while Windows VST3 is enabled restarts audio with outputs muted.
+
 ## Build the complete LAN image
 
 On a 4 KiB ARM64 Linux builder, put the application and compatibility artifacts described above in a new build directory under `artifacts/`. Decompress a trusted Raspberry Pi OS Lite ARM64 image into the same directory as `base.img`. The scripts modify that disposable copy in place. Run from a native Linux checkout.

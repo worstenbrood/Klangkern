@@ -46,13 +46,14 @@ impl WindowsHost {
         host: &mut Option<Self>,
         entry: &Editor,
         cache_limit: usize,
+        backend: crate::settings::WindowsBackend,
     ) -> io::Result<Editor> {
         let running = host.as_mut().is_some_and(|host| {
             host.child.try_wait().is_ok_and(|status| status.is_none()) && !host.reader.is_finished()
         });
         if !running {
             *host = None;
-            *host = Some(Self::start(entry).await?);
+            *host = Some(Self::start(entry, backend).await?);
         }
         let host = host.as_mut().unwrap();
         let bundle = entry
@@ -128,10 +129,11 @@ impl WindowsHost {
         Ok(editor)
     }
 
-    async fn start(entry: &Editor) -> io::Result<Self> {
+    async fn start(entry: &Editor, backend: crate::settings::WindowsBackend) -> io::Result<Self> {
         let configured =
             |key| std::env::var_os(key).ok_or_else(|| io::Error::other(format!("Missing {key}")));
-        let mut child = Command::new("bash")
+        let mut command = Command::new("bash");
+        command
             .arg(configured("KLANGKERN_WINDOWS_EDITOR_LAUNCHER")?)
             .arg("--windows-host")
             .arg(&entry.display)
@@ -145,8 +147,9 @@ impl WindowsHost {
             .arg(&entry.class_id)
             .arg(configured("KLANGKERN_WINDOWS_EDITOR_API")?)
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
+            .stdout(Stdio::piped());
+        backend.apply(&mut command);
+        let mut child = command.spawn()?;
         let control = child.stdin.take().unwrap();
         let mut stdout = BufReader::new(child.stdout.take().unwrap()).take(DESCRIPTOR_BYTES);
         let mut line = String::new();

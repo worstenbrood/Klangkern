@@ -28,7 +28,12 @@ fi
 
 box_options=()
 loader=(/wine/bin/wine)
-if [[ -n ${KLANGKERN_BOX64:-} ]]; then
+backend=${KLANGKERN_WINDOWS_VST_BACKEND:-box64}
+case $backend in
+    box64|fex-arm64ec) ;;
+    *) printf 'Unknown Windows VST3 backend: %s\n' "$backend" >&2; exit 2 ;;
+esac
+if [[ $backend == box64 && -n ${KLANGKERN_BOX64:-} ]]; then
     box64=$(realpath -e -- "$KLANGKERN_BOX64")
     box_options=(
         --ro-bind "$box64" /box64

@@ -1,4 +1,6 @@
-use crate::Settings;
+use crate::{Settings, settings::WindowsBackend};
+
+pub(super) type Preference = (bool, WindowsBackend);
 use std::{os::unix::fs::MetadataExt, sync::Arc, time::Duration};
 use tokio::{
     fs,
@@ -7,14 +9,14 @@ use tokio::{
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-static ENABLED: OnceCell<watch::Receiver<bool>> = OnceCell::const_new();
+static ENABLED: OnceCell<watch::Receiver<Preference>> = OnceCell::const_new();
 
-pub(super) async fn subscribe(settings: Arc<Settings>) -> watch::Receiver<bool> {
+pub(super) async fn subscribe(settings: Arc<Settings>) -> watch::Receiver<Preference> {
     ENABLED
         .get_or_init(|| async move {
             let path = settings.configuration_path();
             let mut stamp = file_stamp(&path).await;
-            let (sender, receiver) = watch::channel(settings.windows_vst3_enabled().await);
+            let (sender, receiver) = watch::channel(settings.windows_preview_preference().await);
             tokio::spawn(async move {
                 loop {
                     sleep(POLL_INTERVAL).await;
@@ -23,18 +25,12 @@ pub(super) async fn subscribe(settings: Arc<Settings>) -> watch::Receiver<bool> 
                         continue;
                     }
                     stamp = current;
-                    let enabled = settings.windows_vst3_enabled().await;
-                    let changed = sender.send_if_modified(|previous| {
-                        let changed = *previous != enabled;
-                        *previous = enabled;
+                    let preference = settings.windows_preview_preference().await;
+                    sender.send_if_modified(|previous| {
+                        let changed = *previous != preference;
+                        *previous = preference;
                         changed
                     });
-                    if changed && !enabled {
-                        // The stream releases these guards when it sees the updated setting.
-                        let mut warm = super::warm::WARM.lock().await;
-                        warm.take();
-                        super::windows_host::HOST.lock().await.take();
-                    }
                 }
             });
             receiver
@@ -58,9 +54,9 @@ mod tests {
         fs::create_dir(&directory).await.unwrap();
         let settings = Arc::new(Settings::new(directory.clone()));
         let mut enabled = subscribe(settings.clone()).await;
-        assert!(*enabled.borrow_and_update());
+        assert!(enabled.borrow_and_update().0);
         let new_config = directory.join("config.tmp");
-        fs::write(&new_config, br#"{"windowsVst3Enabled":false}"#)
+        fs::write(&new_config, br#"{"windowsVst3Enabled":true,"windowsVst3Backend":"fex-arm64ec"}"#)
             .await
             .unwrap();
         fs::rename(new_config, settings.configuration_path())
@@ -70,7 +66,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(!*enabled.borrow_and_update());
+        assert_eq!(*enabled.borrow_and_update(), (true, WindowsBackend::FexArm64ec));
         fs::remove_dir_all(directory).await.unwrap();
     }
 }

@@ -86,6 +86,7 @@ pub async fn get_audio(State(app): State<App>) -> Response {
     let device = config.device.as_ref();
     let effect_rack_limit = config.effect_rack_limit();
     let windows_configured = super::vst3::windows_vst3_configured();
+    let windows_backend = config.windows_backend();
     let folder = config
         .vst3
         .map(|value| value.directory)
@@ -106,6 +107,8 @@ pub async fn get_audio(State(app): State<App>) -> Response {
         "vst3Directory": folder, "runtime": runtime,
         "effectRackLimit": effect_rack_limit, "effectRackCapacity": RACK_SLOTS,
         "windowsVst3Configured": windows_configured,
+        "windowsVst3Backend": windows_backend,
+        "windowsVst3Backends": super::WindowsBackend::available(),
         "windowsVst3Enabled": windows_configured && config.windows_vst3_enabled.unwrap_or(true)}),
     )
     .into_response()
